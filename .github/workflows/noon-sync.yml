@@ -1,0 +1,36 @@
+name: Noon daily sync
+
+# Read-only from Noon: catalog, sales + Buy Box, FBN stock, orders, fees → the site's database.
+# Every day at 05:13 Riyadh (02:13 UTC), or by hand: Actions → Noon daily sync → Run workflow.
+on:
+  schedule:
+    - cron: "13 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: noon-sync
+  cancel-in-progress: false
+
+jobs:
+  noon-sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest -q tests/test_noon_discovery.py tests/test_noon_sync.py
+      - name: Sync from Noon (read-only)
+        env:
+          NOON_CREDENTIALS_JSON: ${{ secrets.NOON_CREDENTIALS_JSON }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          NOON_SYNC_TRIGGER: ${{ github.event_name == 'schedule' && 'scheduled' || 'manual' }}
+        run: python -m noon_catalog.noon_sync

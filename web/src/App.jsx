@@ -1,0 +1,124 @@
+import { useEffect, useState } from 'react'
+import { auth, myProfile, arrivedByInvite } from '@api'
+import { ROLE } from './lib/format.js'
+import { Loading, ErrorBox, can } from './ui.jsx'
+import AuthScreen, { SetPassword } from './pages/AuthScreen.jsx'
+import Dashboard from './pages/Dashboard.jsx'
+import Catalog from './pages/Catalog.jsx'
+import Product from './pages/Product.jsx'
+import Review from './pages/Review.jsx'
+import Import from './pages/Import.jsx'
+import Exports from './pages/Exports.jsx'
+import Settings from './pages/Settings.jsx'
+
+const NAV = [
+  { path: '', label: 'لوحة المتابعة', icon: '◧' },
+  { path: 'catalog', label: 'الكتالوج', icon: '▤' },
+  { path: 'review', label: 'مراجعة التكلفة', icon: '⚑' },
+  { path: 'import', label: 'استيراد كتالوج Noon', icon: '⇪', perm: 'import' },
+  { path: 'exports', label: 'التقارير والتصدير', icon: '⇩' },
+  { path: 'settings', label: 'الإعدادات', icon: '⚙' },
+]
+
+function useHashRoute() {
+  const read = () => window.location.hash.replace(/^#\/?/, '')
+  const [route, setRoute] = useState(read)
+  useEffect(() => {
+    const on = () => { setRoute(read()); window.scrollTo(0, 0) }
+    window.addEventListener('hashchange', on)
+    return () => window.removeEventListener('hashchange', on)
+  }, [])
+  return route
+}
+
+export default function App() {
+  const [session, setSession] = useState(undefined)
+  const [recovery, setRecovery] = useState(false)
+  const [welcome, setWelcome] = useState(arrivedByInvite)
+  const [profile, setProfile] = useState(undefined)
+  const [profileError, setProfileError] = useState(null)
+  const route = useHashRoute()
+
+  useEffect(() => {
+    auth.session().then(setSession).catch(() => setSession(null))
+    return auth.onChange((event, s) => {
+      if (event === 'PASSWORD_RECOVERY') setRecovery(true)
+      setSession(s)
+    })
+  }, [])
+
+  useEffect(() => {
+    if (!session) { setProfile(undefined); return }
+    setProfileError(null)
+    myProfile(session.user.id).then(setProfile).catch(setProfileError)
+  }, [session])
+
+  if (session === undefined) return <div className="center-page"><Loading /></div>
+  if (recovery && session) return <SetPassword onDone={() => setRecovery(false)} />
+  if (welcome && session) {
+    return <SetPassword title="أهلًا بيك في Noon Smart Cost Catalog"
+      intro="اتعملك حساب بدعوة من المدير. اختار كلمة مرور علشان تدخل بيها بعد كده."
+      onDone={() => { setWelcome(false); window.location.hash = '#/' }} />
+  }
+  if (!session) return <AuthScreen />
+  if (profileError) return <div className="center-page"><ErrorBox error={profileError} /></div>
+  if (profile === undefined) return <div className="center-page"><Loading /></div>
+  if (!profile || !profile.active) return <Pending email={session.user.email} />
+
+  const [path, query = ''] = route.split('?')
+  const [section, ...rest] = path.split('/')
+  const param = decodeURIComponent(rest.join('/'))
+  let page
+  switch (section) {
+    case 'catalog': page = <Catalog key={query} initialFilter={query} />; break
+    case 'product': page = <Product sku={param} profile={profile} />; break
+    case 'review': page = <Review profile={profile} />; break
+    case 'import': page = <Import profile={profile} />; break
+    case 'exports': page = <Exports />; break
+    case 'settings': page = <Settings profile={profile} />; break
+    default: page = <Dashboard profile={profile} />
+  }
+  const active = section === 'product' ? 'catalog' : section
+
+  return (
+    <div className="shell">
+      <aside className="sidebar">
+        <div className="brand">
+          <span className="brand-mark">N</span>
+          <div>
+            <div className="brand-name">Noon Smart Cost Catalog</div>
+            <div className="brand-sub">كتالوج تكاليف Noon</div>
+          </div>
+        </div>
+        <nav>
+          {NAV.filter((n) => !n.perm || can(profile, n.perm)).map((n) => (
+            <a key={n.path} href={`#/${n.path}`} className={active === n.path ? 'nav-item active' : 'nav-item'}>
+              <span className="nav-icon" aria-hidden="true">{n.icon}</span>{n.label}
+            </a>
+          ))}
+        </nav>
+        <div className="me">
+          <div className="me-name">{profile.full_name || profile.email}</div>
+          <div className="me-role">{ROLE[profile.role]}</div>
+          <button className="btn btn-ghost btn-sm" onClick={() => auth.signOut()}>تسجيل الخروج</button>
+        </div>
+      </aside>
+      <main className="content">{page}</main>
+    </div>
+  )
+}
+
+function Pending({ email }) {
+  return (
+    <div className="center-page">
+      <div className="card auth-card">
+        <h1>حسابك في انتظار التفعيل</h1>
+        <p>سجلت بالبريد <b dir="ltr">{email}</b>. مدير النظام لازم يفعّل حسابك ويحدد صلاحيتك قبل ما تقدر تشوف البيانات.</p>
+        <div className="row-gap">
+          <button className="btn" onClick={() => window.location.reload()}>تحقق مرة أخرى</button>
+          <button className="btn btn-ghost" onClick={() => auth.signOut()}>تسجيل الخروج</button>
+        </div>
+      </div>
+    </div>
+  )
+}

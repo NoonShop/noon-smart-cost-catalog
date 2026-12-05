@@ -1,0 +1,29 @@
+name: Noon discovery
+
+# Read-only look at the Noon reports: which ones exist, their columns, how far back they go.
+# Runs only when started by hand (Actions → Noon discovery → Run workflow).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  noon-discovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest -q tests/test_noon_discovery.py
+      - name: Discover Noon reports (read-only)
+        env:
+          NOON_CREDENTIALS_JSON: ${{ secrets.NOON_CREDENTIALS_JSON }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python -m noon_catalog.noon_discovery

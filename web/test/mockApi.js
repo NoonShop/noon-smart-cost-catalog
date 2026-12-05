@@ -1,0 +1,543 @@
+import { paramsOf, calc, solve, displayPrice } from '../src/lib/pricing.js'
+// In-memory stand-in for src/lib/api.js — used ONLY by UI tests (`vite build --mode mock`).
+// It mirrors the database rules closely enough to exercise every screen.
+const ls = window.localStorage
+const role = ls.getItem('mockRole') || 'admin'
+const delay = (v) => new Promise((r) => setTimeout(() => r(structuredClone(v)), 40))
+const now = () => new Date().toISOString()
+
+const ALL_PERMS = ['import', 'sync_catalog', 'sync_product', 'edit_details', 'edit_quantity_discount', 'manual_cost', 'noon_price']
+const myPerms = ls.getItem('mockPerms') !== null ? JSON.parse(ls.getItem('mockPerms')) : ALL_PERMS
+const me = { id: 'u-1', email: 'osama@example.com', full_name: 'Osama', role, active: ls.getItem('mockInactive') !== '1', created_at: '2026-11-20T10:00:00Z', permissions: role === 'editor' ? myPerms : ALL_PERMS, accepted: true, last_sign_in_at: '2026-11-29T08:00:00Z' }
+const users = [me, { id: 'u-2', email: 'new.member@example.com', full_name: 'عضو جديد', role: 'viewer', active: false, created_at: '2026-11-25T10:00:00Z', permissions: [], accepted: true, last_sign_in_at: null }]
+const accessLogRows = []
+
+let pid = 0
+const P = (o) => ({
+  id: ++pid, partner_sku: null, category: 'Beauty', noon_url: 'https://www.noon.com/saudi-en/', noon_price: 59, noon_price_source: 'excel',
+  quantity: 1, discount_value: null, discount_type: null, unit_price: null, uom_name: null, gross_cost: null, final_cost: null,
+  cost_source_po: null, cost_buyer_name: null, cost_order_date: null, odoo_product_id: null, odoo_product_ref: null,
+  cost_updated_at: null, match_status: 'not_checked', review_reason: null, last_checked_at: null, cost_locked: false, ...o,
+})
+const products = [
+  P({ sku: 'N40292817A', partner_sku: 'BC-SH-400', product_name: 'شامبو بالأرجان 400 مل', barcode: '6281000000011', unit_price: 18.5, uom_name: 'Units', gross_cost: 18.5, final_cost: 18.5, match_status: 'matched', cost_source_po: 'P04412', cost_vendor_name: 'مؤسسة الأرجان للتجارة', cost_po_qty: 120, cost_buyer_name: 'اسلام ثروت', cost_order_date: '2026-10-21T09:12:00Z', odoo_product_ref: '[BC-SH-400] Argan Shampoo 400ml', odoo_product_id: 1201, cost_updated_at: '2026-11-01T03:20:00Z', last_checked_at: '2026-11-01T03:20:00Z' }),
+  P({ sku: 'N40292817B', partner_sku: 'BC-SH-400x2', product_name: 'شامبو بالأرجان 400 مل — عبوتين', barcode: '6281000000011', quantity: 2, discount_value: 5, discount_type: 'percent', unit_price: 18.5, uom_name: 'Units', gross_cost: 37, final_cost: 35.15, noon_price: 99, match_status: 'matched', cost_source_po: 'P04412', cost_buyer_name: 'اسلام ثروت', cost_order_date: '2026-10-21T09:12:00Z', cost_updated_at: '2026-11-01T03:20:00Z' }),
+  P({ sku: 'N50011223A', product_name: 'كريم مرطب للبشرة الجافة', barcode: '6281000000222', match_status: 'ambiguous_po_lines', review_reason: 'أحدث طلب شراء (2026-10-11 08:00:00) فيه أكثر من سطر/سعر لنفس المنتج — يحتاج مراجعة', category: 'Skin Care', last_checked_at: '2026-11-01T03:20:00Z' }),
+  P({ sku: 'N50011999A', product_name: 'غسول وجه', barcode: null, match_status: 'no_barcode', review_reason: 'المنتج ليس له باركود — لا يمكن البحث عنه في Odoo', category: 'Skin Care' }),
+  P({ sku: 'N60000001A', product_name: 'مجفف شعر احترافي 2200 واط', barcode: '6290000000777', category: 'Electronics', noon_price: 249, match_status: 'no_team_po', review_reason: 'لا يوجد طلب شراء لهذا المنتج من مشتري فريق Noon', last_checked_at: '2026-11-01T03:20:00Z' }),
+  P({ sku: 'N60000002A', product_name: 'مكواة شعر', barcode: '6290000000888', category: 'Electronics', unit_price: 3, uom_name: 'Carton', gross_cost: 3, final_cost: null, discount_value: 5, discount_type: 'fixed', match_status: 'discount_exceeds_cost', review_reason: 'الخصم الثابت (5) أكبر من إجمالي التكلفة بعد التحديث (3)', cost_source_po: 'P04501', cost_buyer_name: 'عبدالله الوراقي', cost_updated_at: '2026-11-01T03:20:00Z' }),
+  P({ sku: 'N60000009A', product_name: 'ستريتنر شعر سيراميك', barcode: '6290000000999', category: 'Electronics', unit_price: 41, uom_name: 'Units', gross_cost: 41, final_cost: 41, match_status: 'matched_outside_team', review_reason: 'مفيش طلب شراء من فريق Noon — التكلفة من آخر طلب شراء (P05120) للمشتري محمد سمير بكمية 60 (أكبر من 20)', cost_source_po: 'P05120', cost_vendor_name: 'Guangzhou Beauty Tools Co.', cost_po_qty: 60, cost_buyer_name: 'محمد سمير', cost_order_date: '2026-11-03T10:00:00Z', cost_updated_at: '2026-11-04T03:20:00Z', last_checked_at: '2026-11-04T03:20:00Z' }),
+  P({ sku: 'N70000003A', product_name: 'فرشاة أسنان كهربائية', barcode: '6290000000555', category: 'Personal Care', match_status: 'multiple_odoo_products', review_reason: 'الباركود مرتبط بأكثر من منتج في Odoo — يحتاج اختيار يدوي' }),
+]
+for (let i = 0; i < 64; i++) products.push(P({ sku: `N8${String(1000 + i)}X`, product_name: `منتج تجريبي رقم ${i + 1}`, barcode: `62999${String(10000 + i)}`, category: i % 2 ? 'Home' : 'Kitchen' }))
+for (const p of products) p.created_at = '2026-11-20T10:00:00Z'
+
+const history = [
+  { id: 1, product_id: 2, sku: 'N40292817B', change_type: 'odoo_refresh', previous_unit_price: 17, new_unit_price: 18.5, previous_final_cost: 32.3, new_final_cost: 35.15, quantity: 2, previous_quantity: 2, discount_value: 5, discount_type: 'percent', source_po: 'P04412', vendor_name: 'مؤسسة الأرجان للتجارة', buyer_name: 'اسلام ثروت', order_date: '2026-10-21T09:12:00Z', uom_name: 'Units', created_at: '2026-11-01T03:20:00Z' },
+  { id: 2, product_id: 2, sku: 'N40292817B', change_type: 'manual_quantity', previous_unit_price: 17, new_unit_price: 17, previous_final_cost: 16.15, new_final_cost: 32.3, quantity: 2, previous_quantity: 1, discount_value: 5, discount_type: 'percent', source_po: 'P03990', buyer_name: 'اسلام ثروت', order_date: '2026-08-01T09:12:00Z', uom_name: 'Units', created_at: '2026-10-05T10:00:00Z' },
+]
+const prices = [{ id: 1, product_id: 2, previous_price: 95, new_price: 99, source: 'excel', created_at: '2026-11-20T10:00:00Z' }]
+const runResults = [
+  { product_id: 3, cost_run_id: 3, outcome: 'ambiguous_po_lines', result: 'review', reason: 'x', created_at: '2026-11-01T03:20:00Z',
+    details: { candidates: [{ po: 'P04470', line_id: 9001, price: 22, uom: 'Units', currency: 'SAR' }, { po: 'P04470', line_id: 9002, price: 24.5, uom: 'Units', currency: 'SAR' }] } },
+  { product_id: 7, cost_run_id: 3, outcome: 'multiple_odoo_products', result: 'review', reason: 'x', created_at: '2026-11-01T03:20:00Z',
+    details: { candidates: [{ id: 3301, name: '[TB-01] Electric Toothbrush' }, { id: 3302, name: '[TB-01-B] Electric Toothbrush Blue' }] } },
+]
+const buyersList = [
+  { id: 1, display_name_ar: 'عبدالله الوراقي', odoo_user_id: 25, odoo_display_name: 'عبدالله الوراقي', active: true },
+  { id: 2, display_name_ar: 'حسين شوقي', odoo_user_id: null, odoo_display_name: null, active: true },
+  { id: 3, display_name_ar: 'اسلام ثروت', odoo_user_id: 27, odoo_display_name: 'اسلام ثروت', active: true },
+  { id: 4, display_name_ar: 'اسامة جندي', odoo_user_id: null, odoo_display_name: null, active: true },
+  { id: 5, display_name_ar: 'احمد التراس', odoo_user_id: null, odoo_display_name: null, active: true },
+]
+const costRuns = [
+  { id: 3, trigger: 'scheduled', status: 'completed', started_at: '2026-11-01T03:17:00Z', counts: { cost_updated: 3, review: 5 } },
+  { id: 2, trigger: 'manual', status: 'failed', started_at: '2026-10-30T12:00:00Z', error_message: 'بنية Odoo تغيّرت', counts: {} },
+]
+const imports = [{ id: 1, source: 'excel', file_name: 'noon_catalog_nov.xlsx', started_at: '2026-11-20T10:00:00Z', finished_at: '2026-11-20T10:00:05Z', status: 'completed', new_count: 71, updated_count: 0, error_count: 2 }]
+let mapping = null
+const REVIEW = ['no_barcode', 'barcode_not_in_odoo', 'multiple_odoo_products', 'no_team_po', 'ambiguous_po_lines', 'discount_exceeds_cost', 'barcode_changed', 'odoo_error']
+window.__mock = { products, history, prices, imports, mapping: () => mapping }
+
+const fail = (msg) => Promise.reject(new Error(msg))
+const editor = () => role === 'admin' || role === 'editor'
+
+export const auth = {
+  session: () => delay(ls.getItem('mockLoggedOut') === '1' ? null : { user: { id: me.id, email: me.email } }),
+  onChange: () => () => {},
+  signIn: (email, pw) => (pw === 'wrong-pass' ? fail('Invalid login credentials') : (ls.removeItem('mockLoggedOut'), window.location.reload(), delay())),
+  signUp: () => delay(),
+  signOut: () => { ls.setItem('mockLoggedOut', '1'); window.location.reload(); return delay() },
+  resetPassword: () => delay(),
+  updatePassword: () => delay(),
+}
+export const myProfile = () => delay(me)
+
+export const dashboardStats = () => delay({
+  total_products: products.length, with_cost: products.filter((p) => p.unit_price !== null).length,
+  without_cost: products.filter((p) => p.unit_price === null).length,
+  needing_review: products.filter((p) => REVIEW.includes(p.match_status)).length,
+  last_import_at: imports[0]?.finished_at, last_cost_update_at: '2026-11-01T03:20:00Z', last_cost_run_at: '2026-11-01T03:25:00Z',
+})
+export const statusCounts = () => {
+  const c = {}
+  for (const p of products) c[p.match_status] = (c[p.match_status] || 0) + 1
+  return delay(Object.entries(c).map(([match_status, n]) => ({ match_status, products: n })))
+}
+export const recentCostRuns = () => delay([...productRuns.map((r) => ({ ...r, counts: { cost_updated: 1, review: 0 } })), ...costRuns].slice(0, 5))
+
+// sync from Odoo: in the mock a run starts after 1 s and completes after 12 s
+const syncRequests = []
+const productRuns = []   // single-product runs: {id, scope_sku, status, started_at, finished_at, result}
+export const syncStatus = () => delay({ lastRun: costRuns[0] || null, lastRequest: syncRequests.find((r) => !r.target_sku) || null })
+export const productSyncStatus = (sku) => {
+  const run = productRuns.find((r) => r.scope_sku === sku) || null
+  return delay({ lastRun: run, lastRequest: syncRequests.find((r) => r.target_sku === sku) || null, result: run?.status === 'completed' ? run.result : null })
+}
+export const requestSync = (sku) => {
+  if (!editor()) return fail('المزامنة متاحة للمدير والمحرر فقط')
+  if (costRuns[0]?.status === 'running' || productRuns.some((r) => r.status === 'running')) return fail('فيه تحديث شغال بالفعل — استنى لما يخلص')
+  if (sku) {
+    const p = products.find((x) => x.sku.toUpperCase() === sku.toUpperCase())
+    if (!p) return fail(`المنتج ${sku} غير موجود`)
+    if (!p.barcode) return fail('المنتج ملهوش باركود — اكتب الباركود الأول واحفظه')
+    if (p.cost_locked) return fail('تكلفة المنتج يدوية ومثبتة — ألغِ التثبيت الأول لو عايز تجيبها من Odoo')
+    syncRequests.unshift({ id: syncRequests.length + 1, status: 'dispatched', requested_at: now(), target_sku: p.sku })
+    setTimeout(() => productRuns.unshift({ id: 100 + productRuns.length, scope_sku: p.sku, trigger: 'manual', status: 'running', started_at: now() }), 1000)
+    setTimeout(() => {
+      // the mock "Odoo" has a team purchase order at 20.00 for every barcode
+      history.push({ id: history.length + 1, product_id: p.id, sku: p.sku, change_type: 'odoo_refresh', previous_unit_price: p.unit_price, new_unit_price: 20,
+        previous_final_cost: p.final_cost, new_final_cost: 20 * p.quantity, quantity: p.quantity, previous_quantity: p.quantity, source_po: 'P05000',
+        buyer_name: 'اسلام ثروت', order_date: now(), uom_name: 'Units', created_at: now() })
+      Object.assign(p, { unit_price: 20, uom_name: 'Units', gross_cost: 20 * p.quantity, final_cost: 20 * p.quantity, cost_source_po: 'P05000',
+        cost_buyer_name: 'اسلام ثروت', cost_order_date: now(), match_status: 'matched', review_reason: null, cost_updated_at: now(), last_checked_at: now(), updated_at: now() })
+      Object.assign(productRuns[0], { status: 'completed', finished_at: now(), result: { outcome: 'matched', result: 'cost_updated', reason: null } })
+    }, 12000)
+    return delay({ ok: true, message: `بدأت مزامنة المنتج ${p.sku} — بتاخد عادة من 2 لـ 3 دقايق` })
+  }
+  syncRequests.unshift({ id: syncRequests.length + 1, status: 'dispatched', requested_at: now(), target_sku: null })
+  setTimeout(() => costRuns.unshift({ id: costRuns.length + 10, trigger: 'manual', status: 'running', started_at: now(), counts: {} }), 1000)
+  setTimeout(() => Object.assign(costRuns[0], { status: 'completed', finished_at: now(), counts: { cost_updated: 7, review: 2 } }), 12000)
+  return delay({ ok: true, message: 'بدأت المزامنة — بتاخد عادة من 2 لـ 5 دقايق' })
+}
+export const recentImports = () => delay(imports)
+
+function filterProducts({ search, category, filter }) {
+  let rows = products
+  if (search) { const s = search.toLowerCase(); rows = rows.filter((p) => [p.sku, p.product_name, p.barcode, p.partner_sku].some((v) => (v || '').toLowerCase().includes(s))) }
+  if (category) rows = rows.filter((p) => p.category === category)
+  if (filter === 'no_cost') rows = rows.filter((p) => p.unit_price === null)
+  if (filter === 'review') rows = rows.filter((p) => REVIEW.includes(p.match_status))
+  if (filter === 'recent') rows = rows.filter((p) => p.cost_updated_at)
+  return rows
+}
+export const listProducts = (o) => {
+  const rows = filterProducts(o).slice().sort((a, b) => a.sku.localeCompare(b.sku))
+  const { page = 0, pageSize = 50 } = o
+  return delay({ rows: rows.slice(page * pageSize, page * pageSize + pageSize), count: rows.length })
+}
+export const categories = () => {
+  const c = {}
+  for (const p of products) if (p.category) c[p.category] = (c[p.category] || 0) + 1
+  return delay(Object.entries(c).sort().map(([category, n]) => ({ category, products: n })))
+}
+export const getProduct = (sku) => delay(products.find((p) => p.sku === sku) || null)
+export const costHistory = (id) => delay(history.filter((h) => h.product_id === id).sort((a, b) => b.id - a.id))
+export const priceHistory = (id) => delay(prices.filter((h) => h.product_id === id).sort((a, b) => b.id - a.id))
+export const lastRunResults = (ids) => delay(runResults.filter((r) => ids.includes(r.product_id)))
+
+function recalc(p, qty, dv, dt, change) {
+  if (!editor()) return fail('ليس لديك صلاحية لهذه العملية')
+  if (!(qty >= 1)) return fail('عدد القطع لازم يكون 1 أو أكثر')
+  if ((dv === null) !== (dt === null)) return fail('قيمة الخصم ونوعه لازم يتحددوا مع بعض، والقيمة مش سالبة')
+  if (dt === 'percent' && dv > 100) return fail('نسبة الخصم لازم تكون بين 0 و 100')
+  const gross = p.unit_price === null ? null : +(p.unit_price * qty).toFixed(4)
+  let fin = gross
+  if (gross !== null && dt === 'percent') fin = +(gross * (1 - dv / 100)).toFixed(4)
+  if (gross !== null && dt === 'fixed') { if (dv > gross) return fail(`الخصم الثابت (${dv}) أكبر من إجمالي التكلفة (${gross})`); fin = +(gross - dv).toFixed(4) }
+  history.push({ id: history.length + 1, product_id: p.id, sku: p.sku, change_type: change, previous_unit_price: p.unit_price, new_unit_price: p.unit_price,
+    previous_final_cost: p.final_cost, new_final_cost: fin, quantity: qty, previous_quantity: p.quantity, discount_value: dv, discount_type: dt,
+    source_po: p.cost_source_po, buyer_name: p.cost_buyer_name, order_date: p.cost_order_date, uom_name: p.uom_name, created_at: now() })
+  Object.assign(p, { quantity: qty, discount_value: dv, discount_type: dt, gross_cost: gross, final_cost: fin })
+  if (p.match_status === 'discount_exceeds_cost' && fin !== null) Object.assign(p, { match_status: 'matched', review_reason: null })
+  p.updated_at = now()
+  return delay(p)
+}
+export const setQuantity = (sku, q) => { const p = products.find((x) => x.sku === sku); return recalc(p, q, p.discount_value, p.discount_type, 'manual_quantity') }
+export const setDiscount = (sku, v, t) => { const p = products.find((x) => x.sku === sku); return recalc(p, p.quantity, v, t, 'manual_discount') }
+export const setNoonPrice = (sku, price) => {
+  if (!editor()) return fail('ليس لديك صلاحية لهذه العملية')
+  const p = products.find((x) => x.sku === sku)
+  prices.push({ id: prices.length + 1, product_id: p.id, previous_price: p.noon_price, new_price: price, source: 'manual', created_at: now() })
+  p.noon_price = price; p.noon_price_source = 'manual'
+  p.updated_at = now()
+  return delay(p)
+}
+const edits = []
+export const productEdits = (id) => delay(edits.filter((e) => e.product_id === id).sort((a, b) => b.id - a.id))
+export const updateProductDetails = (sku, d) => {
+  if (!editor()) return fail('ليس لديك صلاحية لهذه العملية')
+  const p = products.find((x) => x.sku === sku)
+  const clean = (v) => (v || '').trim() || null
+  if (clean(d.noon_url) && !/^https?:\/\//i.test(clean(d.noon_url))) return fail('رابط المنتج لازم يبدأ بـ http:// أو https://')
+  const changes = {}
+  for (const k of ['partner_sku', 'product_name', 'barcode', 'category', 'noon_url']) {
+    if (clean(d[k]) !== p[k]) changes[k] = { old: p[k], new: clean(d[k]) }
+  }
+  if (!Object.keys(changes).length) return delay(p)
+  if (changes.barcode && !p.cost_locked) {
+    if (!changes.barcode.new) Object.assign(p, { match_status: 'no_barcode', review_reason: 'المنتج ليس له باركود — لا يمكن البحث عنه في Odoo' })
+    else if (changes.barcode.old) Object.assign(p, { match_status: 'barcode_changed', review_reason: `تغيّر الباركود من ${changes.barcode.old} إلى ${changes.barcode.new} — التكلفة الحالية محفوظة لحد التحديث الجاي` })
+    else Object.assign(p, { match_status: 'not_checked', review_reason: null })
+  }
+  for (const k of Object.keys(changes)) p[k] = changes[k].new
+  edits.push({ id: edits.length + 1, product_id: p.id, sku, changes, created_at: now() })
+  p.updated_at = now()
+  return delay(p)
+}
+export const setManualCost = (sku, price, note) => {
+  if (!editor()) return fail('ليس لديك صلاحية لهذه العملية')
+  if (!(price >= 0)) return fail('تكلفة الوحدة لازم تكون رقم 0 أو أكبر')
+  const p = products.find((x) => x.sku === sku)
+  const gross = +(price * p.quantity).toFixed(4)
+  let fin = gross
+  if (p.discount_type === 'percent') fin = +(gross * (1 - p.discount_value / 100)).toFixed(4)
+  if (p.discount_type === 'fixed') { if (p.discount_value > gross) return fail(`الخصم الثابت (${p.discount_value}) أكبر من إجمالي التكلفة (${gross}) — عدّل الخصم الأول`); fin = +(gross - p.discount_value).toFixed(4) }
+  history.push({ id: history.length + 1, product_id: p.id, sku, change_type: 'manual_cost', previous_unit_price: p.unit_price, new_unit_price: price,
+    previous_final_cost: p.final_cost, new_final_cost: fin, quantity: p.quantity, previous_quantity: p.quantity, discount_value: p.discount_value,
+    discount_type: p.discount_type, note: note || null, created_at: now() })
+  Object.assign(p, { unit_price: price, uom_name: null, gross_cost: gross, final_cost: fin, cost_source_po: null, cost_buyer_name: null,
+    cost_order_date: null, cost_locked: true, match_status: 'manual_cost', review_reason: null, cost_updated_at: now(), updated_at: now() })
+  return delay(p)
+}
+export const unlockManualCost = (sku) => {
+  if (!editor()) return fail('ليس لديك صلاحية لهذه العملية')
+  const p = products.find((x) => x.sku === sku)
+  if (!p.cost_locked) return delay(p)
+  history.push({ id: history.length + 1, product_id: p.id, sku, change_type: 'manual_cost_unlock', previous_unit_price: p.unit_price, new_unit_price: p.unit_price,
+    previous_final_cost: p.final_cost, new_final_cost: p.final_cost, quantity: p.quantity, previous_quantity: p.quantity, note: 'إلغاء تثبيت التكلفة اليدوية', created_at: now() })
+  Object.assign(p, { cost_locked: false, match_status: 'not_checked', review_reason: 'تم إلغاء تثبيت التكلفة اليدوية — هتتحدث من Odoo في المزامنة الجاية', updated_at: now() })
+  return delay(p)
+}
+export const reviewProducts = (status) => delay(products.filter((p) => (status ? p.match_status === status : REVIEW.includes(p.match_status))))
+
+export const savedMapping = () => delay(mapping)
+export const saveMapping = (m) => { mapping = m; return delay() }
+export const importCatalog = (fileName, map, rows) => {
+  if (!editor()) return fail('ليس لديك صلاحية لهذه العملية')
+  // same rules as the database: rows of a repeated SKU are merged when they agree, otherwise that SKU is rejected
+  const groups = new Map()
+  for (const r of rows) {
+    const k = (r.sku || '').trim().toUpperCase()
+    if (!k) continue
+    if (!groups.has(k)) groups.set(k, [])
+    groups.get(k).push(r)
+  }
+  const isErr = (v) => /^\s*#/.test(v || '')
+  const norm = (f, v) => (!v || isErr(v) ? null : f === 'noon_price' ? Number(v).toFixed(2) : String(v).trim())
+  let n = 0, u = 0, same = 0, merged = 0
+  const priceIgnored = rows.filter((r) => isErr(r.noon_price)).length
+  const errors = []
+  const done = new Set()
+  for (const r0 of rows) {
+    const sku = (r0.sku || '').trim()
+    if (!sku) { errors.push({ row_no: r0.row_no, sku: null, error: 'SKU فارغ' }); continue }
+    const g = groups.get(sku.toUpperCase())
+    if (done.has(sku.toUpperCase())) continue
+    done.add(sku.toUpperCase())
+    let r = r0
+    if (g.length > 1) {
+      merged += g.length - 1
+      const conflicts = []
+      r = { row_no: r0.row_no, sku }
+      for (const f of ['partner_sku', 'product_name', 'barcode', 'category', 'noon_url', 'noon_price']) {
+        const vals = [...new Set(g.map((x) => norm(f, x[f])).filter((v) => v !== null))]
+        if (vals.length > 1) conflicts.push(`${f}: ${vals.join(' / ')}`)
+        r[f] = g.map((x) => x[f]).find((v) => v && !isErr(v)) || ''
+      }
+      if (conflicts.length) { errors.push({ row_no: r0.row_no, sku, error: `الـ SKU متكرر ${g.length} مرة في الملف ببيانات مختلفة — ${conflicts.join('؛ ')}` }); continue }
+    }
+    if (r.barcode && /e\+/i.test(r.barcode)) { errors.push({ row_no: r.row_no, sku, error: `الباركود "${r.barcode}" مكتوب بصيغة علمية من Excel — لازم يتصدّر كنص` }); continue }
+    const price = r.noon_price && !isErr(r.noon_price) ? Number(r.noon_price) : null
+    if (price !== null && Number.isNaN(price)) { errors.push({ row_no: r.row_no, sku, error: `سعر غير صالح: "${r.noon_price}"` }); continue }
+    const p = products.find((x) => x.sku.toUpperCase() === sku.toUpperCase())
+    if (!p) { products.push(P({ sku, product_name: r.product_name || null, barcode: r.barcode || null, category: r.category || null, noon_url: r.noon_url || null, noon_price: price, partner_sku: r.partner_sku || null, match_status: r.barcode ? 'not_checked' : 'no_barcode', created_at: now() })); n++ }
+    else if ((r.product_name && r.product_name !== p.product_name) || (price !== null && price !== p.noon_price)) { p.product_name = r.product_name || p.product_name; p.noon_price = price ?? p.noon_price; u++ }
+    else same++
+  }
+  const id = imports.length + 1
+  imports.unshift({ id, source: 'excel', file_name: fileName, started_at: now(), finished_at: now(), status: 'completed', new_count: n, updated_count: u, error_count: errors.length, _errors: errors })
+  return delay({ import_run_id: id, total: rows.length, new: n, updated: u, unchanged: same, errors: errors.length, needs_cost: n, merged, price_ignored: priceIgnored })
+}
+export const importErrors = (id) => delay(imports.find((i) => i.id === id)?._errors || [])
+export const exportProducts = (filter) => delay(filterProducts({ filter }))
+
+const problemsOf = (p) => [REVIEW.includes(p.match_status) && 'review', p.final_cost === null && 'no_cost', !p.barcode && 'no_barcode',
+  (p.noon_price === null || p.noon_price === undefined) && 'no_noon_price',
+  p.final_cost !== null && p.noon_price != null && p.final_cost >= p.noon_price && 'cost_at_or_above_price'].filter(Boolean)
+// ---------------------------------------------------------------- Noon (daily sync)
+const NOON = {
+  N40292817A: { noon_listed: true, noon_active_price: 59, noon_sale_price: 55, noon_status: 'live', units_30: 42, units_prev_30: 30, revenue_30: 2310, visitors_30: 610, last_sale_day: '2026-11-29', buy_box_pct: 100, buy_box_state: 'winning', stock_qty: 18 },
+  N40292817B: { noon_listed: true, noon_active_price: 99, noon_sale_price: null, noon_status: 'live', units_30: 0, units_prev_30: 3, revenue_30: 0, visitors_30: 40, last_sale_day: '2026-10-12', buy_box_pct: null, buy_box_state: 'none', stock_qty: 0 },
+  N50011223A: { noon_listed: true, noon_active_price: 45, noon_sale_price: null, noon_status: 'live', units_30: 5, units_prev_30: 9, revenue_30: 225, visitors_30: 180, last_sale_day: '2026-11-27', buy_box_pct: 60, buy_box_state: 'partial', stock_qty: 7 },
+  N60000001A: { noon_listed: false, noon_active_price: 249, noon_sale_price: null, noon_status: 'live', units_30: 0, units_prev_30: 0, revenue_30: 0, visitors_30: 0, last_sale_day: null, buy_box_pct: null, buy_box_state: 'none', stock_qty: 0 },
+}
+const noonOf = (p) => {
+  if (NOON[p.sku]) return NOON[p.sku]
+  const m = /^N8(\d+)X$/.exec(p.sku)
+  if (!m || Number(m[1]) % 3) return {}
+  const i = Number(m[1]) - 1000
+  return { noon_listed: true, noon_active_price: 20 + i, noon_sale_price: null, noon_status: 'live', units_30: i % 7, units_prev_30: (i * 3) % 5, revenue_30: (i % 7) * 20, visitors_30: i * 4, last_sale_day: i % 7 ? '2026-11-28' : null, buy_box_pct: i % 2 ? 100 : 50, buy_box_state: i % 2 ? 'winning' : 'partial', stock_qty: i % 4 ? i : 0 }
+}
+const NOON_CHANGES = [
+  { id: 9, sku: 'N40292817A', day: '2026-11-29', field: 'buy_box', old_value: 'partial', new_value: 'winning' },
+  { id: 8, sku: 'N40292817A', day: '2026-11-28', field: 'stock', old_value: '25', new_value: '18' },
+  { id: 7, sku: 'N40292817A', day: '2026-11-26', field: 'sale_price', old_value: '57.00', new_value: '55.00' },
+  { id: 6, sku: 'N40292817A', day: '2026-11-26', field: 'sale_end', old_value: '2026-12-01', new_value: '2032-01-01' },
+  { id: 5, sku: 'N40292817A', day: '2026-11-20', field: 'buy_box', old_value: 'winning', new_value: 'partial' },
+  { id: 4, sku: 'N40292817A', day: '2026-11-12', field: 'is_active', old_value: 'false', new_value: 'true' },
+  { id: 3, sku: 'N40292817A', day: '2026-11-10', field: 'price', old_value: '62.00', new_value: '59.00' },
+  { id: 2, sku: 'N60000001A', day: '2026-11-29', field: 'listed', old_value: 'true', new_value: 'false' },
+  { id: 1, sku: 'N40292817B', day: '2026-11-15', field: 'stock', old_value: '4', new_value: '0' },
+  { id: 10, sku: 'N60000001A', day: '2026-11-30', field: 'live', old_value: 'true', new_value: 'false' },
+  { id: 11, sku: 'N60000001A', day: '2026-11-30', field: 'noon_issues', old_value: null, new_value: 'Out of stock — No stock in FBN' },
+]
+// live on Noon or not + Noon's reasons (Offer API + Content API)
+const LISTING = {
+  N40292817A: { partner_sku: 'BC-SH-400', sku: 'N40292817A', live: true, is_active: true, net_stock: 18, issues: [], content: null, error: null, checked_at: '2026-11-30T15:00:00Z' },
+  N50011999A: { partner_sku: 'FW-1', sku: 'N50011999A', live: false, is_active: true, net_stock: 0, error: null, checked_at: '2026-11-30T15:00:00Z',
+    issues: [{ reason: 'Brand restricted', subreason: 'Brand approval needed', description: 'You need brand approval to sell this brand.' }],
+    content: { overall: 'inactive', qc: { en: 'مرفوض' }, completeness: { en: '80.0%' }, problems: ['QC مرفوض: Wrong image', 'INVALID_BRAND: brand not approved', 'خانة ناقصة: size'] } },
+  N60000001A: { partner_sku: 'HD-2200', sku: 'N60000001A', live: false, is_active: true, net_stock: 0, error: null, checked_at: '2026-11-30T15:00:00Z',
+    issues: [{ reason: 'Out of stock', subreason: 'No stock in FBN', description: 'Send stock to an FBN warehouse.' }], content: { problems: [] } },
+}
+const issueText = (l) => [...(l.issues || []).map((i) => [i.reason, i.subreason].filter(Boolean).join(' — ')), ...(l.content?.problems || [])].join(' | ') || null
+export const noonProduct = (sku) => {
+  const p = products.find((x) => x.sku === sku)
+  const n = p ? noonOf(p) : {}
+  const listing = LISTING[sku] || null
+  if (!n.noon_status) return delay({ offer: null, stats: null, listing, daily: [], changes: NOON_CHANGES.filter((c) => c.sku === sku), orders_90: { items: 0 }, fees_90: { items: 0 } })
+  const daily = []
+  for (let i = 89; i >= 0; i--) {
+    const d = new Date(Date.UTC(2026, 10, 29) - i * 864e5).toISOString().slice(0, 10)
+    const units = sku === 'N40292817A' ? (i * 7) % 4 : 0
+    daily.push({ day: d, units, revenue: units * 55, visitors: 15 + (i % 9), total_visitors: 17 + (i % 9), buy_box_pct: i > 9 && i < 20 ? 60 : n.buy_box_pct, stock: i > 60 ? null : 18 + (i % 12) })
+  }
+  return delay({
+    offer: { sku, title: p.product_name, brand: 'arac', family: p.category, price: 62, sale_price: n.noon_sale_price, sale_start: n.noon_sale_price ? '2026-11-26' : null, sale_end: n.noon_sale_price ? '2032-01-01' : null, active_price: n.noon_active_price, is_active: true, noon_status: n.noon_status, listed: n.noon_listed, first_seen_at: '2026-11-30T14:52:00Z' },
+    listing,
+    stats: { k: sku, ...n, listed: n.noon_listed, buy_box_day: n.buy_box_pct ? '2026-11-29' : null, stock_day: '2026-11-29', sales_last_day: '2026-11-29' },
+    daily,
+    changes: NOON_CHANGES.filter((c) => c.sku === sku),
+    orders_90: { items: 96, cancelled: 3, returned: 1, last_order_at: '2026-11-29T10:00:00Z' },
+    fees_90: { items: 92, net_proceeds: 3864.5, referral_fee: -690.2, fulfillment_fee: -820.4, total: 3864.5 },
+  })
+}
+export const searchNoonChanges = (f = {}, { page = 0, pageSize = 1000 } = {}) => {
+  let rows = NOON_CHANGES.map((c) => ({ ...c, product_name: products.find((p) => p.sku === c.sku)?.product_name }))
+  if (f.fields?.length) rows = rows.filter((c) => f.fields.includes(c.field))
+  if (f.day_from) rows = rows.filter((c) => c.day >= f.day_from)
+  if (f.q) rows = rows.filter((c) => c.sku.toLowerCase().includes(f.q.toLowerCase()))
+  return delay({ rows: rows.slice(page * pageSize, page * pageSize + pageSize).map((r) => ({ ...r, total_count: rows.length })), count: rows.length })
+}
+export const exportNoonChanges = (f) => searchNoonChanges(f, { pageSize: 100000 }).then((r) => r.rows)
+
+// ---------------------------------------------------------------- pricing (mirrors database 0025)
+const pricingSettingsRow = { id: 1, target_pct: 15, ads_pct: 4.3, other_pct: 1.2, offplatform_pct: 0.5, returns_pct: 1, extra_storage: 0, ad_credit_pct: 5, health_rate: 25, home_rate: 25, home_fixed: 3.5, home_from: '2026-11-01', home_to: '2027-01-01', fee_vat: false }
+const PCATS = [
+  ['health', 'الصحة: مستلزمات وأجهزة طبية وتغذية صحية', 8.5, 50, 11, 'health'], ['hair_skin_brand', 'العناية بالشعر والبشرة والعناية الشخصية — ماركات', 9, 50, 12.5, null],
+  ['personal_generic', 'العناية الشخصية — منتج بدون ماركة (Generic)', 15, null, 15, null], ['electric_brand', 'أجهزة العناية الشخصية الكهربائية — ماركات', 13, null, 13, null],
+  ['home_kitchen', 'المنزل: القهوة والشاي وأدوات المطبخ والتخزين', 14, null, 14, 'home'], ['other', 'كل الفئات الأخرى', 14, null, 14, null],
+].map(([code, name_ar, rate_low, rate_limit, rate_high, contract], i) => ({ code, name_ar, rate_low, rate_limit, rate_high, contract, portion: false, sort: i + 1 }))
+const PSIZES = [['small_envelope', 'ظرف صغير', 5.5, 7.5], ['std_parcel_250', 'طرد قياسي حتى 250 جم', 7.2, 9.2], ['std_parcel_1000', 'طرد قياسي 500 جم – 1 كجم', 8, 10]]
+  .map(([code, name_ar, fee_under, fee_over], i) => ({ code, name_ar, fee_under, fee_over, sort: i + 1 }))
+const overrides = {}
+const pricingLog = []
+const autoCat = (p) => (p.category === 'Health' ? 'health' : p.category === 'Electronics' ? 'electric_brand' : p.category === 'Kitchen' ? 'home_kitchen' : ['Beauty', 'Skin Care', 'Personal Care'].includes(p.category) ? 'hair_skin_brand' : 'other')
+function pricingInputs(p) {
+  const o = overrides[p.id] || {}
+  const n = noonOf(p)
+  const cat = PCATS.find((c) => c.code === (o.category || autoCat(p)))
+  const size = PSIZES.find((z) => z.code === (o.size || 'std_parcel_250'))
+  return {
+    product_id: p.id, sku: p.sku, cost: p.final_cost, quantity: p.quantity, noon_price: n.noon_active_price ?? p.noon_price,
+    family: p.category, brand: 'arac', category_code: cat.code, category_name: cat.name_ar, category_auto: autoCat(p), category_source: o.category ? 'manual' : 'auto',
+    r1: cat.rate_low, lim: cat.rate_limit, r2: cat.rate_high, portion: false, contract: cat.contract,
+    size_code: size.code, size_name: size.name_ar, u25: size.fee_under, o25: size.fee_over, size_auto: null, size_source: o.size ? 'manual' : 'default',
+    vat_exempt: o.vat ?? cat.code === 'health', vat_source: o.vat === undefined || o.vat === null ? 'auto' : 'manual', settings: { ...pricingSettingsRow },
+  }
+}
+function pricingOf(p) {
+  const j = pricingInputs(p)
+  if (j.cost === null || j.cost === undefined) return { ...j, base_price: null, display_price: null }
+  const q = paramsOf(j)
+  const r = solve(q)
+  const now = Number(j.noon_price) > 0 ? calc(Number(j.noon_price), q) : null
+  return { ...j, base_price: r?.S ?? null, display_price: r ? displayPrice(r.S, q) : null, at_current: now, history: pricingLog.filter((l) => l.product_id === p.id) }
+}
+export const productPricing = (sku) => { const p = products.find((x) => x.sku === sku); return delay(p ? pricingOf(p) : null) }
+export const setProductPricing = (sku, { category = null, size = null, vatExempt = null } = {}) => {
+  if (!(role === 'admin' || (role === 'editor' && myPerms.includes('edit_details')))) return fail('ليس لديك صلاحية: تعديل بيانات المنتج')
+  const p = products.find((x) => x.sku === sku)
+  const o = overrides[p.id] || {}
+  for (const [f, a, b] of [['category', o.category, category], ['size', o.size, size], ['vat_exempt', o.vat, vatExempt]]) {
+    if ((a ?? null) !== (b ?? null)) pricingLog.unshift({ field: f, old: a == null ? null : String(a), new: b == null ? null : String(b), at: now(), by: me.full_name, product_id: p.id })
+  }
+  overrides[p.id] = { category, size, vat: vatExempt }
+  return delay(pricingOf(p))
+}
+export const pricingLists = () => delay({ categories: PCATS, sizes: PSIZES })
+export const pricingSettings = () => delay(pricingSettingsRow)
+const settingsLog = []
+export const updatePricingSettings = (values) => {
+  if (role !== 'admin') return fail('غير مصرح')
+  for (const [k, v] of Object.entries(values)) { settingsLog.unshift({ id: settingsLog.length + 1, field: k, old_value: String(pricingSettingsRow[k]), new_value: String(v), changed_at: now() }); pricingSettingsRow[k] = v }
+  return delay(pricingSettingsRow)
+}
+export const pricingSettingsLog = () => delay(settingsLog)
+
+// growth + stagnation (database 0028) — the same rules, on the mock's numbers
+const STAG_DEMO = ['high', 'medium', 'mild', 'good', 'resumed', 'recent']
+function movementOf(p, i) {
+  const n = noonOf(p)
+  const u = Number(n.units_30 || 0), b = Number(n.units_prev_30 || 0), stock = n.stock_qty
+  const pct = b > 0 ? Math.round(((u - b) * 10000) / b) / 100 : null
+  const growth = stock === 0 && u + b > 0 && (u < b || u === 0) ? 'out_of_stock' : !u && !b ? 'no_sales' : !b ? 'started' : !u ? 'stopped'
+    : pct >= 50 ? 'strong_growth' : pct >= 15 ? 'growth' : pct >= 5 ? 'stable' : pct >= 0 ? 'unstable' : pct >= -50 ? 'decline' : 'strong_decline'
+  const stag = stock === null || stock === undefined || stock === 0 ? 'no_stock' : !p.barcode ? 'no_barcode' : STAG_DEMO[i % 7] || 'no_transfer'
+  const judged = !['no_stock', 'no_barcode', 'no_transfer'].includes(stag)
+  return {
+    growth_status: growth, growth_pct: pct, below_usual: i % 5 === 0, stag_status: stag,
+    cover_days: judged ? [240, 130, 90, 35, 50, null][STAG_DEMO.indexOf(stag)] : null,
+    days_since_in: judged ? [150, 120, 60, 100, 95, 8][STAG_DEMO.indexOf(stag)] : null,
+    last_in_day: judged ? '2026-08-01' : null,
+    movement_action: { high: 'راجع السعر أو اعمل عرض، وماتوردش تاني', medium: 'راجع السعر والـ Buy Box', mild: 'تابعه', resumed: 'تابعه',
+      good: 'كمّل', recent: 'استنى — وارد حديثًا', no_stock: 'راجع التوريد', no_barcode: 'ضيف الباركود عشان يتربط بتحويلات Odoo' }[stag]
+      || 'مفيش تحويل متسجل — مايتحكمش عليه',
+    units_30_m: u, units_prev_30_m: b, stock_m: stock,
+  }
+}
+export const productMovement = (sku) => {
+  const i = products.findIndex((x) => x.sku === sku)
+  if (i < 0) return delay(null)
+  const p = products[i]
+  const m = movementOf(p, i)
+  return delay({ ...m, ref_day: '2026-11-29', units_30: m.units_30_m, units_prev_30: m.units_prev_30_m, stock_qty: m.stock_m,
+    action: m.movement_action, usual_monthly: 40, not_live_days: i % 4 === 0 ? 3 : 0, last_in_qty: 12, sold_since_in: 20,
+    daily_rate: 0.2, last_sale_day: '2026-11-20', days_no_sale: 9, barcode: p.barcode, same_barcode_skus: [],
+    transfers: m.last_in_day ? [{ day: '2026-08-01', direction: 'in', picking: 'WH/INT/09185', qty: 12, uom: 'Units' }] : [],
+    computed_at: '2026-12-01T10:00:00Z' })
+}
+export const movementSummary = () => {
+  const g = {}, st = {}
+  products.forEach((p, i) => { const m = movementOf(p, i); g[m.growth_status] = (g[m.growth_status] || 0) + 1; st[m.stag_status] = (st[m.stag_status] || 0) + 1 })
+  return delay({ growth: g, stagnation: st, below_usual: 2, ref_day: '2026-11-29', transfers_last: '2026-12-01T06:01:28Z' })
+}
+
+function searchRows(f) {
+  let rows = products.map((p, i) => {
+    const l = LISTING[p.sku]
+    const pr = pricingOf(p)
+    const margin = pr.at_current ? pr.at_current.margin : null
+    return { ...p, ...noonOf(p), problems: problemsOf(p), noon_live: l ? l.live : null, noon_issues: l ? issueText(l) : null, noon_checked_at: l?.checked_at || null,
+      price_category: pr.category_code, price_base: pr.base_price, price_display: pr.display_price, price_current: pr.noon_price ?? null,
+      price_margin_now: margin, price_profit_now: pr.at_current ? pr.at_current.profit : null, ...movementOf(p, i) }
+  })
+  if (f.q) { const s = f.q.toLowerCase(); rows = rows.filter((p) => [p.sku, p.product_name, p.barcode, p.partner_sku].some((v) => (v || '').toLowerCase().includes(s))) }
+  if (f.categories?.length) rows = rows.filter((p) => f.categories.includes(p.category))
+  if (f.statuses?.length) rows = rows.filter((p) => f.statuses.includes(p.match_status))
+  if (f.cost === 'with') rows = rows.filter((p) => p.final_cost !== null)
+  if (f.cost === 'without') rows = rows.filter((p) => p.final_cost === null)
+  if (f.cost_source === 'manual') rows = rows.filter((p) => p.cost_locked)
+  if (f.cost_source === 'outside') rows = rows.filter((p) => p.match_status === 'matched_outside_team')
+  if (f.cost_source === 'team') rows = rows.filter((p) => !p.cost_locked && p.cost_source_po && p.match_status !== 'matched_outside_team')
+  if (f.cost_source === 'none') rows = rows.filter((p) => p.unit_price === null)
+  if (f.has_problem) rows = rows.filter((p) => p.problems.length)
+  if (f.problems?.length) rows = rows.filter((p) => p.problems.some((k) => f.problems.includes(k)))
+  if (f.added_from) rows = rows.filter((p) => p.created_at >= f.added_from)
+  if (f.added_to) rows = rows.filter((p) => p.created_at.slice(0, 10) <= f.added_to)
+  if (f.cost_updated_from) rows = rows.filter((p) => p.cost_updated_at && p.cost_updated_at >= f.cost_updated_from)
+  if (f.cost_updated_to) rows = rows.filter((p) => p.cost_updated_at && p.cost_updated_at.slice(0, 10) <= f.cost_updated_to)
+  const on = (p) => p.noon_listed !== undefined
+  if (f.noon_listing === 'listed') rows = rows.filter((p) => p.noon_listed === true)
+  if (f.noon_listing === 'unlisted') rows = rows.filter((p) => p.noon_listed === false)
+  if (f.noon_listing === 'not_on_noon') rows = rows.filter((p) => !on(p) && !p.noon_live)
+  if (f.noon_listing === 'not_live') rows = rows.filter((p) => p.noon_live === false)
+  if (f.noon_listing === 'not_checked') rows = rows.filter((p) => !p.noon_checked_at)
+  if (f.noon_sales === 'none') rows = rows.filter((p) => p.noon_listed && !p.units_30)
+  if (f.noon_sales === 'selling') rows = rows.filter((p) => p.units_30 > 0)
+  if (f.noon_sales === 'up') rows = rows.filter((p) => on(p) && p.units_30 > p.units_prev_30)
+  if (f.noon_sales === 'down') rows = rows.filter((p) => on(p) && p.units_30 < p.units_prev_30)
+  if (f.buy_box === 'not_winning') rows = rows.filter((p) => p.noon_listed && p.buy_box_state !== 'winning')
+  if (f.buy_box === 'none') rows = rows.filter((p) => p.noon_listed && p.buy_box_state === 'none')
+  if (f.buy_box === 'winning' || f.buy_box === 'partial') rows = rows.filter((p) => p.buy_box_state === f.buy_box)
+  if (f.fbn_stock === 'out') rows = rows.filter((p) => p.noon_listed && !p.stock_qty)
+  if (f.fbn_stock === 'in') rows = rows.filter((p) => p.stock_qty > 0)
+  const t = pricingSettingsRow.target_pct / 100
+  if (f.pricing === 'below_target') rows = rows.filter((p) => p.price_margin_now !== null && p.price_margin_now < t - 0.00005)
+  if (f.pricing === 'loss') rows = rows.filter((p) => p.price_profit_now !== null && p.price_profit_now < 0)
+  if (f.pricing === 'at_target') rows = rows.filter((p) => p.price_margin_now !== null && p.price_margin_now >= t - 0.00005)
+  if (f.pricing === 'no_price') rows = rows.filter((p) => p.price_base === null || p.price_current === null)
+  const G = { growing: ['strong_growth', 'growth'], declining: ['decline', 'strong_decline', 'stopped'] }
+  const S = { stagnant: ['mild', 'medium', 'high'], not_assessable: ['no_transfer', 'no_barcode'] }
+  if (f.growth) rows = rows.filter((p) => (G[f.growth] || [f.growth]).includes(p.growth_status))
+  if (f.stagnation) rows = rows.filter((p) => (S[f.stagnation] || [f.stagnation]).includes(p.stag_status))
+  if (f.below_usual) rows = rows.filter((p) => p.below_usual)
+  return rows
+}
+export const searchProducts = (f, { page = 0, pageSize = 50, sort = 'sku' } = {}) => {
+  const num = (v, nullsLast = -1e9) => (v === null || v === undefined ? nullsLast : Number(v))
+  const by = {
+    cost_updated: (a, b) => (b.cost_updated_at || '').localeCompare(a.cost_updated_at || ''),
+    units_30: (a, b) => num(b.units_30) - num(a.units_30),
+    units_change: (a, b) => num(b.units_30 - b.units_prev_30) - num(a.units_30 - a.units_prev_30),
+    buy_box: (a, b) => num(a.buy_box_pct, -1) - num(b.buy_box_pct, -1),
+    stock: (a, b) => num(a.stock_qty, 1e9) - num(b.stock_qty, 1e9),
+    margin: (a, b) => num(a.price_margin_now, 1e9) - num(b.price_margin_now, 1e9),
+    growth: (a, b) => num(b.growth_pct) - num(a.growth_pct),
+    decline: (a, b) => num(a.growth_pct, 1e9) - num(b.growth_pct, 1e9),
+    stagnation: (a, b) => {
+      const r = (x) => { const i = ['high', 'medium', 'mild', 'resumed', 'recent', 'good'].indexOf(x.stag_status); return i < 0 ? 9 : i }
+      return r(a) - r(b)
+    },
+  }[sort] || (() => 0)
+  const rows = searchRows(f || {}).sort((a, b) => by(a, b) || a.sku.localeCompare(b.sku))
+  const out = rows.slice(page * pageSize, page * pageSize + pageSize).map((r) => ({ ...r, total_count: rows.length }))
+  return delay({ rows: out, count: rows.length })
+}
+export const exportSearchProducts = (f, sort) => searchProducts(f, { pageSize: 100000, sort }).then((r) => r.rows)
+export const exportCostHistory = () => delay(history)
+
+export const buyers = () => delay(buyersList)
+export const addBuyer = (name) => { if (role !== 'admin') return fail('new row violates row-level security policy'); buyersList.push({ id: buyersList.length + 1, display_name_ar: name, odoo_user_id: null, active: true }); return delay() }
+export const updateBuyer = (id, patch) => { Object.assign(buyersList.find((b) => b.id === id), patch); return delay() }
+export const profiles = () => delay(role === 'admin' ? users : [me])
+export const setUserRole = (id, r, active) => { Object.assign(users.find((u) => u.id === id), { role: r, active }); return delay() }
+export const arrivedByInvite = ls.getItem('mockInvite') === '1'
+export const listUsers = () => (role === 'admin' ? delay(users) : fail('ليس لديك صلاحية لهذه العملية'))
+export const setUserAccess = (id, r, active, permissions) => {
+  if (role !== 'admin') return fail('ليس لديك صلاحية لهذه العملية')
+  if (id === me.id && (r !== 'admin' || !active)) return fail('لا يمكن للمدير تقليل صلاحيته أو إيقاف حسابه بنفسه')
+  const u = users.find((x) => x.id === id)
+  const old = { role: u.role, active: u.active, permissions: u.permissions }
+  Object.assign(u, { role: r, active, permissions: permissions ? [...new Set(permissions)].sort() : u.permissions })
+  accessLogRows.unshift({ id: accessLogRows.length + 1, user_id: id, email: u.email, action: 'changed', old_value: old, new_value: { role: u.role, active: u.active, permissions: u.permissions }, changed_at: now() })
+  return delay(u)
+}
+export const inviteUser = ({ email, fullName, role: r, permissions }) => {
+  if (role !== 'admin') return fail('دعوة المستخدمين متاحة للمدير فقط')
+  email = email.trim().toLowerCase()
+  const found = users.find((u) => u.email === email)
+  if (found && found.accepted) return fail('البريد ده عنده حساب بالفعل — غيّر صلاحيته من جدول المستخدمين')
+  const perms = r === 'admin' ? ALL_PERMS : r === 'editor' ? [...new Set(permissions)].sort() : []
+  const u = found || { id: `u-${users.length + 1}`, email, created_at: now(), accepted: false, last_sign_in_at: null }
+  Object.assign(u, { full_name: fullName || u.full_name || email, role: r, active: true, permissions: perms, invited_at: now(), invited_by_name: me.full_name })
+  if (!found) users.push(u)
+  accessLogRows.unshift({ id: accessLogRows.length + 1, user_id: u.id, email, action: found ? 're_invited' : 'invited', new_value: { role: r, active: true, permissions: perms }, changed_at: now() })
+  if (email.endsWith('@outside.com')) {   // simulates "email not delivered" (no SMTP)
+    return delay({ ok: true, emailed: false, link: 'https://example.supabase.co/auth/v1/verify?token=abc&type=invite',
+      message: 'الحساب اتعمل بس الإيميل متبعتش (خدمة الإيميل مش متوصلة). انسخ لينك الدعوة وابعته له بنفسك — صالح لفترة محدودة.' })
+  }
+  return delay({ ok: true, emailed: true, message: found ? `اتبعتت الدعوة تاني لـ ${email}` : `اتبعتت دعوة لـ ${email}` })
+}
+export const accessLog = () => delay(role === 'admin' ? accessLogRows : [])

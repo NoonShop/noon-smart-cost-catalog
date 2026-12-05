@@ -1,0 +1,38 @@
+name: Noon old data
+
+# One-time reading of Noon's old data (read-only): sales + Buy Box 180 days, orders and fees up to 3 years,
+# FBN stock day by day from 2023-12. Noon limits how many reports can be made, so each run works ~2.5 hours
+# and the next one goes on from where it stopped. Runs once a day by itself at 02:03 Cairo (00:03 UTC);
+# once everything is read, a run ends in seconds without asking Noon for anything.
+on:
+  schedule:
+    - cron: "3 0 * * *"     # every day 02:03 Cairo (00:03 UTC)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: noon-sync        # never at the same time as the daily sync (they wait for each other)
+  cancel-in-progress: false
+
+jobs:
+  noon-backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 175
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest -q tests/test_noon_discovery.py
+      - name: Read Noon's old data (read-only)
+        env:
+          NOON_CREDENTIALS_JSON: ${{ secrets.NOON_CREDENTIALS_JSON }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          NOON_BACKFILL_MINUTES: "150"
+        run: python -m noon_catalog.noon_backfill

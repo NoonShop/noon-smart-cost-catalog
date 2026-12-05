@@ -1,0 +1,66 @@
+// Supabase Edge Function: sync-odoo
+// Secrets (set in Supabase → Edge Functions → Secrets):
+//   GITHUB_TOKEN  fine-grained token, only this repo, permission "Actions: Read and write"
+// Optional: GITHUB_REPO (default osamagendy/noon-smart-cost-catalog), GITHUB_WORKFLOW (default scheduled-jobs.yml)
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { handle } from "./handler.ts";
+
+const url = Deno.env.get("SUPABASE_URL")!;
+const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
+const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const repo = Deno.env.get("GITHUB_REPO") ?? "osamagendy/noon-smart-cost-catalog";
+const workflow = Deno.env.get("GITHUB_WORKFLOW") ?? "scheduled-jobs.yml";
+
+const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+Deno.serve((req) =>
+  handle(req, {
+    async getUser(authHeader) {
+      if (!authHeader) return null;
+      const client = createClient(url, anonKey, {
+        global: { headers: { Authorization: authHeader } },
+        auth: { persistSession: false },
+      });
+      const { data, error } = await client.auth.getUser();
+      return error || !data.user ? null : { id: data.user.id, email: data.user.email };
+    },
+    async getProfile(userId) {
+      const { data } = await admin.from("profiles").select("role, active, full_name, permissions").eq("id", userId).maybeSingle();
+      return data;
+    },
+    async runningRun() {
+      const { data } = await admin.from("cost_runs").select("id, started_at")
+        .eq("status", "running").gte("started_at", ago(180)).order("id", { ascending: false }).limit(1);
+      return data?.[0] ?? null;
+    },
+    async recentDispatch() {
+      const { data } = await admin.from("sync_requests").select("id, requested_at")
+        .eq("status", "dispatched").gte("requested_at", ago(3)).limit(1);
+      return data?.[0] ?? null;
+    },
+    async findProduct(sku) {
+      const { data } = await admin.from("products").select("sku, barcode, cost_locked").ilike("sku", sku.replace(/[%_\\]/g, "\\$&"))
+        .limit(1);
+      return data?.[0] ?? null;
+    },
+    async dispatch() {
+      const token = Deno.env.get("GITHUB_TOKEN");
+      if (!token) throw new Error("مفتاح GitHub غير مضبوط في إعدادات الدالة");
+      const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${workflow}/dispatches`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github+json",
+          "X-GitHub-Api-Version": "2022-11-28",
+          "User-Agent": "noon-smart-cost-catalog",
+        },
+        body: JSON.stringify({ ref: "main", inputs: { job: "cost-refresh" } }),
+      });
+      if (res.status !== 204) throw new Error(`GitHub رد بـ ${res.status}`);
+    },
+    async record(row) {
+      await admin.from("sync_requests").insert(row);
+    },
+  })
+);

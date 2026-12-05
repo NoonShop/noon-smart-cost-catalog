@@ -1,0 +1,662 @@
+"""Daily Noon sync (read-only from Noon).
+
+Every day: the live catalog (offers: price, sale price + dates, active, status), sales + visitors + Buy Box,
+FBN stock, orders and per-item fees. Each report is requested one after the other (Noon allows one export
+of a type at a time and limits how many are made). A report that fails is written down and the others go on.
+
+Rules (owner decisions 2026-11-30): never the barcode from Noon; an existing product is never added again;
+only what differs is recorded in the product's history; nothing is deleted.
+
+Run: python -m noon_catalog.noon_sync   (GitHub Actions, daily)
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import re
+import sys
+import time
+from typing import Any, Callable
+
+from .noon_client import NoonClient, NoonCredentials, NoonError
+from .noon_discovery import DONE, FAILED, read_table
+
+COUNTRY = "sa"
+TYPE_READS_PER_RUN = 400   # Content API reads per day for the product type (pricing category); new products first
+LISTING_MAX_MINUTES = 75   # time limit of the "on Noon" check (all ~1,900 products take well under it)
+SAVE_EVERY = 200           # "on Noon" results are saved every 200 products
+CATALOG_MIN_WAIT_S = 900   # the catalog report is asked for first and picked up last: at least 15 more minutes
+RUN_BUDGET_MIN = 110       # the whole daily run (GitHub stops it at 120); the catalog report gets what is left
+
+
+class ExportFailed(RuntimeError):
+    pass
+
+
+def start_export(client: NoonClient, code: str, params: dict,
+                 sleep: Callable[[float], None] = time.sleep) -> str:
+    """Ask Noon to prepare one report → its export code. Waits while Noon is busy / rate-limited."""
+    attempts = 0
+    while True:
+        try:
+            return client.create_export(code, params)
+        except NoonError as exc:
+            msg = str(exc)
+            attempts += 1
+            if ("already running" in msg or "Ratelimit" in msg) and attempts < 6:
+                sleep(60 if "Ratelimit" in msg else 30)
+                continue
+            raise ExportFailed(msg[:300]) from None
+
+
+def wait_export(client: NoonClient, export_code: str, timeout_s: int = 1200, poll_s: int = 10,
+                sleep: Callable[[float], None] = time.sleep) -> tuple[list[str], list[list[str]]]:
+    """Wait for a report Noon is preparing, then download it → (header, rows)."""
+    status = "?"
+    for _ in range(max(1, int(timeout_s // poll_s))):
+        sleep(poll_s)
+        try:
+            st = client.export_status(export_code)
+        except NoonError:  # a status check that fails once is asked again next time
+            continue
+        status = str(st.get("export_status", "")).upper() or status
+        if status in DONE or st.get("download_url"):
+            _, header, rows = read_table(client.download(st["download_url"]))
+            return header, rows
+        if status in FAILED:
+            raise ExportFailed(f"حالة التقرير في نون: {status} ({export_code})")
+    raise ExportFailed(f"التقرير ماخلصش في الوقت المحدد — آخر حالة من نون: {status} ({export_code})")
+
+
+def run_export(client: NoonClient, code: str, params: dict, timeout_s: int = 1200, poll_s: int = 10,
+               sleep: Callable[[float], None] = time.sleep) -> tuple[list[str], list[list[str]]]:
+    """Create one export, wait for it, download it → (header, rows)."""
+    return wait_export(client, start_export(client, code, params, sleep), timeout_s, poll_s, sleep)
+
+
+TEXT_COLUMNS = ("noon_title", "Product_Title", "Title", "title")
+
+
+def repair_rows(header: list[str], rows: list[list[str]]) -> tuple[list[list[str]], int]:
+    """Noon sometimes writes a quote inside a product name without escaping it (4" x 4"), which splits the name
+    into extra fields and shifts every column after it. Such a row has more fields than the header: the extra
+    fields belong to the name, so they are joined back into it. A row that can't be put right is left out
+    (and counted) instead of being read with shifted columns."""
+    text_idx = next((header.index(c) for c in TEXT_COLUMNS if c in header), None)
+    out, bad = [], 0
+    for r in rows:
+        extra = len(r) - len(header)
+        if extra <= 0:
+            out.append(r)
+        elif text_idx is not None:
+            out.append(r[:text_idx] + [",".join(r[text_idx:text_idx + extra + 1])] + r[text_idx + extra + 1:])
+        else:
+            bad += 1
+    return out, bad
+
+
+def as_dicts(header: list[str], rows: list[list[str]], bad: list[int] | None = None) -> list[dict[str, str]]:
+    rows, n_bad = repair_rows(header, rows)
+    if bad is not None:
+        bad.append(n_bad)
+    return [{h: (r[i] if i < len(r) else "") for i, h in enumerate(header)} for r in rows]
+
+
+def pick(row: dict[str, str], *names: str) -> str:
+    """First non-empty value among the column names (Noon's headers differ in case between reports)."""
+    low = {k.lower(): v for k, v in row.items()}
+    for n in names:
+        v = low.get(n.lower())
+        if v not in (None, ""):
+            return v
+    return ""
+
+
+# ---------------------------------------------------------------------------- report → rows for the DB
+def catalog_rows(records: list[dict], sku_col: str) -> list[dict]:
+    return [{
+        "sku": r.get(sku_col, ""), "partner_sku": pick(r, "partner_sku"), "title": pick(r, "noon_title"),
+        "brand": pick(r, "noon_brand", "brand_code"), "family": pick(r, "family_code", "family"),
+        "price": pick(r, "price"), "sale_price": pick(r, "sale_price"), "sale_start": pick(r, "sale_start_date"),
+        "sale_end": pick(r, "sale_end_date"), "active_price": pick(r, "active_price"), "is_active": pick(r, "is_active"),
+        "noon_status": pick(r, "noon_status"), "stock_fbn_net": pick(r, "stock_fbn_net"),
+    } for r in records]
+
+
+def choose_sku_column(records: list[dict], known: set[str]) -> tuple[str | None, float]:
+    """Which catalog column holds the same SKU as products.sku (checked against our data, never assumed)."""
+    best, best_share = None, 0.0
+    if not records:
+        return None, 0.0
+    for col in ("sku_child", "sku", "psku_code"):
+        if col not in records[0]:
+            continue
+        vals = [r[col].strip().upper() for r in records if r.get(col)]
+        share = sum(v in known for v in vals) / len(vals) if vals else 0.0
+        if share > best_share:
+            best, best_share = col, share
+    return best, best_share
+
+
+def sales_rows(records: list[dict]) -> list[dict]:
+    return [{
+        "sku": pick(r, "SKU"), "day": pick(r, "Visit_Date"), "partner_sku": pick(r, "Partner_SKU"),
+        "your_visitors": pick(r, "Your_Visitors"), "total_visitors": pick(r, "Total_Visitors"),
+        "gross_units": pick(r, "Gross_Units"), "shipped_units": pick(r, "Shipped_Units"),
+        "cancelled_units": pick(r, "Cancelled_Units"), "revenue_shipped": pick(r, "Revenue_Shipped"),
+        "buy_box_pct": pick(r, "Buy_Box_Visitor_Percentage"), "conversion_pct": pick(r, "Conversion_Visitors_Percentage"),
+    } for r in records]
+
+
+def stock_rows(records: list[dict]) -> list[dict]:
+    """FBN detail report has one line per warehouse/batch → total per SKU."""
+    out: dict[str, dict] = {}
+    for r in records:
+        sku = pick(r, "sku").strip()
+        if not sku:
+            continue
+        try:
+            qty = int(float(pick(r, "qty") or 0))
+        except ValueError:
+            qty = 0
+        e = out.setdefault(sku.upper(), {"sku": sku, "qty": 0, "wh": set()})
+        e["qty"] += qty
+        if pick(r, "warehouse_code"):
+            e["wh"].add(pick(r, "warehouse_code"))
+    return [{"sku": e["sku"], "qty": e["qty"], "warehouses": len(e["wh"])} for e in out.values()]
+
+
+def order_rows(records: list[dict]) -> list[dict]:
+    keys = ["item_nr", "order_nr", "sku", "warehouse_code", "item_status", "order_placed_at", "delivered_at",
+            "is_fulfilled_by_noon"]
+    return [{k: pick(r, k) for k in keys} for r in records]
+
+
+def fee_rows(records: list[dict]) -> list[dict]:
+    return [{
+        "reference_nr": pick(r, "Reference Nr"), "item_nr": pick(r, "Item Nr"),
+        "transaction_type": pick(r, "Transaction Type"), "order_nr": pick(r, "Order Nr"), "sku": pick(r, "SKUs"),
+        "order_date": pick(r, "Order Date"), "transaction_date": pick(r, "Transaction Date"),
+        "net_proceeds": pick(r, "Net Proceeds"), "referral_fee": pick(r, "Referral Fee including VAT"),
+        "fulfillment_fee": pick(r, "Fullfilment & Logistics Fees including VAT", "Fulfillment & Logistics Fees including VAT"),
+        "shipping_credits": pick(r, "Shipping Credits including VAT"),
+        "other_order_fees": pick(r, "Other Order Fees including VAT"),
+        "order_subsidies": pick(r, "Order Subsidies including VAT"),
+        "non_order_fees": pick(r, "Non-Order Fees including VAT"), "total": pick(r, "Total"),
+    } for r in records]
+
+
+# ---------------------------------------------------------------------------- live on Noon or not, and why
+QC_TEXT = {"QC_STATUS_REJECTED": "مرفوض", "QC_STATUS_PENDING": "لسه بيتراجع", "QC_STATUS_APPROVED": "مقبول",
+           "QC_STATUS_NOT_ELIGIBLE": "مش جاهز للمراجعة"}
+
+
+def content_summary(c: dict) -> dict:
+    """Noon's content check in short: overall, QC, completeness and every problem Noon names (as Noon wrote it)."""
+    problems: list[str] = []
+    qc: dict[str, str] = {}
+    completeness: dict[str, str] = {}
+    overall = "inactive"
+    for st in c.get("statuses") or []:
+        lang = str(st.get("language", "")).replace("LANGUAGE_", "").lower() or "-"
+        q = st.get("qc") or {}
+        cont = st.get("content") or {}
+        if st.get("overall_status") == "OVERALL_STATUS_ACTIVE":
+            overall = "active"
+        if q.get("status"):
+            qc[lang] = QC_TEXT.get(q["status"], q["status"])
+        if cont.get("completeness"):
+            completeness[lang] = cont["completeness"]
+        if q.get("status") == "QC_STATUS_REJECTED":
+            problems += [f"QC مرفوض: {r}" for r in q.get("rejection_reasons") or []] or ["QC مرفوض"]
+            if q.get("comment"):
+                problems.append(f"تعليق QC: {q['comment']}")
+        elif q.get("status") == "QC_STATUS_PENDING":
+            problems.append("QC لسه بيتراجع")
+        problems += [f"خانة ناقصة: {a}" for a in cont.get("missing_attributes") or []]
+        problems += [f"خانة قيمتها غلط: {a}" for a in cont.get("invalid_attributes") or []]
+        problems += [f"{e.get('code')}: {e.get('message')}" for e in st.get("errors") or [] if e.get("code") or e.get("message")]
+    for img in c.get("images") or []:
+        for i in img.get("issues") or []:
+            problems.append(f"صورة {img.get('sort')}: {i.get('code')} {i.get('message') or ''}".strip())
+    seen: list[str] = []
+    for x in problems:
+        if x not in seen:
+            seen.append(x)
+    return {"overall": overall, "qc": qc, "completeness": completeness, "problems": seen[:40]}
+
+
+def content_parent(noon_sku: str) -> str:
+    """Noon's Content API wants the parent SKU: the product SKU without its "-1" ending (checked 2026-12-01:
+    Z7CBF76C85F1D51DBBDE1Z-1 → Z7CBF76C85F1D51DBBDE1Z)."""
+    return re.sub(r"-\d+$", "", noon_sku.strip())
+
+
+def content_type(c: Any) -> dict[str, str]:
+    """product_type / product_subtype from Noon's content: attributes = {code: {"values": [{"value": ...}]}}
+    (also as a plain key, or as an attribute code + value)."""
+    found: dict[str, str] = {}
+    attrs = c.get("attributes") if isinstance(c, dict) else None
+    if isinstance(attrs, dict):
+        for key in ("product_type", "product_subtype", "family", "brand"):
+            vals = (attrs.get(key) or {}).get("values") if isinstance(attrs.get(key), dict) else None
+            if vals and isinstance(vals, list) and isinstance(vals[0], dict) and str(vals[0].get("value") or "").strip():
+                found[key] = str(vals[0]["value"]).strip()
+
+    def walk(x: Any) -> None:
+        if isinstance(x, dict):
+            for key in ("product_type", "product_subtype"):
+                v = x.get(key)
+                if isinstance(v, str) and v.strip() and key not in found:
+                    found[key] = v.strip()
+            name = next((x.get(k) for k in ("code", "name", "attribute", "attribute_code", "key")
+                         if isinstance(x.get(k), str)), None)
+            if name in ("product_type", "product_subtype") and name not in found:
+                v = x.get("value")
+                if isinstance(v, list) and v:
+                    v = v[0]
+                if isinstance(v, dict):
+                    v = v.get("value") or v.get("code") or v.get("name")
+                if isinstance(v, str) and v.strip():
+                    found[name] = v.strip()
+            for v in x.values():
+                walk(v)
+        elif isinstance(x, list):
+            for v in x:
+                walk(v)
+
+    walk(c)
+    return found
+
+
+def content_unavailable(exc: Exception) -> bool:
+    """Noon keeps content only for products we created (Z…); for others it answers INVALID_ARGUMENT."""
+    return " 400" in str(exc) and "INVALID_ARGUMENT" in str(exc)
+
+
+def size_info_rows(records: list[dict]) -> list[dict]:
+    """Shipment size Noon uses for FBN fees (FBN detail report), one line per SKU."""
+    out: dict[str, dict] = {}
+    for r in records:
+        sku = pick(r, "sku").strip()
+        if not sku:
+            continue
+        e = out.setdefault(sku.upper(), {"sku": sku})
+        for key, col in (("size_class", "size_classification"), ("volumetric_weight", "volumetric_weight"),
+                         ("longest_side", "longest_side"), ("median_side", "median_side"),
+                         ("shortest_side", "shortest_side"), ("family", "family"), ("brand", "brand")):
+            if not e.get(key) and pick(r, col):
+                e[key] = pick(r, col)
+    return [e for e in out.values() if e.get("size_class") or e.get("volumetric_weight")]
+
+
+def listing_record(sku: str | None, partner_sku: str, data: dict) -> dict:
+    rec: dict[str, Any] = {"partner_sku": partner_sku, "sku": sku, "noon_sku": data.get("sku"),
+                           "title": data.get("title"), "brand": data.get("brand")}
+    offer = next((o for o in data.get("offers") or [] if str(o.get("country_code", "")).lower() == COUNTRY), None)
+    if offer is None:
+        rec["error"] = "مالوش عرض في السعودية على نون"
+        return rec
+    price = offer.get("price") or {}
+    rec.update(live=bool(offer.get("live_status")), is_active=offer.get("is_active"), net_stock=offer.get("active_net_stock"),
+               price=price.get("amount") if isinstance(price, dict) else None,
+               issues=[{"reason": i.get("reason"), "subreason": i.get("subreason"), "description": i.get("description")}
+                       for i in offer.get("offer_issues") or []])
+    return rec
+
+
+def check_listings(client, store: "NoonStore", run: int, day: dt.date, sleep: Callable[[float], None] = time.sleep,
+                   pause: float = 0.05, clock: Callable[[], float] = time.monotonic,
+                   max_minutes: float = LISTING_MAX_MINUTES, only_new: bool = False) -> dict[str, Any]:
+    """Every product of the site (by Partner SKU), live or not: Noon's offer status + reasons, and for the ones that
+    are not live, Noon's content check (QC, missing attributes, brand / content errors).
+
+    Owner rule (2026-11-30): EVERY product is asked EVERY sync — stock or the catalog report don't prove a product
+    is still live (it can stop suddenly, and unmoved stock may itself be the sign). Products with a problem (and
+    never-checked ones) go first, so a fixed problem shows up as fixed in the product history the next day.
+    Results are saved every SAVE_EVERY products; if the time runs out, the next run starts with what was left.
+    Partner SKUs with "/" (Noon's Offer API answers 404 to them in any form): active or not from Noon's Pricing API
+    and stock from the FBN report, i.e. Noon's two reasons "Inactive SKU" / "Stock Issues"."""
+    pairs = store.conn.execute("""
+        with site as (
+          select p.sku, btrim(p.partner_sku) psku from public.products p where coalesce(btrim(p.partner_sku), '') <> ''
+          union all
+          select o.sku, btrim(o.partner_sku) from public.noon_offers o
+           where coalesce(btrim(o.partner_sku), '') <> ''
+             and not exists (select 1 from public.products p where upper(p.partner_sku) = upper(o.partner_sku)))
+        select s.sku, s.psku
+          from site s
+          left join public.noon_listing_status l on upper(l.partner_sku) = upper(s.psku)
+         where not %s or l.partner_sku is null
+         order by (l.error is not null or l.live is not true) desc, (l.partner_sku is null) desc,
+                  l.checked_at nulls first, 2""", (only_new,)).fetchall()
+    without = store.call("select count(*) from public.products where coalesce(btrim(partner_sku), '') = ''")
+    typed = {r[0].upper() for r in store.conn.execute(
+        "select sku from public.noon_product_info where product_type is not null").fetchall()}
+    slash: list[tuple[str | None, str]] = []
+    stop_at = clock() + max_minutes * 60
+    done: set[str] = set()
+    rows: list[dict] = []
+    info: list[dict] = []
+    type_reads = 0
+    ok = denied = 0
+    total: dict[str, Any] = {"rows": 0, "new": 0, "live": 0, "not_live": 0, "errors": 0}
+    extra = {"slash_direct": 0, "slash_from_pricing": 0, "content_not_ours": 0, "left_for_next_run": 0}
+
+    def ask(fn, *args):
+        for attempt in range(4):
+            try:
+                return fn(*args)
+            except NoonError as exc:
+                if ("429" in str(exc) or "Ratelimit" in str(exc)) and attempt < 3:
+                    sleep(20 * (attempt + 1))
+                    continue
+                raise
+
+    def flush():
+        if rows:
+            part = store.call("select public.apply_noon_listing(%s, %s, %s::jsonb)", run, day, store.j(rows))
+            for k in total:
+                total[k] += int(part.get(k, 0))
+            rows.clear()
+        if info:
+            store.call("select public.apply_noon_product_info(%s::jsonb)", store.j(info))
+            info.clear()
+        store.conn.commit()
+
+    def offers_of(psku: str) -> dict:
+        """Noon's Offer API; a Partner SKU with "/" (e.g. 8700216564489/88) is sent encoded first, then as is.
+        Only an answer for the same Partner SKU is accepted."""
+        try:
+            return ask(client.product_offers, psku)
+        except NoonError as exc:
+            if "/" not in psku or " 404" not in str(exc):
+                raise
+        data = ask(client.product_offers, psku, True)
+        got = str((data or {}).get("partner_sku") or psku)
+        if got.strip().upper() != psku.upper():
+            raise NoonError(f"نون رد بخطأ 404: رجّع Partner SKU تاني ({got[:60]})")
+        extra["slash_direct"] += 1
+        return data
+
+    for sku, psku in pairs:
+        if psku.upper() in done:
+            continue
+        done.add(psku.upper())
+        if clock() >= stop_at:
+            extra["left_for_next_run"] += 1
+            continue
+        try:
+            data = offers_of(psku)
+        except NoonError as exc:
+            msg = str(exc)
+            if " 404" in msg and "/" in psku:
+                slash.append((sku, psku))  # Noon's Offer API can't read it → active + stock below
+            elif " 404" in msg:
+                rows.append({"partner_sku": psku, "sku": sku, "error": "نون مش لاقي الـ Partner SKU ده"})
+            elif " 401" in msg or " 403" in msg:
+                denied += 1
+                if not ok and denied >= 3:
+                    raise ExportFailed("مفتاح نون مالوش صلاحية على Offer API (حالة المنتج وأسباب المشكلة) — "
+                                       "محتاج تفعيلها للمفتاح من Noon Developer Portal") from None
+                rows.append({"partner_sku": psku, "sku": sku, "error": msg[:200]})
+            else:
+                rows.append({"partner_sku": psku, "sku": sku, "error": msg[:200]})
+            if len(rows) >= SAVE_EVERY:
+                flush()
+            continue
+        ok += 1
+        rec = listing_record(sku, psku, data if isinstance(data, dict) else {})
+        not_live = rec.get("live") is False
+        # product type (for the pricing category) is read once per product, a few hundred a day
+        want_type = bool(sku) and sku.upper() not in typed and type_reads < TYPE_READS_PER_RUN
+        if rec.get("noon_sku") and (not_live or want_type):
+            try:
+                content = ask(client.product_content, content_parent(rec["noon_sku"])) or {}
+                if want_type:
+                    type_reads += 1
+                    t = content_type(content)
+                    if t:
+                        info.append({**t, "sku": sku, "brand": rec.get("brand") or t.get("brand")})
+                        typed.add(sku.upper())
+                if not_live:
+                    rec["content"] = content_summary(content)
+            except NoonError as exc:
+                if want_type:
+                    type_reads += 1
+                if content_unavailable(exc):  # not a product we created: Noon has no content check for it
+                    extra["content_not_ours"] += 1
+                    if want_type:
+                        typed.add(sku.upper())  # nothing to read; not asked again in this run
+                elif not_live:
+                    rec["content"] = {"problems": [f"تعذر قراءة فحص المحتوى من نون: {str(exc)[:120]}"]}
+        rows.append(rec)
+        if len(rows) >= SAVE_EVERY:
+            flush()
+        sleep(pause)
+
+    # Partner SKUs with "/" that the Offer API can't read: Noon's Pricing API (Partner SKU in the body) says
+    # active or not, and the FBN stock report says if there is stock → the same two reasons Noon gives
+    if slash:
+        stock = {r[0].upper(): (r[1], r[2]) for r in store.conn.execute(
+            "select distinct on (upper(sku)) upper(sku), qty, day from public.noon_daily_stock"
+            " where day >= %s order by upper(sku), day desc", (day - dt.timedelta(days=3),)).fetchall()}
+        for i in range(0, len(slash), 100):
+            part = slash[i:i + 100]
+            try:
+                answer = {str(x.get("partner_sku", "")).upper(): x for x in ask(client.pricing_get, [p for _, p in part])}
+            except NoonError as exc:
+                answer = {}
+                extra["slash_pricing_error"] = f"تعذر قراءة حالة الـ Partner SKU اللي فيها / من Pricing API: {str(exc)[:150]}"
+            for sku, psku in part:
+                a = answer.get(psku.upper())
+                if not a or (a.get("status") or {}).get("status_code", "OK") != "OK":
+                    extra["slash_not_read"] = extra.get("slash_not_read", 0) + 1  # stays as it was; asked again next run
+                    continue
+                active = a.get("is_active")
+                qty, _ = stock.get((sku or "").upper(), (None, None))
+                problems = []
+                if active is False:
+                    problems.append("Inactive SKU")
+                if qty is not None and qty <= 0:
+                    problems.append("Stock Issues")
+                live = bool(active) and (qty is None or qty > 0)
+                rows.append({"partner_sku": psku, "sku": sku, "live": live, "is_active": active, "net_stock": qty,
+                             "price": a.get("price"), "issues": [{"reason": p} for p in problems],
+                             "content": {"source": "pricing_stock"}})
+                extra["slash_from_pricing"] += 1
+                if len(rows) >= SAVE_EVERY:
+                    flush()
+
+    flush()
+    total.update(extra)
+    total["without_partner_sku"] = without
+    total["types_read"] = type_reads
+    return total
+
+
+# ---------------------------------------------------------------------------- database
+class NoonStore:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def call(self, sql: str, *args) -> Any:
+        row = self.conn.execute(sql, args).fetchone()
+        return row[0] if row else None
+
+    def known_skus(self) -> set[str]:
+        return {r[0].upper() for r in self.conn.execute("select sku from public.products").fetchall()}
+
+    def j(self, v) -> str:
+        return json.dumps(v, ensure_ascii=False)
+
+
+def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, trigger: str = "scheduled",
+         sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic) -> dict[str, Any]:
+    today = today or dt.date.today()
+    end_at = clock() + RUN_BUDGET_MIN * 60
+    yesterday = today - dt.timedelta(days=1)
+    week_from = (today - dt.timedelta(days=7)).isoformat()
+    run = store.call("select public.start_noon_sync(%s)", trigger)
+    counts: dict[str, Any] = {}
+    warnings: list[str] = []
+
+    def step(name: str, fn: Callable[[], Any]) -> None:
+        try:
+            counts[name] = fn()
+        except (ExportFailed, NoonError) as exc:
+            warnings.append(f"{name}: {exc}")
+            counts[name] = {"error": str(exc)[:300]}
+        except Exception as exc:  # database error in one report: undo that report only, go on with the others
+            store.conn.rollback()
+            warnings.append(f"{name}: {type(exc).__name__}: {str(exc)[:200]}")
+            counts[name] = {"error": f"{type(exc).__name__}: {str(exc)[:200]}"}
+
+    catalog_job: dict[str, Any] = {}
+
+    def catalog_start():  # Noon can take long to prepare the catalog: asked first, picked up at the end
+        catalog_job["code"] = start_export(client, "noon_catalog_catalogexport",
+                                           {"country": COUNTRY, "noon_status": "live"}, sleep)
+        return {"export": catalog_job["code"]}
+
+    def catalog():
+        if not catalog_job.get("code"):
+            raise ExportFailed(counts.get("catalog_start", {}).get("error") or "طلب تقرير الكتالوج ماتعملش")
+        left = max(CATALOG_MIN_WAIT_S, (end_at - clock()) - 300)
+        header, rows = wait_export(client, catalog_job["code"], timeout_s=left, sleep=sleep)
+        bad: list[int] = []
+        records = as_dicts(header, rows, bad)
+        known = store.known_skus()
+        col, share = choose_sku_column(records, known)
+        if not records:
+            return {"rows": 0}
+        # don't trust a column that doesn't match what we already have (unless the catalog here is still small)
+        if col is None or (len(known) >= 100 and share < 0.3):
+            raise ExportFailed(f"مش متأكد أنهي عمود في تقرير الكتالوج هو الـ SKU (أعلى تطابق {share:.0%}) — ماتحدّثش حاجة")
+        offers = catalog_rows(records, col)
+        complete = not bad[0]  # a row was left out → don't mark anything as "gone from Noon" today
+        if bad[0]:
+            warnings.append(f"catalog: {bad[0]} سطر في تقرير نون مكسور واتساب")
+        res = store.call("select public.apply_noon_offers(%s, %s, %s::jsonb, %s)", run, yesterday, store.j(offers), complete)
+        # products: new SKUs added, name / Noon price / category updated only if different; never the barcode
+        products = [{"row_no": i + 2, "sku": o["sku"], "partner_sku": o["partner_sku"], "product_name": o["title"],
+                     "noon_price": o["active_price"] or o["price"], "category": o["family"]} for i, o in enumerate(offers)]
+        imp = store.call("select public.import_noon_catalog('api', 'Noon API — الكتالوج اليومي', null, %s::jsonb, %s::jsonb)",
+                         store.j({"sku": col, "product_name": "noon_title", "noon_price": "active_price", "category": "family_code"}),
+                         store.j(products))
+        res["sku_column"], res["sku_match"] = col, round(share, 3)
+        res["products"] = {k: imp.get(k) for k in ("new", "updated", "unchanged", "errors")}
+        return res
+
+    def sales():
+        header, rows = run_export(client, "noon_catalog_reports_productviewsandsalesdata",
+                                  {"lang": "en", "country": COUNTRY, "from_date": week_from, "to_date": yesterday.isoformat()},
+                                  sleep=sleep)
+        return store.call("select public.apply_noon_sales(%s, %s::jsonb, true)", run, store.j(sales_rows(as_dicts(header, rows))))
+
+    def stock():
+        header, rows = run_export(client, "fbn_inventory_fbninventorydetailreport",
+                                  {"country": COUNTRY, "close_date": yesterday.isoformat()}, sleep=sleep)
+        records = as_dicts(header, rows)
+        data = stock_rows(records)
+        if not data:  # an empty report would make every product look "out of stock" → keep yesterday's numbers
+            raise ExportFailed("تقرير المخزون رجع فاضي — المخزون ماتحدّثش النهارده")
+        res = store.call("select public.apply_noon_stock(%s, %s, %s::jsonb, true)", run, yesterday, store.j(data))
+        sizes = size_info_rows(records)
+        res["sizes"] = store.call("select public.apply_noon_product_info(%s::jsonb)", store.j(sizes)) if sizes else 0
+        return res
+
+    def orders():
+        header, rows = run_export(client, "noon_noonoms_ordersexport",
+                                  {"from_date": week_from, "to_date": yesterday.isoformat()}, sleep=sleep)
+        return store.call("select public.apply_noon_orders(%s, %s::jsonb)", run, store.j(order_rows(as_dicts(header, rows))))
+
+    def fees():
+        header, rows = run_export(client, "noon_financeweb_transactionviewreportonitemlevel",
+                                  {"from_date": week_from, "to_date": yesterday.isoformat()}, sleep=sleep)
+        return store.call("select public.apply_noon_fees(%s, %s::jsonb)", run, store.j(fee_rows(as_dicts(header, rows))))
+
+    def listing():  # early: every product, every day (after the stock report, which it uses for "/" Partner SKUs)
+        left = (end_at - clock()) / 60 - 30  # the reports and the catalog report still need their time after it
+        return check_listings(client, store, run, today, sleep=sleep, clock=clock,
+                              max_minutes=max(5.0, min(LISTING_MAX_MINUTES, left)))
+
+    def listing_new():  # products the catalog just added: checked today too
+        left = (end_at - clock()) / 60 - 2
+        new = check_listings(client, store, run, today, sleep=sleep, clock=clock, max_minutes=max(3.0, left),
+                             only_new=True)
+        first = counts.get("listing")
+        if isinstance(first, dict) and "error" not in first:
+            for k, v in new.items():
+                if isinstance(v, int) and not isinstance(v, bool) and k != "without_partner_sku":
+                    first[k] = first.get(k, 0) + v
+            return None
+        return new
+
+    def pricing():  # every product's 15 % price again (Noon prices, sizes, the home contract dates)
+        return {"products": store.call("select public.refresh_pricing()")}
+
+    def movement():  # growth + stagnation of every product (owner rules, project doc 06)
+        return {"products": store.call("select public.refresh_movement()")}
+
+    for name, fn in (("catalog_start", catalog_start), ("stock", stock), ("listing", listing), ("sales", sales),
+                     ("orders", orders), ("fees", fees), ("catalog", catalog), ("listing_new", listing_new),
+                     ("pricing", pricing), ("movement", movement)):
+        step(name, fn)
+        if counts.get(name, 0) is None:
+            counts.pop(name)
+        store.conn.commit()
+    if "error" not in counts.get("catalog_start", {}):
+        counts.pop("catalog_start", None)  # only kept when asking Noon for the catalog failed
+
+    ok = sum(1 for k, v in counts.items()
+             if k not in ("pricing", "movement", "catalog_start", "listing_new") and "error" not in v)
+    status = "completed" if ok else "failed"
+    store.call("select public.finish_noon_sync(%s, %s::public.run_status, %s::jsonb, %s::jsonb, %s)",
+               run, status, store.j(counts), store.j(warnings), None if ok else "كل التقارير فشلت")
+    store.conn.commit()
+    return {"run_id": run, "status": status, "counts": counts, "warnings": warnings}
+
+
+def render_summary(result: dict[str, Any]) -> str:
+    names = {"catalog": "الكتالوج", "listing": "حالة كل منتج على نون وأسباب المشكلة", "sales": "المبيعات والزوار والـ Buy Box", "stock": "مخزون FBN",
+             "orders": "الطلبات", "fees": "الرسوم وصافي كل قطعة", "pricing": "التسعير (سعر الهدف لكل منتج)",
+             "movement": "النمو والركود لكل منتج"}
+    out = [f"# مزامنة Noon اليومية — #{result['run_id']} ({'✅' if result['status'] == 'completed' else '❌'})", ""]
+    for k, label in names.items():
+        v = result["counts"].get(k, {})
+        if "error" in v:
+            out.append(f"- ❌ {label}: {v['error'][:200]}")
+        else:
+            out.append(f"- ✅ {label}: {json.dumps(v, ensure_ascii=False)}")
+    return "\n".join(out) + "\n"
+
+
+def main() -> int:
+    from . import config
+    from .db import DatabaseError, _connect
+
+    try:
+        creds = NoonCredentials.from_json(config._require("NOON_CREDENTIALS_JSON"))
+        dsn = config.database_url()
+        client = NoonClient(creds).login()
+        with _connect(dsn) as conn:
+            result = sync(client, NoonStore(conn), trigger=os.environ.get("NOON_SYNC_TRIGGER", "scheduled"))
+    except (NoonError, config.ConfigError, DatabaseError) as exc:
+        print(f"❌ {exc}", file=sys.stderr)
+        return 1
+    except Exception as exc:  # e.g. another sync already running — short message, no connection details
+        print(f"❌ {type(exc).__name__}: {str(exc).splitlines()[0][:300] if str(exc) else ''}", file=sys.stderr)
+        return 1
+    summary = render_summary(result)
+    step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if step_summary:
+        with open(step_summary, "a", encoding="utf-8") as fh:
+            fh.write(summary)
+    print(summary)
+    return 0 if result["status"] == "completed" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

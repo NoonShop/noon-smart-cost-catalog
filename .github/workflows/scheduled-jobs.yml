@@ -1,0 +1,97 @@
+name: Scheduled jobs
+
+on:
+  schedule:
+    - cron: "17 3 * * *"   # Odoo: costs + showroom ⇄ Noon Shop transfers — every day 06:17 Riyadh, after the Noon sync (05:13)
+    - cron: "41 5 * * *"   # daily keep-alive for the free Supabase project
+  push:
+    paths: ["engine/**", "db/**", ".github/workflows/scheduled-jobs.yml"]
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Which job to run"
+        type: choice
+        options: [cost-refresh, keep-alive]
+        default: cost-refresh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scheduled-jobs-${{ github.event.schedule || inputs.job || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Full engine tests (unit + real PostgreSQL built from db/migrations). The cost refresh never runs if they fail.
+  tests:
+    if: github.event.schedule != '41 5 * * *' && (github.event_name != 'workflow_dispatch' || inputs.job == 'cost-refresh')
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest -q
+        env:
+          NOON_TEST_PG: postgresql://postgres:postgres@localhost
+
+  cost-refresh:
+    if: github.event.schedule == '17 3 * * *' || (github.event_name == 'workflow_dispatch' && inputs.job == 'cost-refresh')
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Refresh costs from Odoo (read-only)
+        env:
+          ODOO_URL: ${{ secrets.ODOO_URL }}
+          ODOO_DB: ${{ secrets.ODOO_DB }}
+          ODOO_LOGIN: ${{ secrets.ODOO_LOGIN }}
+          ODOO_API_KEY: ${{ secrets.ODOO_API_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python -m noon_catalog.cost_refresh --trigger ${{ github.event_name == 'schedule' && 'scheduled' || 'manual' }}
+      - name: Read Odoo transfers showroom ⇄ Noon Shop (read-only) + growth/stagnation
+        if: ${{ !cancelled() }}
+        env:
+          ODOO_URL: ${{ secrets.ODOO_URL }}
+          ODOO_DB: ${{ secrets.ODOO_DB }}
+          ODOO_LOGIN: ${{ secrets.ODOO_LOGIN }}
+          ODOO_API_KEY: ${{ secrets.ODOO_API_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python -m noon_catalog.odoo_noon_transfers
+
+  keep-alive:
+    if: github.event.schedule == '41 5 * * *' || (github.event_name == 'workflow_dispatch' && inputs.job == 'keep-alive')
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python -m noon_catalog.keepalive
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}

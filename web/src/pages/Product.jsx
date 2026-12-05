@@ -1,0 +1,346 @@
+import { useEffect, useState } from 'react'
+import {
+  getProduct, costHistory, lastRunResults,
+  setQuantity, setDiscount, setNoonPrice, updateProductDetails, setManualCost, unlockManualCost,
+} from '@api'
+import { money, plain, dateTime, discountText, CHANGE_TYPE, PRICE_SOURCE, DISCOUNT_TYPE } from '../lib/format.js'
+import { useLoad, Loading, ErrorBox, Notice, StatusBadge, Empty, can } from '../ui.jsx'
+import Candidates from './Candidates.jsx'
+import ProductSync from './ProductSync.jsx'
+import NoonPanel from './NoonPanel.jsx'
+import PricingPanel from './PricingPanel.jsx'
+import MovementPanel from './MovementPanel.jsx'
+import './Product.css'
+
+export default function Product({ sku, profile }) {
+  const { data, error, loading, reload } = useLoad(async () => {
+    const p = await getProduct(sku)
+    if (!p) return { p: null }
+    const [history, runs] = await Promise.all([costHistory(p.id), lastRunResults([p.id])])
+    return { p, history, lastRun: runs[0] || null }
+  }, [sku])
+  // one field is edited at a time; the pencil opens it, save/cancel closes it
+  const [editing, setEditing] = useState(null)
+  const [flash, setFlash] = useState('')
+  useEffect(() => { setEditing(null); setFlash('') }, [sku])
+
+  if (loading && !data) return <Loading />
+  if (error) return <ErrorBox error={error} onRetry={reload} />
+  if (!data.p) return <Empty>المنتج <b dir="ltr">{sku}</b> غير موجود.</Empty>
+  const { p, history, lastRun } = data
+  const manualNote = p.cost_locked ? history.find((h) => h.change_type === 'manual_cost')?.note : null
+
+  // props shared by every editable row; the pencil shows only with the matching permission
+  const PERM = {
+    product_name: 'edit_details', partner_sku: 'edit_details', barcode: 'edit_details', category: 'edit_details',
+    noon_url: 'edit_details', noon_price: 'noon_price', manual_cost: 'manual_cost',
+    quantity: 'edit_quantity_discount', discount: 'edit_quantity_discount',
+  }
+  const ed = (key) => ({
+    editable: can(profile, PERM[key]), editing: editing === key,
+    onEdit: () => { setEditing(key); setFlash('') },
+    onCancel: () => setEditing(null),
+    onDone: (msg) => { setEditing(null); setFlash(msg); reload() },
+  })
+  const details = (field) => (value) => updateProductDetails(p.sku, { ...detailsOf(p), [field]: value })
+
+  return (
+    <>
+      <header className="page-head">
+        <div>
+          <a href="#/catalog" className="back">→ الكتالوج</a>
+          <h1>{p.product_name || p.sku}</h1>
+          <div className="muted mono" dir="ltr">{p.sku}</div>
+        </div>
+        <StatusBadge status={p.match_status} />
+      </header>
+
+      {p.review_reason && p.match_status !== 'matched_outside_team' && <Notice tone="warn">{p.review_reason}</Notice>}
+      {flash && <Notice>{flash}</Notice>}
+      {can(profile, 'sync_product') && <ProductSync key={`sync-${p.sku}`} p={p} onFinished={reload} />}
+
+      <div className="grid-3">
+        <section className="card">
+          <h2>بيانات المنتج</h2>
+          <dl className="kv">
+            <dt>SKU</dt><dd className="mono" dir="ltr">{p.sku}</dd>
+            <TextRow label="اسم المنتج" value={p.product_name} save={details('product_name')} msg="تم حفظ اسم المنتج" {...ed('product_name')} />
+            <TextRow label="Partner SKU" value={p.partner_sku} save={details('partner_sku')} ltr msg="تم حفظ الـ Partner SKU" {...ed('partner_sku')} />
+            <TextRow label="الباركود" value={p.barcode} save={details('barcode')} ltr inputMode="numeric" msg="تم حفظ الباركود"
+              hint={!p.cost_locked ? 'تغيير الباركود: التكلفة الحالية هتفضل، والمنتج هيتعلّم للمراجعة لحد المزامنة الجاية.' : null} {...ed('barcode')} />
+            <TextRow label="التصنيف" value={p.category} save={details('category')} msg="تم حفظ التصنيف" {...ed('category')} />
+            <TextRow label="رابط Noon" value={p.noon_url} save={details('noon_url')} ltr type="url" placeholder="https://" msg="تم حفظ رابط Noon"
+              display={p.noon_url ? <a href={p.noon_url} target="_blank" rel="noreferrer">فتح الصفحة ↗</a> : '—'} {...ed('noon_url')} />
+            <EditRow label="سعر Noon الحالي" {...ed('noon_price')}
+              display={<>{money(p.noon_price)} <small className="muted">{p.noon_price_source ? `(${PRICE_SOURCE[p.noon_price_source]})` : ''}</small></>}>
+              <InlineForm submit={(v) => setNoonPrice(p.sku, Number(v.price))} msg="تم تحديث سعر Noon" initial={{ price: p.noon_price ?? '' }} {...ed('noon_price')}
+                note="تعديل سعر Noon لا يغيّر التكلفة ولا سجلها.">
+                {(v, set) => <NumberField label="سعر البيع على Noon (ر.س)" value={v.price} onChange={(x) => set({ price: x })} step="0.01" required />}
+              </InlineForm>
+            </EditRow>
+          </dl>
+        </section>
+
+        <section className="card">
+          <h2>التكلفة الحالية</h2>
+          <div className="big-number">{money(p.final_cost)}</div>
+          <dl className="kv">
+            <EditRow label={p.cost_locked ? 'سعر الوحدة (يدوي — مثبت)' : 'سعر الوحدة من Odoo'} {...ed('manual_cost')} pen="تكلفة يدوية"
+              display={<>{money(p.unit_price)}{p.uom_name ? <small className="muted"> / {p.uom_name}</small> : null}</>}>
+              <ManualCostForm p={p} {...ed('manual_cost')} />
+            </EditRow>
+            <EditRow label="عدد القطع" display={p.quantity} {...ed('quantity')}>
+              <InlineForm submit={(v) => setQuantity(p.sku, parseInt(v.qty, 10))} msg="تم حفظ عدد القطع وتسجيله في السجل"
+                initial={{ qty: String(p.quantity) }} {...ed('quantity')}>
+                {(v, set) => (
+                  <>
+                    <NumberField label="عدد القطع داخل الـ SKU" value={v.qty} onChange={(x) => set({ qty: x })} step="1" min="1" required />
+                    <CostPreview unit={p.unit_price} qty={v.qty} dValue={p.discount_value} dType={p.discount_type} />
+                  </>
+                )}
+              </InlineForm>
+            </EditRow>
+            <dt>إجمالي قبل الخصم</dt><dd>{money(p.gross_cost)}</dd>
+            <EditRow label="الخصم" {...ed('discount')}
+              display={<>{discountText(p)} {p.discount_type ? <small className="muted">({DISCOUNT_TYPE[p.discount_type]})</small> : null}</>}>
+              <DiscountForm p={p} {...ed('discount')} />
+            </EditRow>
+          </dl>
+        </section>
+
+        <section className="card">
+          <h2>مصدر التكلفة</h2>
+          {p.cost_locked ? (
+            <dl className="kv">
+              <dt>المصدر</dt><dd><b>تكلفة يدوية مثبتة</b></dd>
+              {manualNote && <><dt>ملاحظة</dt><dd>{manualNote}</dd></>}
+              <dt>آخر تحديث</dt><dd>{dateTime(p.cost_updated_at)}</dd>
+              <dt>منتج Odoo</dt><dd>{p.odoo_product_ref || '—'}</dd>
+            </dl>
+          ) : p.cost_source_po ? (
+            <>
+            {p.match_status === 'matched_outside_team' && (
+              <div className="outside-note">
+                <Notice tone="info"><b>ملحوظة:</b> {p.review_reason || 'مفيش طلب شراء من فريق Noon — التكلفة من آخر طلب شراء من خارج الفريق بكمية كبيرة.'}</Notice>
+              </div>
+            )}
+            <dl className="kv">
+              <dt>طلب الشراء</dt><dd className="mono" dir="ltr">{p.cost_source_po}</dd>
+              <dt>المورد</dt><dd className="vendor-name">{p.cost_vendor_name || '—'}</dd>
+              <dt>المشتري</dt><dd>{p.cost_buyer_name || '—'}{p.match_status === 'matched_outside_team' ? <small className="muted"> (من خارج الفريق)</small> : null}</dd>
+              {p.cost_po_qty != null && <><dt>الكمية في الطلب</dt><dd>{plain(p.cost_po_qty)}{p.uom_name ? <small className="muted"> {p.uom_name}</small> : null}</dd></>}
+              <dt>تاريخ التأكيد</dt><dd>{dateTime(p.cost_order_date)}</dd>
+              <dt>منتج Odoo</dt><dd>{p.odoo_product_ref || '—'} {p.odoo_product_id ? <small className="muted">#{p.odoo_product_id}</small> : null}</dd>
+              <dt>آخر تحديث</dt><dd>{dateTime(p.cost_updated_at)}</dd>
+            </dl>
+            </>
+          ) : <Empty>لم يتم العثور على تكلفة لهذا المنتج بعد.</Empty>}
+          <div className="muted small">آخر فحص: {dateTime(p.last_checked_at)}</div>
+        </section>
+      </div>
+
+      <PricingPanel key={`price-${p.sku}-${p.final_cost}-${p.quantity}-${p.noon_price}`} sku={p.sku} profile={profile} quantity={p.quantity} />
+      <MovementPanel key={`move-${p.sku}`} sku={p.sku} />
+      <NoonPanel key={`noon-${p.sku}`} sku={p.sku} productName={p.product_name} />
+
+      {lastRun?.details?.candidates && (
+        <section className="card">
+          <h2>تفاصيل آخر فحص</h2>
+          <Candidates details={lastRun.details} />
+        </section>
+      )}
+
+      <section className="card">
+        <h2>سجل تغييرات التكلفة</h2>
+        {history.length === 0 ? <Empty>لا توجد تغييرات مسجلة بعد.</Empty> : (
+          <div className="table-wrap">
+            <table className="table table-compact">
+              <thead>
+                <tr>
+                  <th>التاريخ</th><th>نوع التغيير</th><th>سعر الوحدة (قبل ← بعد)</th><th>عدد القطع</th><th>الخصم</th>
+                  <th>التكلفة النهائية (قبل ← بعد)</th><th>طلب الشراء</th><th>المورد</th><th>المشتري</th><th>تاريخ الطلب</th><th>الوحدة</th><th>ملاحظة</th>
+                </tr>
+              </thead>
+              <tbody>
+                {history.map((h) => (
+                  <tr key={h.id}>
+                    <td>{dateTime(h.created_at)}</td>
+                    <td>{CHANGE_TYPE[h.change_type]}</td>
+                    <td>{plain(h.previous_unit_price)} ← <b>{plain(h.new_unit_price)}</b></td>
+                    <td>{h.previous_quantity !== h.quantity && h.previous_quantity ? `${h.previous_quantity} ← ` : ''}<b>{h.quantity}</b></td>
+                    <td>{discountText(h)}</td>
+                    <td>{plain(h.previous_final_cost)} ← <b>{plain(h.new_final_cost)}</b></td>
+                    <td className="mono" dir="ltr">{h.source_po || '—'}</td>
+                    <td>{h.vendor_name || '—'}</td>
+                    <td>{h.buyer_name || '—'}</td>
+                    <td>{dateTime(h.order_date)}</td>
+                    <td>{h.uom_name || '—'}</td>
+                    <td className="reason">{h.note || ''}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+    </>
+  )
+}
+
+const detailsOf = (p) => ({
+  product_name: p.product_name || '', partner_sku: p.partner_sku || '', barcode: p.barcode || '',
+  category: p.category || '', noon_url: p.noon_url || '',
+})
+
+function finalCost(unit, qty, dValue, dType) {
+  if (unit === null || unit === undefined || unit === '' || qty === '' || qty === null) return null
+  const gross = Number(unit) * Number(qty)
+  if (!dType || dValue === '' || dValue === null || dValue === undefined) return gross
+  return dType === 'percent' ? gross * (1 - Number(dValue) / 100) : gross - Number(dValue)
+}
+
+function CostPreview({ unit, qty, dValue, dType, tooBig = 'الخصم أكبر من إجمالي التكلفة — مش هيتحفظ' }) {
+  const v = finalCost(unit, qty, dValue, dType)
+  if (v === null || Number.isNaN(v)) return null
+  return v < 0
+    ? <div className="small warn-text">{tooBig}</div>
+    : <div className="muted small">التكلفة النهائية المتوقعة: <b>{money(v)}</b></div>
+}
+
+/** Pencil button shown next to a value (editors and admins only). */
+function Pencil({ label, onClick }) {
+  return (
+    <button type="button" className="edit-pen" onClick={onClick} aria-label={`تعديل ${label}`} title={`تعديل ${label}`}>
+      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+        <path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zm17.71-10.21a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.830-1.83z" />
+      </svg>
+    </button>
+  )
+}
+
+/** One label/value row of a card. Shows the value with a pencil; while editing, shows the form instead. */
+function EditRow({ label, display, editable, editing, onEdit, pen, children }) {
+  return (
+    <>
+      <dt>{label}</dt>
+      <dd className={editing ? 'kv-editing' : 'kv-value'}>
+        {editing ? children : (
+          <span className="kv-line">
+            <span className="kv-text">{display}</span>
+            {editable && <Pencil label={pen || label} onClick={onEdit} />}
+          </span>
+        )}
+      </dd>
+    </>
+  )
+}
+
+/** Small form with Save / Cancel; keeps its own error. `children(values, set)` renders the fields. */
+function InlineForm({ initial, submit, msg, onDone, onCancel, note, extra, children }) {
+  const [v, setV] = useState(initial)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const set = (patch) => setV((old) => ({ ...old, ...patch }))
+  return (
+    <form className="inline-edit" onSubmit={async (e) => {
+      e.preventDefault(); setBusy(true); setError(null)
+      try { await submit(v); onDone(typeof msg === 'function' ? msg(v) : msg) } catch (err) { setError(err); setBusy(false) }
+    }} onKeyDown={(e) => { if (e.key === 'Escape') onCancel() }}>
+      {children(v, set)}
+      {note && <div className="muted small">{note}</div>}
+      <ErrorBox error={error} />
+      <div className="row-gap">
+        <button className="btn btn-primary btn-sm" disabled={busy}>{busy ? 'جاري الحفظ…' : 'حفظ'}</button>
+        <button type="button" className="btn btn-sm" onClick={onCancel} disabled={busy}>إلغاء</button>
+        {extra}
+      </div>
+    </form>
+  )
+}
+
+function NumberField({ label, value, onChange, ...props }) {
+  return (
+    <label className="field">{label}
+      <input type="number" min="0" value={value} onChange={(e) => onChange(e.target.value)} autoFocus {...props} />
+    </label>
+  )
+}
+
+function TextRow({ label, value, save, msg, ltr, hint, display, type = 'text', inputMode, placeholder, ...row }) {
+  return (
+    <EditRow label={label} display={display ?? (value ? <span dir={ltr ? 'ltr' : undefined} className={ltr ? 'mono' : undefined}>{value}</span> : '—')} {...row}>
+      <InlineForm initial={{ x: value || '' }} submit={(v) => save(v.x.trim())} msg={msg} {...row}>
+        {(v, set) => (
+          <>
+            <label className="field">{label}
+              <input value={v.x} onChange={(e) => set({ x: e.target.value })} type={type} inputMode={inputMode}
+                placeholder={placeholder} dir={ltr ? 'ltr' : undefined} autoFocus />
+            </label>
+            {hint && v.x.trim() !== (value || '') && <div className="small warn-text">{hint}</div>}
+            {!v.x.trim() && value && <div className="muted small">الخانة فاضية = هتتمسح القيمة.</div>}
+          </>
+        )}
+      </InlineForm>
+    </EditRow>
+  )
+}
+
+function DiscountForm({ p, ...row }) {
+  return (
+    <InlineForm initial={{ value: p.discount_value ?? '', type: p.discount_type || '' }} {...row}
+      submit={(v) => {
+        const none = !v.type || v.value === ''
+        return setDiscount(p.sku, none ? null : Number(v.value), none ? null : v.type)
+      }}
+      msg={(v) => (!v.type || v.value === '' ? 'تم إلغاء الخصم' : 'تم حفظ الخصم وتسجيله في السجل')}>
+      {(v, set) => (
+        <>
+          <div className="field-row">
+            <NumberField label="قيمة الخصم" value={v.value} onChange={(x) => set({ value: x })} step="0.01" />
+            <label className="field">النوع
+              <select value={v.type} onChange={(e) => set({ type: e.target.value })}>
+                <option value="">بدون خصم</option>
+                <option value="percent">نسبة %</option>
+                <option value="fixed">مبلغ ثابت (ر.س)</option>
+              </select>
+            </label>
+          </div>
+          <CostPreview unit={p.unit_price} qty={p.quantity} dValue={v.value} dType={v.type} />
+        </>
+      )}
+    </InlineForm>
+  )
+}
+
+function ManualCostForm({ p, ...row }) {
+  const [unlocking, setUnlocking] = useState(false)
+  const [error, setError] = useState(null)
+  const unlock = async () => {
+    setUnlocking(true); setError(null)
+    try { await unlockManualCost(p.sku); row.onDone('تم إلغاء التثبيت — التكلفة هتتحدث من Odoo في المزامنة الجاية') } catch (e) { setError(e); setUnlocking(false) }
+  }
+  return (
+    <InlineForm initial={{ cost: p.cost_locked && p.unit_price !== null ? String(Number(p.unit_price)) : '', note: '' }} {...row}
+      submit={(v) => setManualCost(p.sku, Number(v.cost), v.note.trim())} msg="تم حفظ التكلفة اليدوية وتثبيتها"
+      note={p.cost_locked ? 'التكلفة دي يدوية ومثبتة — المزامنة مع Odoo مش هتغيرها لحد ما تلغي التثبيت.'
+        : 'التكلفة اليدوية بتتثبت ومش هتتغير مع أي مزامنة من Odoo لحد ما تلغي التثبيت.'}
+      extra={p.cost_locked && (
+        <button type="button" className="btn btn-sm" disabled={unlocking} onClick={unlock}>إلغاء التثبيت والرجوع لـ Odoo</button>
+      )}>
+      {(v, set) => (
+        <>
+          <div className="field-row">
+            <NumberField label="تكلفة الوحدة (ر.س)" value={v.cost} onChange={(x) => set({ cost: x })} step="0.0001" required />
+            <label className="field">ملاحظة (اختياري)
+              <input value={v.note} onChange={(e) => set({ note: e.target.value })} placeholder="مثلًا: سعر المورد الجديد" />
+            </label>
+          </div>
+          <CostPreview unit={v.cost} qty={p.quantity} dValue={p.discount_value} dType={p.discount_type}
+            tooBig="الخصم الثابت أكبر من التكلفة — عدّل الخصم الأول" />
+          <ErrorBox error={error} />
+        </>
+      )}
+    </InlineForm>
+  )
+}

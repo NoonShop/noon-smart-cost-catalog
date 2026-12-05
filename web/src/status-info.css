@@ -1,0 +1,5 @@
+/* "info" tone: a cost that is accepted but carries a note (e.g. taken from outside the Noon team) */
+.badge-info { background: #e6f0fb; color: #1d5fa8; }
+.alert-info { background: #e6f0fb; color: #1d5fa8; }
+.status-bar[data-tone='info'] { background: #4a8bd6; }
+.outside-note { margin-bottom: 10px; }

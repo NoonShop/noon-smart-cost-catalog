@@ -1,0 +1,3 @@
+.sync-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: .6rem; }
+.sync-head h2 { margin-bottom: .25rem; }
+.spinner.inline { display: inline-block; width: 13px; height: 13px; border-width: 2px; vertical-align: -2px; margin-inline-end: .3rem; }

@@ -1,0 +1,424 @@
+"""Browser test of every screen, using the in-memory API (no Supabase needed).
+
+    cd web && npx vite build --mode mock --outDir dist-mock && python3 test/ui_test.py
+
+Needs: pip install playwright openpyxl  (+ a Chrome/Chromium; set CHROME=/path/to/chrome if not /usr/bin/google-chrome)
+"""
+import time
+import sys, threading, http.server, functools, os, pathlib, tempfile
+import openpyxl
+from playwright.sync_api import sync_playwright
+HERE = pathlib.Path(__file__).resolve().parent
+DIST = str(HERE.parent / "dist-mock")
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+handler = functools.partial(Quiet, directory=DIST)
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 4173), handler)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+URL = "http://127.0.0.1:4173/"
+OUT = os.environ.get("SHOTS", tempfile.mkdtemp(prefix="ui-shots-")); os.makedirs(OUT, exist_ok=True)
+XLSX = os.path.join(OUT, "noon_catalog_test.xlsx")
+wb = openpyxl.Workbook(); ws = wb.active
+for row in [["sku", "partner_sku", "title", "barcode", "price", "family", "url"],
+            ["N90000001A", "PS-1", "عطر رجالي 100 مل", "6281111111111", 149, "Fragrance", "https://www.noon.com/saudi-en/x"],
+            ["N90000002A", "PS-2", "عطر نسائي 50 مل", 6281111111112, 129.5, "Fragrance", ""],
+            ["N90000003A", "PS-3", "مزيل عرق", "", 25, "Personal Care", ""],
+            ["N90000004A", "PS-4", "منتج مكرر 1", "6281111111114", 10, "Home", ""],
+            ["n90000004a", "PS-5", "منتج مكرر 2", "6281111111115", 10, "Home", ""],
+            ["N90000006A", "PS-6", "باركود علمي", "6.28E+12", 10, "Home", ""],
+            ["N40292817A", "BC-SH-400", "شامبو بالأرجان 400 مل (اسم جديد)", "6281000000011", 62, "Beauty", ""],
+            # Noon FBN inventory style: same SKU on several rows (one per warehouse), one price cell is #N/A
+            ["N90000007A", "PS-7", "كريم يد", "6281111111117", 35, "Beauty", ""],
+            ["N90000007A", "PS-7", "كريم يد", "6281111111117", 35, "Beauty", ""],
+            ["N90000007A", "PS-7", "كريم يد", "6281111111117", "#N/A", "Beauty", ""]]:
+    ws.append(row)
+ws["E11"].data_type = "s"   # "#N/A" as text, the way it comes in Noon's CSV export
+wb.save(XLSX)
+errors = []
+def pen(p, label):
+    p.click(f"button[aria-label='تعديل {label}']"); p.wait_for_selector("form.inline-edit")
+
+
+def save(p):
+    p.click("form.inline-edit button.btn-primary")
+
+
+def wait_text(p, sel, text, timeout=5000):
+    p.wait_for_function("([s, t]) => document.querySelector(s) && document.querySelector(s).innerText.includes(t)", arg=[sel, text], timeout=timeout)
+def wait_loc(p, sel, text, timeout=5000):
+    p.locator(sel, has_text=text).first.wait_for(timeout=timeout)
+
+
+def page_with(browser, storage=None, w=1440, h=900):
+    ctx = browser.new_context(viewport={"width": w, "height": h}, locale="ar-EG", accept_downloads=True)
+    p = ctx.new_page()
+    p.on("console", lambda m: m.type == "error" and errors.append(m.text))
+    p.on("pageerror", lambda e: errors.append(str(e)))
+    p.route("**/fonts.googleapis.com/**", lambda r: r.abort()); p.route("**/fonts.gstatic.com/**", lambda r: r.abort())
+    p.goto(URL)
+    if storage:
+        p.evaluate("s => { for (const [k,v] of Object.entries(s)) localStorage.setItem(k,v) }", storage)
+        p.reload()
+    return p
+with sync_playwright() as pw:
+    b = pw.chromium.launch(executable_path=os.environ.get("CHROME", "/usr/bin/google-chrome"), args=["--no-sandbox"])
+    p = page_with(b)
+    p.wait_for_selector("text=لوحة المتابعة"); p.wait_for_selector(".stat-value")
+    p.screenshot(path=f"{OUT}/01_dashboard.png", full_page=True)
+    # sync from Odoo button: request → running → finished, then the dashboard refreshes
+    p.click("button:has-text('مزامنة الآن')"); p.wait_for_selector("text=بدأت المزامنة")
+    p.wait_for_selector("text=جاري التحديث الآن", timeout=15000)
+    assert p.locator("button:has-text('جاري المزامنة')").is_disabled()
+    p.wait_for_selector("text=7 تكلفة جديدة", timeout=30000)
+    assert p.locator("button:has-text('مزامنة الآن')").is_enabled()
+    # catalog + search + filter + paging
+    p.click("text=الكتالوج"); p.wait_for_selector("table.table-click tbody tr")
+    assert "72 منتج" in p.inner_text(".page-head"), p.inner_text(".page-head")
+    p.screenshot(path=f"{OUT}/02_catalog.png", full_page=False)
+    p.fill("input.search", "6281000000011"); p.wait_for_timeout(600)
+    assert p.locator("table.table-click tbody tr").count() == 2, "barcode search should find 2 SKUs"
+    p.fill("input.search", ""); p.wait_for_timeout(500)
+    p.click("text=تحتاج مراجعة >> nth=0"); p.wait_for_timeout(300)
+    n_review = p.locator("table.table-click tbody tr").count(); assert n_review == 5, n_review
+    p.click(".chip >> text=كل المنتجات"); p.wait_for_timeout(300)
+    p.click("text=التالي"); p.wait_for_timeout(300); assert "صفحة 2 من 2" in p.inner_text(".pager")
+    # product details + edits
+    p.goto(URL + "#/product/N40292817B"); p.wait_for_selector("text=سجل تغييرات التكلفة")
+    p.screenshot(path=f"{OUT}/03_product.png", full_page=True)
+    # no edit boxes until a pencil is pressed
+    assert p.locator("form.inline-edit").count() == 0 and p.locator("text=تعديل يدوي").count() == 0
+    assert p.locator(".edit-pen").count() >= 8
+    pen(p, "الخصم"); assert p.locator("form.inline-edit").count() == 1
+    p.screenshot(path=f"{OUT}/03a_pencil_discount.png", full_page=False)
+    p.fill("form.inline-edit input[type=number]", "10"); save(p)
+    p.wait_for_selector("text=تم حفظ الخصم"); wait_text(p, ".big-number", "33.30")
+    assert p.locator("form.inline-edit").count() == 0, "form closes after save"
+    pen(p, "عدد القطع"); p.fill("form.inline-edit input", "3"); save(p)
+    p.wait_for_selector("text=تم حفظ عدد القطع"); wait_text(p, ".big-number", "49.95")
+    # cancel closes without saving
+    pen(p, "عدد القطع"); p.fill("form.inline-edit input", "9"); p.click("form.inline-edit button:has-text('إلغاء')")
+    assert p.locator("form.inline-edit").count() == 0; wait_text(p, ".big-number", "49.95")
+    # fixed discount larger than cost → error from rules, form stays open
+    pen(p, "الخصم"); p.select_option("form.inline-edit select", "fixed"); p.fill("form.inline-edit input[type=number]", "500")
+    wait_text(p, "form.inline-edit", "مش هيتحفظ"); save(p)
+    p.wait_for_selector("form.inline-edit .alert-bad"); assert "أكبر من إجمالي التكلفة" in p.inner_text("form.inline-edit .alert-bad")
+    p.click("form.inline-edit button:has-text('إلغاء')")
+    pen(p, "سعر Noon الحالي"); p.fill("form.inline-edit input", "105"); save(p); p.wait_for_selector("text=تم تحديث سعر Noon")
+    wait_text(p, "main", "105.00 ر.س")
+    p.wait_for_function("[...document.querySelectorAll('section.card')].find((c) => c.querySelector('h2')?.innerText === 'سجل تغييرات التكلفة').querySelectorAll('tbody tr').length === 4")
+    p.screenshot(path=f"{OUT}/04_product_after_edits.png", full_page=True)
+    # edit product details (logged; SKU not editable)
+    p.goto(URL + "#/product/N50011999A"); wait_text(p, ".page-head", "N50011999A"); p.wait_for_selector(".edit-pen")
+    assert p.locator("button[aria-label='تعديل SKU']").count() == 0, "SKU has no pencil"
+    pen(p, "اسم المنتج"); p.fill("form.inline-edit input", "غسول وجه 150 مل"); save(p); p.wait_for_selector("text=تم حفظ اسم المنتج")
+    wait_text(p, ".page-head", "غسول وجه 150 مل")
+    pen(p, "الباركود"); p.fill("form.inline-edit input", "6281234567890"); wait_text(p, "form.inline-edit", "هيتعلّم للمراجعة")
+    save(p); p.wait_for_selector("text=تم حفظ الباركود"); wait_text(p, ".page-head", "لم يُفحص بعد")
+    assert p.locator("#product-history").count() == 0, "no site-made product history (it will come from Noon)"
+    pen(p, "رابط Noon"); p.fill("form.inline-edit input", "noon.com/x")
+    p.evaluate("document.querySelector('form.inline-edit input').type='text'")
+    save(p); p.wait_for_selector("form.inline-edit .alert-bad"); assert "http" in p.inner_text("form.inline-edit .alert-bad")
+    p.click("form.inline-edit button:has-text('إلغاء')")
+    # single-product sync: the barcode was just typed in → sync this product only
+    assert p.locator("button:has-text('مزامنة المنتج')").is_enabled()
+    p.click("button:has-text('مزامنة المنتج')"); p.wait_for_selector("text=بدأت مزامنة المنتج N50011999A")
+    p.wait_for_selector("text=جاري جلب بيانات المنتج", timeout=15000)
+    assert p.locator("button:has-text('جاري المزامنة')").is_disabled()
+    p.wait_for_selector("text=خلصت المزامنة", timeout=30000)
+    wait_text(p, ".page-head", "تكلفة معتمدة"); wait_text(p, ".big-number", "20.00"); wait_text(p, "main", "P05000")
+    p.screenshot(path=f"{OUT}/04a_product_sync.png", full_page=False)
+    # dashboard: single-product run shows as such and does not count as a catalog sync
+    p.goto(URL + "#/"); p.wait_for_selector(".stat-value"); wait_text(p, "main", "N50011999A")
+    assert p.locator("button:has-text('مزامنة الآن')").is_enabled()
+    # manual cost: locked, logged, then unlock
+    p.goto(URL + "#/product/N60000001A"); wait_text(p, ".page-head", "N60000001A"); p.wait_for_selector(".edit-pen")
+    pen(p, "تكلفة يدوية"); assert p.locator("form.inline-edit input").count() == 2, "cost + note boxes"
+    p.fill("label:has-text('تكلفة الوحدة') input", "42.5"); p.fill("label:has-text('ملاحظة') input", "سعر المورد")
+    wait_text(p, "form.inline-edit", "42.50")
+    p.screenshot(path=f"{OUT}/04c_pencil_manual_cost.png", full_page=False)
+    save(p); p.wait_for_selector("text=تم حفظ التكلفة اليدوية")
+    wait_text(p, ".page-head", "تكلفة يدوية مثبتة"); wait_text(p, ".big-number", "42.50")
+    assert p.locator("td:has-text('تكلفة يدوية (مثبتة)')").count() == 1 and p.locator("td:has-text('سعر المورد')").count() == 1
+    p.screenshot(path=f"{OUT}/04b_manual_cost.png", full_page=True)
+    assert p.locator("button:has-text('مزامنة المنتج')").is_disabled(), "locked manual cost → no product sync"
+    pen(p, "تكلفة يدوية"); p.click("button:has-text('إلغاء التثبيت')"); p.wait_for_selector("text=تم إلغاء التثبيت")
+    wait_text(p, ".page-head", "لم يُفحص بعد"); wait_text(p, ".big-number", "42.50")
+    # fixed discount bigger than the manual cost is refused
+    p.goto(URL + "#/product/N60000002A"); wait_text(p, ".page-head", "N60000002A"); p.wait_for_selector(".edit-pen")
+    pen(p, "تكلفة يدوية"); p.fill("label:has-text('تكلفة الوحدة') input", "0.5"); wait_text(p, "main", "عدّل الخصم الأول")
+    save(p); p.wait_for_selector("form.inline-edit .alert-bad")
+    assert "الخصم الثابت" in p.inner_text("form.inline-edit .alert-bad") and "تكلفة يدوية مثبتة" not in p.inner_text(".page-head")
+    # discount_exceeds_cost product resolved by editing
+    p.goto(URL + "#/product/N60000002A"); p.wait_for_selector("text=الخصم الثابت (5)")
+    pen(p, "الخصم"); p.fill("form.inline-edit input[type=number]", "1"); save(p); p.wait_for_selector("text=تم حفظ الخصم")
+    wait_text(p, ".page-head", "تكلفة معتمدة")
+    # review page with candidates
+    p.goto(URL + "#/review"); p.wait_for_selector("text=مراجعة التكلفة"); p.wait_for_selector("table tbody tr")
+    p.locator("button:has-text('التفاصيل')").first.click(); p.wait_for_selector(".details-row")
+    p.screenshot(path=f"{OUT}/05_review.png", full_page=True)
+    # import
+    p.goto(URL + "#/import"); p.set_input_files("input[type=file]", XLSX)
+    p.wait_for_selector("text=ربط الأعمدة")
+    sel = {k: p.locator(f".mapping label:has-text('{k}') select").input_value() for k in ["SKU (Noon)", "Partner SKU", "اسم المنتج", "سعر Noon", "التصنيف", "رابط المنتج"]}
+    assert sel == {"SKU (Noon)": "sku", "Partner SKU": "partner_sku", "اسم المنتج": "title", "سعر Noon": "price", "التصنيف": "family", "رابط المنتج": "url"}, sel
+    assert p.locator(".mapping label:has-text('الباركود') select").input_value() == "barcode", "barcode taken from the uploaded file"
+    assert "المزامنة مع Noon نفسها مش بتجيب باركود" in p.inner_text("main")
+    txt = p.inner_text(".checks"); assert "SKU متكرر" in txt and "هيتدمجوا" in txt and "#N/A" in txt, txt
+    p.screenshot(path=f"{OUT}/06_import_preview.png", full_page=True)
+    p.click("button:has-text('استيراد 10 صف')"); p.wait_for_selector("text=تقرير الاستيراد")
+    p.wait_for_selector("text=الصفوف اللي ماتستوردتش")
+    rep = p.inner_text("section:has-text('تقرير الاستيراد')")
+    assert "ببيانات مختلفة" in rep, rep
+    assert "اتدمج" in rep and "من غير سعر" in rep, rep
+    p.screenshot(path=f"{OUT}/07_import_report.png", full_page=True)
+    m = p.evaluate("window.__mock.mapping()"); assert m["sku"] == "sku", m
+    # a new product from the uploaded file: barcode stored
+    p.goto(URL + "#/product/N90000001A"); wait_text(p, ".page-head", "N90000001A")
+    assert "6281111111111" in p.inner_text("main"), "barcode from the uploaded file stored"
+    # catalog: combined filters + export of exactly what is shown
+    p.goto(URL + "#/catalog"); p.wait_for_selector("table tbody tr")
+    p.click("button:has-text('بها مشكلات')"); p.wait_for_selector(".filter-summary")
+    p.click("button:has-text('فلاتر متقدمة')"); p.wait_for_selector(".filters-panel")
+    p.click(".filters-panel label:has-text('بدون تكلفة') input")
+    today = time.strftime("%Y-%m-%d")
+    p.fill(".filters-panel label:has-text('أُضيف من') input", today)
+    # added today from the uploaded file → no cost yet
+    p.wait_for_function("document.querySelectorAll('table tbody tr').length >= 1 && !document.querySelector('.table-wrap.dim') && [...document.querySelectorAll('table tbody tr')].every((r) => r.innerText.includes('بدون تكلفة')) && document.querySelector('.filter-summary').innerText.includes('تاريخ الإضافة')")
+    p.wait_for_timeout(300)
+    rows = p.locator("table tbody tr").count()
+    assert p.locator("table tbody tr:has-text('N90000001A')").count() == 1, p.inner_text("table")
+    summary = p.inner_text(".filter-summary"); assert "بها مشكلات" in summary and "بدون تكلفة" in summary and today in summary, summary
+    p.screenshot(path=f"{OUT}/10a_catalog_filters.png", full_page=False)
+    with p.expect_download() as dl: p.click(".export-btns button:has-text('Excel')")
+    fx = f"{OUT}/catalog_filtered.xlsx"; dl.value.save_as(fx)
+    wbx = openpyxl.load_workbook(fx); assert wbx.sheetnames == ["Data", "Filters"], wbx.sheetnames
+    data = list(wbx["Data"].values); assert data[0][0] == "SKU" and len(data) - 1 == rows, (len(data), rows)
+    flt = " ".join(str(c) for r in wbx["Filters"].values for c in r if c); assert "بدون تكلفة" in flt and today in flt, flt
+    with p.expect_download() as dl: p.click(".export-btns button:has-text('CSV')")
+    fc = f"{OUT}/catalog_filtered.csv"; dl.value.save_as(fc)
+    raw_csv = open(fc, encoding="utf-8").read(); assert raw_csv.startswith("\ufeffSKU,") and raw_csv.count("\n") == rows, raw_csv[:200]
+    p.click("button:has-text('مسح الفلاتر')")
+    # quick chip: cost changed in the last 30 days (by the product's cost update date)
+    p.click("button:has-text('تكلفتها اتغيرت آخر 30 يوم')"); wait_text(p, ".filter-summary", "تاريخ تحديث التكلفة")
+    assert p.locator("nav a:has-text('سجل التعديلات')").count() == 0, "no site-made edit history page"
+    # exports page: Excel and CSV for every report
+    p.goto(URL + "#/exports"); p.wait_for_selector("text=الكتالوج كامل")
+    with p.expect_download() as dl: p.click("[aria-label='الكتالوج كامل'] button:has-text('Excel')")
+    path = f"{OUT}/export_full.xlsx"; dl.value.save_as(path)
+    with p.expect_download() as dl2: p.click("[aria-label='سجل التكلفة'] button:has-text('Excel')")
+    dl2.value.save_as(f"{OUT}/export_history.xlsx")
+    with p.expect_download() as dl3: p.click("[aria-label='المنتجات التي بها مشكلات'] button:has-text('CSV')")
+    fp_ = f"{OUT}/problems.csv"; dl3.value.save_as(fp_)
+    prob = open(fp_, encoding="utf-8").read(); assert "Problems" in prob.splitlines()[0] and "بدون تكلفة" in prob, prob[:300]
+    assert p.locator("[aria-label='تقرير تاريخ التعديلات']").count() == 0
+    p.screenshot(path=f"{OUT}/08_exports.png")
+    # settings
+    p.goto(URL + "#/settings"); p.wait_for_selector("text=المستخدمون والصلاحيات")
+    p.click("tr:has-text('new.member') button:has-text('تفعيل')"); p.wait_for_selector("text=تم تحديث")
+    p.fill("input[aria-label='اسم مشتري جديد']", "مشتري جديد"); p.click("text=إضافة"); p.wait_for_selector("td:has-text('مشتري جديد')")
+    p.screenshot(path=f"{OUT}/09_settings.png", full_page=True)
+    # invite an editor with chosen permissions (email sent)
+    p.fill(".invite-form input[type=email]", "Ali@Example.com"); p.fill(".invite-form label:has-text('الاسم') input", "علي")
+    p.select_option("select[aria-label='صلاحية المدعو']", "editor")
+    assert p.locator(".invite-form .perm-item").count() == 7
+    p.click(".invite-form button:has-text('إلغاء الكل')")
+    assert p.locator(".invite-form button:has-text('إرسال الدعوة')").is_disabled(), "editor needs a permission"
+    p.click(".invite-form .perm-item:has-text('تعديل عدد القطع والخصم')"); p.click(".invite-form .perm-item:has-text('تعديل سعر Noon')")
+    p.screenshot(path=f"{OUT}/09a_invite_form.png", full_page=False)
+    p.click(".invite-form button:has-text('إرسال الدعوة')"); p.wait_for_selector("text=اتبعتت دعوة لـ ali@example.com")
+    row = "tr:has-text('ali@example.com')"
+    p.wait_for_selector(row); wait_loc(p, row, "دعوة لم تُقبل بعد"); wait_loc(p, row, "تعديل عدد القطع والخصم، تعديل سعر Noon")
+    # same email again → re-sent; a viewer invite whose email cannot be delivered → copyable link
+    p.click(f"{row} button:has-text('إعادة إرسال الدعوة')"); p.wait_for_selector("text=اتبعتت الدعوة تاني")
+    p.fill(".invite-form input[type=email]", "far@outside.com"); p.select_option("select[aria-label='صلاحية المدعو']", "viewer")
+    assert p.locator(".invite-form .perm-item").count() == 0, "no permission list for viewers"
+    p.click(".invite-form button:has-text('إرسال الدعوة')"); p.wait_for_selector(".invite-link")
+    assert "type=invite" in p.input_value("input[aria-label='لينك الدعوة']")
+    # change an editor's permissions later
+    p.click("button[aria-label='تعديل صلاحيات ali@example.com']")
+    p.click("tr.details-row .perm-item:has-text('مزامنة منتج واحد')"); p.click("tr.details-row button:has-text('حفظ الصلاحيات')")
+    p.wait_for_selector("text=تم تحديث علي"); wait_loc(p, row, "مزامنة منتج واحد")
+    # viewer → editor asks for permissions first
+    p.select_option("select[aria-label='صلاحية far@outside.com']", "editor"); p.wait_for_selector("tr.details-row")
+    p.click("tr.details-row button:has-text('حفظ الصلاحيات')"); p.wait_for_selector("text=تم تحديث")
+    wait_loc(p, "tr:has-text('far@outside.com')", "كل صلاحيات المحرر")
+    p.click("text=سجل تغييرات المستخدمين"); wait_text(p, ".access-log", "إضافة: مزامنة منتج واحد")
+    p.screenshot(path=f"{OUT}/09b_users.png", full_page=True)
+    # vendor + cost from outside the team (accepted, with a note, not on the review page)
+    p.goto(URL + "#/product/N40292817A"); p.wait_for_selector(".vendor-name")
+    assert "مؤسسة الأرجان للتجارة" in p.inner_text(".vendor-name")
+    p.goto(URL + "#/product/N40292817B"); p.wait_for_selector("text=سجل تغييرات التكلفة")
+    p.wait_for_selector("td:has-text('مؤسسة الأرجان للتجارة')")   # vendor column in the cost history
+    p.goto(URL + "#/product/N60000009A"); p.wait_for_selector(".outside-note")
+    note = p.inner_text(".outside-note")
+    assert "مفيش طلب شراء من فريق Noon" in note and "60" in note
+    assert "Guangzhou Beauty Tools Co." in p.inner_text(".vendor-name")
+    assert p.locator(".page-head .badge-info").count() + p.locator(".badge-info").count() >= 1
+    p.screenshot(path=f"{OUT}/13_outside_team.png", full_page=True)
+    p.goto(URL + "#/review"); p.wait_for_selector("table tbody tr")
+    assert p.locator("text=N60000009A").count() == 0
+    # ---------------- Noon: product page (offer, 30 days, Buy Box, stock, chart, history like "سجل المنتج")
+    p.goto(URL + "#/product/N40292817A"); p.wait_for_selector("[aria-label='سجل المنتج على نون'] table tbody tr")
+    noon = p.inner_text("[aria-label='على نون']")
+    for t in ["مبيعات آخر 30 يوم", "42", "صاحب الـ Buy Box", "مخزون FBN", "18", "▲ 40%", "متوسط الصافي للقطعة", "42.01"]:
+        assert t in noon, (t, noon)
+    hist = p.locator("[aria-label='سجل المنتج على نون'] table tbody tr"); assert hist.count() == 7, hist.count()
+    assert "متقاسم الـ Buy Box" in p.inner_text("[aria-label='سجل المنتج على نون']")
+    p.click("[aria-label='سجل المنتج على نون'] button:has-text('الـ Buy Box (2)')")
+    p.wait_for_function("document.querySelectorAll(\"[aria-label='سجل المنتج على نون'] table tbody tr\").length === 2")
+    p.click("[aria-label='سجل المنتج على نون'] button:has-text('السعر والعروض (3)')")
+    p.wait_for_function("document.querySelectorAll(\"[aria-label='سجل المنتج على نون'] table tbody tr\").length === 3")
+    assert "55.00 ر.س" in p.inner_text("[aria-label='سجل المنتج على نون'] table"), "sale price in words"
+    with p.expect_download() as dl: p.click("[aria-label='سجل المنتج على نون'] button:has-text('Excel')")
+    fh = f"{OUT}/noon_history_product.xlsx"; dl.value.save_as(fh)
+    hd = list(openpyxl.load_workbook(fh)["Data"].values)
+    assert list(hd[0]) == ["SKU", "Product Name", "Day", "Item", "From", "To"] and len(hd) == 4 and hd[1][0] == "N40292817A", hd
+    p.hover(".noon-chart svg g:nth-of-type(85)"); wait_text(p, ".chart-tip", "اتباع")
+    p.screenshot(path=f"{OUT}/15_product_noon.png", full_page=True)
+    p.goto(URL + "#/product/N70000003A"); wait_text(p, ".page-head", "N70000003A"); wait_text(p, "[aria-label='على نون']", "لسه ما اتفحصش على نون")
+    p.goto(URL + "#/product/N60000001A"); wait_text(p, "[aria-label='على نون']", "اختفى من كتالوج نون")
+    # ---------------- Noon: not live + Noon's reasons, for products outside the live catalog too
+    p.goto(URL + "#/product/N50011999A"); wait_text(p, ".page-head", "N50011999A"); wait_text(p, "[aria-label='حالة المنتج على نون']", "Brand restricted")
+    st = p.inner_text("[aria-label='حالة المنتج على نون']")
+    for t in ["مش Live على نون", "Brand restricted", "Brand approval needed", "INVALID_BRAND", "QC مرفوض: Wrong image", "خانة ناقصة: size", "اكتمال المحتوى"]:
+        assert t in st, (t, st)
+    p.screenshot(path=f"{OUT}/18_noon_problem.png", full_page=True)
+    p.goto(URL + "#/product/N60000001A"); wait_text(p, ".page-head", "N60000001A"); wait_text(p, "[aria-label='حالة المنتج على نون']", "Out of stock")
+    assert "Out of stock" in p.inner_text("[aria-label='حالة المنتج على نون']")
+    wait_text(p, "[aria-label='سجل المنتج على نون']", "سبب المشكلة على نون")
+    p.goto(URL + "#/catalog"); p.wait_for_selector("table tbody tr")
+    p.click("button:has-text('فيها مشكلة على نون')"); wait_text(p, ".filter-summary", "فيه مشكلة على نون")
+    p.wait_for_function("!document.querySelector('.table-wrap.dim') && document.querySelectorAll('table tbody tr').length === 2")
+    assert "Brand restricted" in p.inner_text("table") and "Out of stock" in p.inner_text("table")
+    p.screenshot(path=f"{OUT}/19_catalog_noon_problems.png")
+    with p.expect_download() as dl: p.click(".export-btns button:has-text('CSV')")
+    fq = f"{OUT}/noon_problems.csv"; dl.value.save_as(fq)
+    qq = open(fq, encoding="utf-8").read(); assert "Noon Problem" in qq.splitlines()[0] and "Brand restricted" in qq, qq[:300]
+    p.click("button:has-text('كل المنتجات')")
+    # ---------------- Noon: catalog columns, quick chips, filters, sorts, export
+    p.goto(URL + "#/catalog"); p.wait_for_selector("table tbody tr")
+    p.wait_for_function("!document.querySelector('.table-wrap.dim') && document.querySelectorAll('table tbody tr').length > 10")
+    assert "مبيعات 30 يوم" in p.inner_text("table thead") and "مش على نون" in p.inner_text("table")
+    assert p.locator("table tbody tr:has-text('N50011999A') .noon-problem").count() == 1
+    p.click("button:has-text('مش صاحب الـ Buy Box')"); wait_text(p, ".filter-summary", "مش صاحب الـ Buy Box")
+    p.wait_for_function("!document.querySelector('.table-wrap.dim') && document.querySelectorAll('table tbody tr').length > 0 && !document.querySelector('table').innerText.includes('N40292817A')")
+    assert p.locator("table tbody tr:has-text('N50011223A')").count() == 1 and p.input_value("select[aria-label='الترتيب']") == "buy_box"
+    assert p.locator("table tbody tr .bb.badge-ok").count() == 0 and p.locator("table tbody tr .bb").count() > 0, "only products that don't own the Buy Box"
+    p.click("button:has-text('ما بيبعش (30 يوم)')"); wait_text(p, ".filter-summary", "ما باعش ولا قطعة")
+    p.wait_for_function("!document.querySelector('.table-wrap.dim') && document.querySelector('table tbody tr') && document.querySelector('table').innerText.includes('N40292817B')")
+    p.click("button:has-text('كل المنتجات')")
+    p.click("button:has-text('فلاتر متقدمة')"); p.wait_for_selector(".filters-panel")
+    p.select_option(".filters-panel label:has-text('المبيعات') select", "down")
+    p.select_option(".filters-panel label:has-text('مخزون FBN') select", "in")
+    wait_text(p, ".filter-summary", "مبيعاته قلّت"); wait_text(p, ".filter-summary", "ليه مخزون FBN")
+    p.wait_for_function("!document.querySelector('.table-wrap.dim') && document.querySelector('table') && document.querySelector('table').innerText.includes('N50011223A') && !document.querySelector('table').innerText.includes('N40292817B')")
+    p.screenshot(path=f"{OUT}/16_catalog_noon_filters.png")
+    with p.expect_download() as dl: p.click(".export-btns button:has-text('Excel')")
+    fn = f"{OUT}/catalog_noon.xlsx"; dl.value.save_as(fn)
+    cd = list(openpyxl.load_workbook(fn)["Data"].values); head = list(cd[0])
+    for col in ["Units (30 days)", "Buy Box %", "Buy Box", "FBN Stock", "On Noon"]: assert col in head, head
+    flt = " ".join(str(c) for r in openpyxl.load_workbook(fn)["Filters"].values for c in r if c); assert "مبيعاته قلّت" in flt, flt
+    p.click("button:has-text('مسح الفلاتر')")
+    p.select_option("select[aria-label='الترتيب']", "units_30")
+    p.wait_for_function("!document.querySelector('.table-wrap.dim') && document.querySelector('table tbody tr') && document.querySelector('table tbody tr').innerText.includes('N40292817A')")
+    # ---------------- Noon reports
+    p.goto(URL + "#/exports"); p.wait_for_selector("text=سجل نون كامل")
+    with p.expect_download() as dl: p.click("[aria-label='سجل نون كامل'] button:has-text('Excel')")
+    fa = f"{OUT}/noon_history_all.xlsx"; dl.value.save_as(fa)
+    ha = list(openpyxl.load_workbook(fa)["Data"].values); assert len(ha) == 12 and ha[0][0] == "SKU", len(ha)
+    with p.expect_download() as dl: p.click("[aria-label='مش صاحب الـ Buy Box'] button:has-text('CSV')")
+    fb = f"{OUT}/not_buy_box.csv"; dl.value.save_as(fb)
+    nb = open(fb, encoding="utf-8").read(); assert "N50011223A" in nb and "N40292817A" not in nb, nb[:300]
+    # pricing: the manager's calculator on the product page (base price, current price, try box, corrections)
+    def brute(cost, k, r1, lim, r2, u, o, t=.15):
+        for c in range(1, 100000):
+            S = c / 100; R = S / k
+            ref = max(S * (r2 if lim is not None and S > lim else r1) / 100, 1)
+            prof = R - (cost + ref + (u if S < 25 else o) + R * .043 + R * .012 + R * .005 + R * .01)
+            if prof >= t * R - 1e-9: return S
+    exp = brute(18.5, 1.15, 9, 50, 12.5, 7.2, 9.2)
+    p.goto(URL + "#/product/N40292817A"); p.wait_for_selector(".pricing-panel .price-value")
+    wait_text(p, ".pricing-panel .price-box.main", f"{exp:,.2f}")
+    assert "العناية بالشعر" in p.inner_text(".pricing-inputs") and "خاضع 15%" in p.inner_text(".pricing-inputs")
+    p.fill(".try-box input[placeholder='مثلاً 10']", "10")
+    wait_text(p, ".try-box", "السعر:")
+    assert f"{brute(18.5, 1.15, 9, 50, 12.5, 7.2, 9.2, .10):,.2f}" in p.inner_text(".try-box"), p.inner_text(".try-box")
+    p.fill(".try-box input[step='0.05']", "45")
+    wait_text(p, ".try-box", "من الهدف")
+    p.screenshot(path=f"{OUT}/20_pricing.png", full_page=True)
+    p.reload(); p.wait_for_selector(".pricing-panel .price-value")
+    assert p.input_value(".try-box input[placeholder='مثلاً 10']") == "", "the try box is never saved"
+    p.click("button:has-text('تعديل الفئة / الحجم / الضريبة')"); p.wait_for_selector(".pricing-panel form.inline-edit select")
+    p.select_option(".pricing-panel form.inline-edit select >> nth=0", "other"); p.click(".pricing-panel form.inline-edit button.btn-primary")
+    wait_text(p, ".pricing-inputs", "كل الفئات الأخرى"); wait_text(p, ".pricing-inputs", "متعدّل يدوي")
+    wait_text(p, ".pricing-panel", "سجل تعديلات التسعير")
+    wait_text(p, ".pricing-panel .price-box.main", f"{brute(18.5, 1.15, 14, None, 14, 7.2, 9.2):,.2f}")
+    # catalog: price columns, "below target" chip, the filter
+    p.goto(URL + "#/catalog"); p.wait_for_selector("table tbody tr")
+    assert "أقل سعر للهدف" in p.inner_text("table thead") and "الربح الحالي" in p.inner_text("table thead")
+    p.click("button:has-text('سعره أقل من الهدف')")
+    p.wait_for_function("!document.querySelector('.table-wrap.dim') && (document.querySelector('table tbody tr') || document.querySelector('.empty'))")
+    p.screenshot(path=f"{OUT}/21_below_target.png")
+    # movement: dashboard counts → catalog filter; columns; chips; product section
+    p.goto(URL + "#/"); p.wait_for_selector(".movement-summary .chip")
+    p.screenshot(path=f"{OUT}/23_dashboard_movement.png", full_page=True)
+    p.click(".movement-summary .chip:has-text('ركود عالي')")
+    p.wait_for_selector("table tbody tr"); wait_text(p, ".filter-summary", "ركود عالي")
+    assert all("ركود عالي" in t for t in p.locator("table tbody tr td:nth-child(17)").all_inner_texts()), "only high stagnation"
+    p.goto(URL + "#/catalog"); p.wait_for_selector("table tbody tr")
+    assert "النمو" in p.inner_text("table thead") and "الركود" in p.inner_text("table thead")
+    p.click("button:has-text('راكد')")
+    p.wait_for_function("!document.querySelector('.table-wrap.dim') && (document.querySelector('table tbody tr') || document.querySelector('.empty'))")
+    p.screenshot(path=f"{OUT}/24_catalog_stagnant.png")
+    p.locator("table tbody tr").first.click(); p.wait_for_selector(".movement-panel .price-value")
+    assert "الركود" in p.inner_text(".movement-panel") and "الإجراء" in p.inner_text(".movement-panel")
+    p.locator(".movement-panel").screenshot(path=f"{OUT}/25_product_movement.png")
+    # settings: the admin changes the target, others only see it
+    p.goto(URL + "#/settings"); p.wait_for_selector(".pricing-settings input")
+    p.fill(".pricing-settings input >> nth=0", "20"); p.click(".pricing-settings button.btn-primary")
+    wait_text(p, ".pricing-settings", "اتحسبت من جديد"); wait_text(p, ".pricing-settings", "سجل التغييرات")
+    p.screenshot(path=f"{OUT}/22_pricing_settings.png", full_page=True)
+
+    # mobile
+    pm = page_with(b, w=390, h=844); pm.goto(URL + "#/catalog"); pm.wait_for_selector("table tbody tr")
+    pm.screenshot(path=f"{OUT}/10_mobile.png")
+    pm.goto(URL + "#/product/N40292817A"); pm.wait_for_selector("[aria-label='سجل المنتج على نون'] table")
+    assert pm.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "no sideways scroll on the phone"
+    pm.screenshot(path=f"{OUT}/17_mobile_noon.png", full_page=True)
+    # viewer: no import, no edits
+    pv = page_with(b, {"mockRole": "viewer"}); pv.wait_for_selector(".stat-value")
+    assert pv.locator("text=استيراد كتالوج Noon").count() == 0
+    assert pv.locator("button:has-text('مزامنة الآن')").count() == 0
+    pv.goto(URL + "#/product/N40292817A"); pv.wait_for_selector("text=سجل تغييرات التكلفة")
+    assert pv.locator(".edit-pen").count() == 0 and pv.locator("form.inline-edit").count() == 0, "viewer: no pencils"
+    pv.goto(URL + "#/import"); pv.wait_for_selector("text=ليس لديك صلاحية استيراد")
+    assert pv.locator("button:has-text('تعديل الفئة / الحجم / الضريبة')").count() == 0, "viewer: no pricing corrections"
+    pv.goto(URL + "#/settings"); pv.wait_for_selector("text=صلاحياتك"); assert pv.locator(".invite-form").count() == 0
+    pv.wait_for_selector(".pricing-settings input"); assert pv.locator(".pricing-settings input:not([disabled])").count() == 0, "viewer: settings read-only"
+    assert pv.locator(".pricing-settings button.btn-primary").count() == 0
+    # editor with limited permissions: only matching pencils / buttons
+    pe = page_with(b, {"mockRole": "editor", "mockPerms": '["edit_quantity_discount"]'}); pe.wait_for_selector(".stat-value")
+    assert pe.locator("button:has-text('مزامنة الآن')").count() == 0 and pe.locator("nav >> text=استيراد كتالوج Noon").count() == 0
+    pe.goto(URL + "#/product/N40292817A"); pe.wait_for_selector("text=سجل تغييرات التكلفة")
+    assert pe.locator("button[aria-label='تعديل عدد القطع']").count() == 1 and pe.locator("button[aria-label='تعديل الخصم']").count() == 1
+    assert pe.locator(".edit-pen").count() == 2, pe.locator(".edit-pen").count()
+    assert pe.locator("button:has-text('مزامنة المنتج')").count() == 0
+    pe.wait_for_selector(".pricing-panel .price-value")
+    assert pe.locator("button:has-text('تعديل الفئة / الحجم / الضريبة')").count() == 0, "editor without «edit details»"
+    pe.goto(URL + "#/settings"); pe.wait_for_selector("text=صلاحياتك"); wait_text(pe, "main", "تعديل عدد القطع والخصم")
+    # opened from an invitation email → choose a password first
+    pi = page_with(b, {"mockInvite": "1"}); pi.wait_for_selector("text=أهلًا بيك")
+    pi.screenshot(path=f"{OUT}/14_invite_welcome.png")
+    # login page & pending
+    pl = page_with(b, {"mockLoggedOut": "1"}); pl.wait_for_selector("text=تسجيل الدخول >> nth=0")
+    pl.fill("input[type=email]", "a@b.com"); pl.fill("input[type=password]", "wrong-pass"); pl.click("button.btn-primary")
+    pl.wait_for_selector(".alert-bad"); assert "غير صحيحة" in pl.inner_text(".alert-bad")
+    pl.screenshot(path=f"{OUT}/11_login.png")
+    pp = page_with(b, {"mockInactive": "1"}); pp.wait_for_selector("text=في انتظار التفعيل")
+    pp.screenshot(path=f"{OUT}/12_pending.png")
+    b.close()
+srv.shutdown()
+real = [e for e in errors if "ERR_FAILED" not in e]  # blocked web-font requests
+assert not real, real
+print("screenshots:", OUT)
+print("ALL UI CHECKS PASSED")

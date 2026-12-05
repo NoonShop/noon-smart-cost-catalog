@@ -1,0 +1,82 @@
+/* inline editing: value + pencil; the pencil opens a small form in place */
+.kv-line { display: flex; align-items: flex-start; gap: .35rem; }
+.kv-text { min-width: 0; overflow-wrap: anywhere; }
+.kv-line .edit-pen { flex-shrink: 0; margin-top: -2px; }
+.edit-pen {
+  display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0;
+  border: 1px solid transparent; border-radius: 6px; background: transparent; color: #8a93a3; cursor: pointer;
+}
+.edit-pen:hover { background: #f3f4f6; border-color: var(--line); color: #1b5fc1; }
+.kv dd.kv-editing { grid-column: 1 / -1; }
+.inline-edit {
+  background: #fbfbfc; border: 1px solid var(--line); border-radius: 10px; padding: .75rem .8rem .7rem; margin: .1rem 0 .3rem;
+}
+.inline-edit .field { margin-bottom: .5rem; min-width: 0; }
+.inline-edit .field-row { flex-wrap: wrap; }
+.inline-edit .field-row .field { flex: 1 1 130px; }
+.inline-edit input, .inline-edit select { width: 100%; min-width: 0; box-sizing: border-box; }
+.inline-edit .alert { margin: .4rem 0; }
+.inline-edit .row-gap { margin-top: .4rem; }
+
+/* ---------- Noon section ---------- */
+.noon-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+.noon-head h2 { margin: 0; }
+.noon-stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .6rem; margin: .9rem 0 .4rem; }
+.noon-metric { border: 1px solid var(--line); border-radius: 10px; padding: .6rem .75rem; display: flex; flex-direction: column; gap: .15rem; min-width: 0; }
+.noon-metric .metric-value { font-size: 1.25rem; font-weight: 700; overflow-wrap: anywhere; }
+.metric-ok { border-top: 3px solid var(--ok); }
+.metric-warn { border-top: 3px solid #e0a100; }
+.metric-bad { border-top: 3px solid var(--bad); }
+.metric-muted { border-top: 3px solid var(--line); }
+.trend-ok { color: var(--ok); } .trend-bad { color: var(--bad); } .trend-muted { color: var(--muted); }
+.noon-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; margin-top: .8rem; }
+.noon-chart { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: .8rem; }
+.noon-chart svg { width: 100%; height: auto; display: block; direction: ltr; }
+.chart-head { display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: center; margin-bottom: .4rem; font-size: .85rem; }
+.legend { display: inline-flex; align-items: center; gap: .3rem; color: var(--ink-2); }
+.legend i { display: inline-block; width: 14px; height: 10px; border-radius: 2px; }
+.lg-bar { background: #7aa7e8; } .lg-line { background: #2a2f3a; height: 2px !important; } .lg-bb { background: linear-gradient(90deg, #157f3b 50%, #e0a100 50%); }
+.chart-tip { min-height: 1.4em; margin-top: .3rem; }
+.noon-history td { vertical-align: top; }
+.nowrap { white-space: nowrap; }
+@media (max-width: 1100px) { .noon-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) {
+  .noon-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .noon-grid { grid-template-columns: 1fr; }
+}
+.chart-axis { display: flex; justify-content: space-between; direction: ltr; margin-top: .15rem; }
+/* live on Noon or not + Noon's reasons */
+.listing-status { border: 1px solid var(--line); border-radius: 10px; padding: .7rem .85rem; margin: .8rem 0 .2rem; }
+.listing-bad { border-color: #f3c2bd; background: #fffafa; }
+.listing-head { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .35rem; }
+.issue-list { margin: .25rem 0 .5rem; padding-inline-start: 1.2rem; }
+.issue-list li { margin: .15rem 0; overflow-wrap: anywhere; }
+
+/* ---------- Pricing section ---------- */
+.pricing-panel h2 small { font-weight: 400; font-size: .85rem; }
+.pricing-inputs { margin-top: .8rem; }
+.pricing-top { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; margin: .6rem 0 .9rem; }
+.price-box { border: 1px solid var(--line); border-top: 3px solid var(--line); border-radius: 10px; padding: .7rem .9rem; display: flex; flex-direction: column; gap: .2rem; min-width: 0; }
+.price-box.main { border-top-color: var(--brand); background: #fafbfc; }
+.price-box.ok { border-top-color: var(--ok); }
+.price-box.warn { border-top-color: #e0a100; }
+.price-box.bad { border-top-color: var(--bad); }
+.price-value { font-size: 1.6rem; font-weight: 700; }
+.try-box { border: 1px dashed var(--line); border-radius: 10px; padding: .7rem .9rem .3rem; margin-bottom: .9rem; }
+.try-head { margin-bottom: .5rem; }
+.try-box .field-row { flex-wrap: wrap; }
+.try-box .field { flex: 1 1 240px; min-width: 0; }
+.try-box input { max-width: 14rem; }
+.try-out { min-height: 1.4em; color: var(--ink); }
+.breakdown-wrap h3 { font-size: .9rem; color: var(--muted); font-weight: 600; margin: .2rem 0 .4rem; }
+.breakdown-wrap summary { cursor: pointer; color: var(--ink-2); margin-bottom: .4rem; }
+.breakdown { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.breakdown td { padding: .32rem .3rem; border-bottom: 1px solid var(--line); }
+.breakdown td.num { text-align: left; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.breakdown td.share { color: var(--muted); font-size: .8rem; text-align: left; width: 4.5em; }
+.breakdown tr.sum td { font-weight: 700; border-bottom: 2px solid var(--ink); }
+.breakdown tr.sub td:first-child { padding-inline-start: 1rem; color: var(--muted); }
+.breakdown tr.profit td { color: var(--ok); font-weight: 700; }
+.pricing-history { margin-top: .8rem; }
+.pricing-history summary { cursor: pointer; color: var(--ink-2); }
+@media (max-width: 700px) { .pricing-top { grid-template-columns: 1fr; } }

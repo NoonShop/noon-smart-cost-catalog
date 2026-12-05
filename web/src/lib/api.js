@@ -1,0 +1,320 @@
+// Data layer: every read/write of the app goes through here (Supabase / PostgREST).
+// Writes call database functions that enforce roles and business rules.
+import { createClient } from '@supabase/supabase-js'
+import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from '../config.js'
+import { REVIEW_STATUSES } from './format.js'
+
+// Opened from an invitation email (or a copied invitation link)? Read before the client consumes the URL.
+export const arrivedByInvite = typeof window !== 'undefined' && /type=(invite|magiclink)/.test(window.location.hash)
+
+const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+})
+
+function check({ data, error, count }) {
+  if (error) throw error
+  return count !== undefined && count !== null ? { data, count } : data
+}
+
+// ------------------------------------------------------------------ auth
+export const auth = {
+  async session() {
+    const { data, error } = await sb.auth.getSession()
+    if (error) throw error
+    return data.session
+  },
+  onChange(cb) {
+    const { data } = sb.auth.onAuthStateChange((event, session) => cb(event, session))
+    return () => data.subscription.unsubscribe()
+  },
+  async signIn(email, password) {
+    check(await sb.auth.signInWithPassword({ email, password }))
+  },
+  async signUp(email, password, fullName) {
+    check(await sb.auth.signUp({
+      email, password, options: { data: { full_name: fullName }, emailRedirectTo: window.location.origin },
+    }))
+  },
+  async signOut() {
+    await sb.auth.signOut()
+  },
+  async resetPassword(email) {
+    check(await sb.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin }))
+  },
+  async updatePassword(password) {
+    check(await sb.auth.updateUser({ password }))
+  },
+}
+
+export async function myProfile(userId) {
+  return check(await sb.from('profiles').select('*').eq('id', userId).maybeSingle())
+}
+
+// ------------------------------------------------------------------ dashboard
+export async function dashboardStats() {
+  return check(await sb.rpc('dashboard_stats'))
+}
+export async function statusCounts() {
+  return check(await sb.rpc('status_counts'))
+}
+export async function recentCostRuns(limit = 5) {
+  return check(await sb.from('cost_runs').select('*').order('id', { ascending: false }).limit(limit))
+}
+export async function recentImports(limit = 5) {
+  return check(await sb.from('import_runs').select('*').order('id', { ascending: false }).limit(limit))
+}
+
+// ------------------------------------------------------------------ sync from Odoo
+// Whole-catalog runs/requests only (single-product ones have their own status on the product page)
+export async function syncStatus() {
+  const [run, request] = await Promise.all([
+    sb.from('cost_runs').select('*').is('scope_sku', null).order('id', { ascending: false }).limit(1),
+    sb.from('sync_requests').select('*').is('target_sku', null).order('id', { ascending: false }).limit(1),
+  ])
+  if (run.error) throw run.error
+  if (request.error) throw request.error
+  return { lastRun: run.data[0] || null, lastRequest: request.data[0] || null }
+}
+export async function productSyncStatus(sku) {
+  const [run, request] = await Promise.all([
+    sb.from('cost_runs').select('*').eq('scope_sku', sku).order('id', { ascending: false }).limit(1),
+    sb.from('sync_requests').select('*').eq('target_sku', sku).order('id', { ascending: false }).limit(1),
+  ])
+  if (run.error) throw run.error
+  if (request.error) throw request.error
+  const lastRun = run.data[0] || null
+  let result = null
+  if (lastRun && lastRun.status !== 'running') {
+    result = check(await sb.from('cost_run_results').select('outcome,result,reason')
+      .eq('cost_run_id', lastRun.id).eq('sku', sku).maybeSingle())
+  }
+  return { lastRun, lastRequest: request.data[0] || null, result }
+}
+// sku given → that product only; no sku → whole catalog
+export async function requestSync(sku) {
+  const { data, error } = await sb.functions.invoke('sync-odoo', { method: 'POST', body: sku ? { sku } : {} })
+  if (error) {
+    let message = error.message
+    try { message = (await error.context.json()).message || message } catch { /* keep default */ }
+    throw new Error(message)
+  }
+  return data
+}
+
+// ------------------------------------------------------------------ catalog
+const PRODUCT_COLUMNS =
+  'id,sku,partner_sku,product_name,barcode,category,noon_url,noon_price,quantity,discount_value,discount_type,' +
+  'unit_price,uom_name,gross_cost,final_cost,match_status,review_reason,cost_updated_at'
+
+function applyProductFilters(q, { search, category, filter }) {
+  if (search) {
+    const s = search.replace(/[,()*%]/g, ' ').trim()
+    if (s) q = q.or(`sku.ilike.*${s}*,product_name.ilike.*${s}*,barcode.ilike.*${s}*,partner_sku.ilike.*${s}*`)
+  }
+  if (category) q = q.eq('category', category)
+  if (filter === 'no_cost') q = q.is('unit_price', null)
+  if (filter === 'review') q = q.in('match_status', REVIEW_STATUSES)
+  if (filter === 'recent') q = q.gte('cost_updated_at', new Date(Date.now() - 30 * 864e5).toISOString())
+  return q
+}
+
+export async function listProducts({ search, category, filter, page = 0, pageSize = 50, sort = 'sku' }) {
+  let q = sb.from('products').select(PRODUCT_COLUMNS, { count: 'exact' })
+  q = applyProductFilters(q, { search, category, filter })
+  q = sort === 'recent' ? q.order('cost_updated_at', { ascending: false, nullsFirst: false }) : q.order('sku')
+  const { data, count } = check(await q.range(page * pageSize, page * pageSize + pageSize - 1))
+  return { rows: data || [], count: count || 0 }
+}
+
+// Combined filters (same in the catalog, the reports and the exports) — database function search_products
+export async function searchProducts(filters, { page = 0, pageSize = 50, sort = 'sku' } = {}) {
+  const rows = check(await sb.rpc('search_products', {
+    p_filters: filters || {}, p_limit: pageSize, p_offset: page * pageSize, p_sort: sort,
+  }))
+  return { rows, count: rows[0]?.total_count ?? 0 }
+}
+export async function exportSearchProducts(filters, sort = 'sku') {
+  const out = []
+  for (let page = 0; ; page++) {
+    const { rows } = await searchProducts(filters, { page, pageSize: 1000, sort })
+    out.push(...rows)
+    if (rows.length < 1000) return out
+  }
+}
+
+// Noon (daily sync): one product's page + the history of many products
+export async function noonProduct(sku) {
+  return check(await sb.rpc('noon_product', { p_sku: sku }))
+}
+// ------------------------------------------------------------------ pricing (the manager's calculator, 0025)
+export async function productPricing(sku) {
+  return check(await sb.rpc('product_pricing', { p_sku: sku }))
+}
+/** One product's category / delivery size / VAT; null = back to automatic. Returns the new pricing. */
+export async function setProductPricing(sku, { category = null, size = null, vatExempt = null, homeContract = null } = {}) {
+  return check(await sb.rpc('set_product_pricing', {
+    p_sku: sku, p_category: category, p_size: size, p_vat_exempt: vatExempt, p_home_contract: homeContract,
+  }))
+}
+export async function pricingLists() {
+  const [cats, sizes] = await Promise.all([
+    sb.from('pricing_categories').select('*').order('sort'),
+    sb.from('pricing_sizes').select('*').order('sort'),
+  ])
+  return { categories: check(cats), sizes: check(sizes) }
+}
+export async function pricingSettings() {
+  return check(await sb.from('pricing_settings').select('*').eq('id', 1).maybeSingle())
+}
+/** Admin only (checked by the database). values = only the keys being changed. */
+export async function updatePricingSettings(values) {
+  return check(await sb.rpc('update_pricing_settings', { p_values: values }))
+}
+export async function pricingSettingsLog() {
+  return check(await sb.from('pricing_change_log').select('*').is('product_id', null).order('changed_at', { ascending: false }).limit(50))
+}
+
+// ------------------------------------------------------------------ growth + stagnation (0028)
+export async function productMovement(sku) {
+  return check(await sb.rpc('product_movement', { p_sku: sku }))
+}
+export async function movementSummary() {
+  return check(await sb.rpc('movement_summary'))
+}
+
+export async function searchNoonChanges(filters, { page = 0, pageSize = 1000 } = {}) {
+  const rows = check(await sb.rpc('search_noon_changes', { p_filters: filters || {}, p_limit: pageSize, p_offset: page * pageSize }))
+  return { rows, count: rows[0]?.total_count ?? 0 }
+}
+export async function exportNoonChanges(filters) {
+  const out = []
+  for (let page = 0; ; page++) {
+    const { rows } = await searchNoonChanges(filters, { page, pageSize: 1000 })
+    out.push(...rows)
+    if (rows.length < 1000) return out
+  }
+}
+
+export async function categories() {
+  return check(await sb.from('v_categories').select('*').order('category'))
+}
+
+export async function getProduct(sku) {
+  return check(await sb.from('products').select('*').eq('sku', sku).maybeSingle())
+}
+export async function costHistory(productId) {
+  return check(await sb.from('cost_history').select('*').eq('product_id', productId).order('id', { ascending: false }))
+}
+export async function priceHistory(productId) {
+  return check(await sb.from('noon_price_history').select('*').eq('product_id', productId).order('id', { ascending: false }))
+}
+export async function lastRunResults(productIds) {
+  if (!productIds.length) return []
+  return check(await sb.from('cost_run_results').select('product_id,cost_run_id,outcome,result,reason,details,created_at')
+    .in('product_id', productIds).order('id', { ascending: false }))
+}
+
+export async function setQuantity(sku, quantity) {
+  return check(await sb.rpc('set_product_quantity', { p_sku: sku, p_quantity: quantity }))
+}
+export async function setDiscount(sku, value, type) {
+  return check(await sb.rpc('set_product_discount', { p_sku: sku, p_discount_value: value, p_discount_type: type }))
+}
+export async function setNoonPrice(sku, price) {
+  return check(await sb.rpc('set_noon_price', { p_sku: sku, p_price: price }))
+}
+export async function updateProductDetails(sku, d) {
+  return check(await sb.rpc('update_product_details', {
+    p_sku: sku, p_partner_sku: d.partner_sku, p_product_name: d.product_name, p_barcode: d.barcode,
+    p_category: d.category, p_noon_url: d.noon_url,
+  }))
+}
+export async function setManualCost(sku, unitPrice, note) {
+  return check(await sb.rpc('set_manual_cost', { p_sku: sku, p_unit_price: unitPrice, p_note: note || null }))
+}
+export async function unlockManualCost(sku) {
+  return check(await sb.rpc('unlock_manual_cost', { p_sku: sku }))
+}
+export async function productEdits(productId) {
+  return check(await sb.from('product_edits').select('*').eq('product_id', productId).order('id', { ascending: false }))
+}
+
+// ------------------------------------------------------------------ review
+export async function reviewProducts(status) {
+  let q = sb.from('v_review_products').select('*').order('match_status').order('sku')
+  if (status) q = q.eq('match_status', status)
+  return check(await q.limit(1000))
+}
+
+// ------------------------------------------------------------------ import
+export async function savedMapping() {
+  const row = check(await sb.from('column_mappings').select('mapping').eq('name', 'noon_excel').maybeSingle())
+  return row?.mapping || null
+}
+export async function saveMapping(mapping) {
+  check(await sb.from('column_mappings').upsert({ name: 'noon_excel', mapping }, { onConflict: 'name' }))
+}
+export async function importCatalog(fileName, mapping, rows) {
+  return check(await sb.rpc('import_noon_catalog', {
+    p_source: 'excel', p_file_name: fileName, p_file_path: null, p_column_mapping: mapping, p_rows: rows,
+  }))
+}
+export async function importErrors(runId) {
+  return check(await sb.from('import_row_results').select('row_no,sku,error').eq('import_run_id', runId)
+    .eq('action', 'error').order('row_no').limit(1000))
+}
+
+// ------------------------------------------------------------------ exports (read everything, 1000 rows a page)
+async function fetchAll(build) {
+  const out = []
+  for (let from = 0; ; from += 1000) {
+    const rows = check(await build().range(from, from + 999))
+    out.push(...rows)
+    if (rows.length < 1000) return out
+  }
+}
+export function exportProducts(filter) {
+  return fetchAll(() => applyProductFilters(sb.from('products').select('*'), { filter }).order('sku'))
+}
+export function exportCostHistory() {
+  return fetchAll(() => sb.from('cost_history').select('*').order('id'))
+}
+
+// ------------------------------------------------------------------ settings
+export async function buyers() {
+  return check(await sb.from('noon_buyers').select('*').order('id'))
+}
+export async function addBuyer(name) {
+  check(await sb.from('noon_buyers').insert({ display_name_ar: name }))
+}
+export async function updateBuyer(id, patch) {
+  check(await sb.from('noon_buyers').update(patch).eq('id', id))
+}
+export async function profiles() {
+  return check(await sb.from('profiles').select('*').order('created_at'))
+}
+/** Admin: users with invitation / first sign-in state. */
+export async function listUsers() {
+  return check(await sb.rpc('list_users'))
+}
+export async function setUserAccess(userId, role, active, permissions) {
+  return check(await sb.rpc('set_user_access', { p_user_id: userId, p_role: role, p_active: active, p_permissions: permissions }))
+}
+/** Admin: sends the invitation email. Returns {emailed, link?, message}. */
+export async function inviteUser({ email, fullName, role, permissions }) {
+  const { data, error } = await sb.functions.invoke('invite-user', {
+    method: 'POST', body: { email, full_name: fullName, role, permissions },
+  })
+  if (error) {
+    let message = error.message
+    try { message = (await error.context.json()).message || message } catch { /* keep default */ }
+    throw new Error(message)
+  }
+  return data
+}
+export async function accessLog(limit = 30) {
+  return check(await sb.from('user_access_log').select('*').order('changed_at', { ascending: false }).limit(limit))
+}
+export async function setUserRole(userId, role, active) {
+  return check(await sb.rpc('set_user_role', { p_user_id: userId, p_role: role, p_active: active }))
+}

@@ -1,0 +1,9 @@
+/* growth + stagnation (product page section and dashboard counts) */
+.movement-top { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; margin: .6rem 0 .9rem; }
+.movement-panel .price-value { font-size: 1.15rem; }
+.price-box.muted { border-top-color: var(--line); }
+@media (max-width: 700px) { .movement-top { grid-template-columns: 1fr; } }
+
+.movement-summary h3 { margin: .6rem 0 .3rem; color: var(--muted); font-weight: 600; }
+.movement-summary .chips { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: .4rem; }
+.movement-summary .chip b { margin-inline-start: .3rem; }
