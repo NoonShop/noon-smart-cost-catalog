@@ -185,12 +185,14 @@ def _outside_daily_sync(monkeypatch, request):
 
 
 def test_daily_sync_window(dsn):  # noqa: F811
-    """Old data waits for the daily sync (02:13 UTC): nothing asked from Noon between 01:45 and 04:30 UTC,
-    and a run that starts earlier stops before 01:45."""
+    """Old data waits for the daily sync (00:03 UTC): nothing asked from Noon between 00:00 and 03:30 UTC,
+    and a run that starts earlier stops before 00:00."""
     utc = dt.timezone.utc
+    assert nb.minutes_before_quiet(dt.datetime(2026, 12, 1, 0, 0, tzinfo=utc)) == 0
     assert nb.minutes_before_quiet(dt.datetime(2026, 12, 1, 2, 30, tzinfo=utc)) == 0
-    assert nb.minutes_before_quiet(dt.datetime(2026, 12, 1, 0, 45, tzinfo=utc)) == 60
-    assert nb.minutes_before_quiet(dt.datetime(2026, 12, 1, 4, 30, tzinfo=utc)) == 21 * 60 + 15
+    assert nb.minutes_before_quiet(dt.datetime(2026, 12, 1, 23, 0, tzinfo=utc)) == 60
+    assert nb.minutes_before_quiet(dt.datetime(2026, 12, 1, 3, 30, tzinfo=utc)) == 20 * 60 + 30
+    assert nb.minutes_before_quiet(dt.datetime(2026, 12, 1, 4, 3, tzinfo=utc)) == 19 * 60 + 57
     seed_daily(dsn)
     noon = FakeNoon()
     with psycopg.connect(dsn) as conn:

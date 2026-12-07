@@ -2,11 +2,12 @@ name: Noon old data
 
 # One-time reading of Noon's old data (read-only): sales + Buy Box 180 days, orders and fees up to 3 years,
 # FBN stock day by day from 2023-12. Noon limits how many reports can be made, so each run works ~2.5 hours
-# and the next one goes on from where it stopped. Runs once a day by itself at 02:03 Cairo (00:03 UTC);
+# and the next one goes on from where it stopped. Runs once a day by itself at 06:03 Cairo (04:03 UTC), after the
+# daily Noon sync (02:03) and Odoo (05:17);
 # once everything is read, a run ends in seconds without asking Noon for anything.
 on:
   schedule:
-    - cron: "3 0 * * *"     # every day 02:03 Cairo (00:03 UTC)
+    - cron: "3 4 * * *"     # every day 06:03 Cairo (04:03 UTC)
   workflow_dispatch:
 
 permissions:

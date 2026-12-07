@@ -32,10 +32,10 @@ CHUNK = 5000
 STOCK_FROM = dt.date(2023, 12, 1)
 REPORT_ORDER = ("sales", "orders", "fees", "stock")
 RATE_WAIT_S = 600  # Noon's "Ratelimit": wait 10 minutes, then go on (within the run's time)
-# The daily sync (02:13 UTC) comes first: old data is not read from 01:45 to 04:30 UTC, and a run that starts
-# before 01:45 stops by then — so the two never compete for Noon's reports.
-QUIET_FROM = dt.time(1, 45)
-QUIET_TO = dt.time(4, 30)
+# The daily sync (00:03 UTC = 02:03 Cairo) comes first: old data is not read from 00:00 to 03:30 UTC, and a run
+# that starts earlier stops by 00:00 — so the two never compete for Noon's reports.
+QUIET_FROM = dt.time(0, 0)
+QUIET_TO = dt.time(3, 30)
 
 
 def minutes_before_quiet(now: dt.datetime) -> float:
