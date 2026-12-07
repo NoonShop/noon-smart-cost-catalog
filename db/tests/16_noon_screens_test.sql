@@ -64,6 +64,17 @@ begin
   perform test.expect_error($q$select * from public.v_noon_product_stats$q$, 'permission denied');
 end $$;
 reset role;
+
+-- signed in but not an active member (0036: the functions check it themselves): nothing comes back
+select set_config('request.jwt.claim.role', 'authenticated', false),
+       set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000dead', false);
+set role authenticated;
+do $$
+begin
+  assert public.noon_product('N100A') is null, 'a non-member read a Noon page';
+  assert not exists (select 1 from public.search_products('{}')), 'a non-member searched the catalog';
+end $$;
+reset role;
 select set_config('request.jwt.claim.role', '', false);
 
 \echo 'NOON SCREENS TESTS PASSED'
