@@ -103,7 +103,11 @@ export async function requestSync(sku) {
 
 // ------------------------------------------------------------------ database backup (admins)
 export async function backupStatus() {
-  return check(await sb.from('db_backups').select('*').order('id', { ascending: false }).limit(1)).at(0) || null
+  const { data, error } = await sb.from('db_backups').select('*').order('id', { ascending: false }).limit(1)
+  // before the very first backup the table is not there yet: show "no backup yet" instead of an error
+  if (error && (error.code === 'PGRST205' || error.code === '42P01')) return null
+  if (error) throw error
+  return data[0] || null
 }
 export async function requestBackup() {
   const { data, error } = await sb.functions.invoke('backup-now', { method: 'POST', body: {} })
