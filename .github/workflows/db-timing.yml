@@ -1,0 +1,27 @@
+name: Database timing
+
+# Read-only: how long the site's heavy reads take on the live database, as a signed-in member.
+# Prints times, plans and table sizes only. By hand: Actions → Database timing → Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      sku:
+        description: "A product SKU to time its page"
+        required: true
+        default: "N11820574A"
+
+permissions:
+  contents: read
+
+jobs:
+  timing:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Time (read-only)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SKU: ${{ inputs.sku }}
+        run: |
+          [[ "$SKU" =~ ^[A-Za-z0-9_./-]+$ ]] || { echo "bad sku"; exit 1; }
+          psql "$DATABASE_URL" -X -v sku="$SKU" -f db/diagnostics/timing.sql
