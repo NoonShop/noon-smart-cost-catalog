@@ -105,6 +105,9 @@ jobs:
           RCLONE_CONFIG_GDRIVE_TYPE: drive
           RCLONE_CONFIG_GDRIVE_SCOPE: drive
           RCLONE_CONFIG_GDRIVE_TOKEN: ${{ secrets.GDRIVE_TOKEN }}
+          # own Google client (rclone's shared one is being retired); empty = rclone's shared client
+          RCLONE_CONFIG_GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          RCLONE_CONFIG_GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
           RCLONE_DRIVE_USE_TRASH: "false"
         run: |
           if [ -z "$GDRIVE_TOKEN" ]; then echo "::warning::GDRIVE_TOKEN secret is missing — backup kept on GitHub only"; exit 1; fi
