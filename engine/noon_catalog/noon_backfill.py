@@ -317,7 +317,11 @@ def main() -> int:
         dsn = config.database_url()
         client = NoonClient(creds).login()
         with _connect(dsn) as conn:
-            result = backfill(client, NoonStore(conn), minutes=float(os.environ.get("NOON_BACKFILL_MINUTES", "150")))
+            store = NoonStore(conn)
+            result = backfill(client, store, minutes=float(os.environ.get("NOON_BACKFILL_MINUTES", "150")))
+            if result.get("status") not in ("done", "waiting"):  # old days read → the 30/60-day numbers again
+                store.call("select public.refresh_movement()")
+                conn.commit()
     except (NoonError, config.ConfigError, DatabaseError) as exc:
         print(f"❌ {exc}", file=sys.stderr)
         return 1

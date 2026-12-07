@@ -6,6 +6,10 @@
 \pset tuples_only on
 set client_min_messages = warning;
 
+-- the Noon numbers per product are computed after every sync (0035); the tests wrote data directly
+reset role;
+select app_private.refresh_noon_stats();
+
 select set_config('request.jwt.claim.role', 'authenticated', false),
        set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000f1', false);   -- viewer
 set role authenticated;
