@@ -62,7 +62,10 @@ def check(client: OdooClient, store) -> dict:
                 break
             offset += PAGE
     showroom_name = client.search_read("stock.location", [["id", "=", showroom]], ["complete_name"], limit=1)[0]["complete_name"]
-    return {"skus": len(rows), "barcodes": len(bcs), "zero_share": len(zero_share), "missing_in_odoo": missing_in_odoo,
+    per_bc = Counter(r[0] for r in rows)
+    in_odoo = set(found.values())
+    top = [(b, n, b in in_odoo) for b, n in per_bc.most_common(12)]
+    return {"top": top, "skus": len(rows), "barcodes": len(bcs), "zero_share": len(zero_share), "missing_in_odoo": missing_in_odoo,
             "by_src": by_src.most_common(15), "by_dst": by_dst.most_common(10),
             "products_by_src": {k: len(v) for k, v in products_by_src.items()}, "showroom": showroom_name}
 
@@ -78,6 +81,9 @@ def render(r: dict) -> str:
         out.append(f"| {src} | {n} | {r['products_by_src'].get(src, 0)} |")
     if not r["by_src"]:
         out.append("| — مفيش أي حركة دخول لمستودع نون للمنتجات دي | 0 | 0 |")
+    out += ["", "## أكتر باركود متكرر بين المنتجات دي", "", "| الباركود | عدد الـ SKUs | موجود في Odoo؟ |", "|---|---|---|"]
+    for b, n, ok in r["top"]:
+        out.append(f"| `{b}` | {n} | {'✅' if ok else '❌'} |")
     out += ["", "## داخلة على أنهي مكان جوه مستودع نون", "", "| المكان | عدد الحركات |", "|---|---|"]
     for dst, n in r["by_dst"]:
         out.append(f"| {dst} | {n} |")
