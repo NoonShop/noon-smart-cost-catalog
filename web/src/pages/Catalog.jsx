@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { searchProducts, exportSearchProducts, categories } from '@api'
-import { plain, STATUS, PROBLEM, BUY_BOX, BUY_BOX_TONE, count, pct, change } from '../lib/format.js'
+import { plain, dateTime, DISCOUNT_TYPE, STATUS, PROBLEM, BUY_BOX, BUY_BOX_TONE, count, pct, change } from '../lib/format.js'
 import {
   QUICK, COST_SOURCE, SORTS, NOON_LISTING, NOON_SALES, BUY_BOX_FILTER, FBN_STOCK, PRICING, clean, describeFilters,
 } from '../lib/productFilters.js'
@@ -31,6 +31,8 @@ export default function Catalog({ initialFilter = '' }) {
   const [page, setPage] = useState(0)
   const [exporting, setExporting] = useState('')
   const [exportError, setExportError] = useState(null)
+  const [cols, setCols] = useState(loadColumns)
+  const shown = COLUMNS.filter((c) => c.always || cols.includes(c.key))
 
   useEffect(() => {
     const t = setTimeout(() => { setSearch(searchInput); setPage(0) }, 300)
@@ -72,6 +74,7 @@ export default function Catalog({ initialFilter = '' }) {
       <header className="page-head">
         <h1>الكتالوج</h1>
         {list.data && <span className="muted">{list.data.count} منتج — الأسعار بالريال السعودي</span>}
+        <ColumnPicker cols={cols} onChange={(next) => { setCols(next); saveColumns(next) }} />
       </header>
 
       <div className="toolbar">
@@ -186,34 +189,13 @@ export default function Catalog({ initialFilter = '' }) {
         <div className={`table-wrap ${list.loading ? 'dim' : ''}`}>
           <table className="table table-click">
             <thead>
-              <tr>
-                <th>SKU</th><th>اسم المنتج</th><th>الحالة</th><th>الباركود</th><th>عدد القطع</th>
-                <th>التكلفة النهائية</th><th>سعر Noon</th><th>الربح الحالي</th>
-                <th>مبيعات 30 يوم</th><th>Buy Box</th><th>مخزون FBN</th><th>النمو</th><th>الركود</th><th>التصنيف</th><th>الرابط</th>
-              </tr>
+              <tr>{shown.map((c) => <th key={c.key}>{c.label}</th>)}</tr>
             </thead>
             <tbody>
               {list.data.rows.map((p) => (
                 <tr key={p.id} onClick={() => go(`product/${encodeURIComponent(p.sku)}`)} tabIndex={0}
                   onKeyDown={(e) => e.key === 'Enter' && go(`product/${encodeURIComponent(p.sku)}`)}>
-                  <td className="mono" dir="ltr">{p.sku}</td>
-                  <td className="name-cell">{p.product_name || '—'}
-                    {p.problems?.length > 0 && <div className="problem-tags">{p.problems.map((k) => <span key={k} className="tag tag-warn">{PROBLEM[k] || k}</span>)}</div>}
-                    {p.noon_live === false && <div className="noon-problem small" title={p.noon_issues || ''}><b>مش Live على نون:</b> {p.noon_issues || 'نون ما ذكرش سبب'}</div>}
-                  </td>
-                  <td><StatusBadge status={p.match_status} /></td>
-                  <td className="mono" dir="ltr">{p.barcode || '—'}</td>
-                  <td className="num">{p.quantity}</td>
-                  <td className="num strong">{plain(p.final_cost)}
-                    {p.discount_value !== null && p.discount_value !== undefined && Number(p.discount_value) > 0 &&
-                      <div><span className="tag tag-discount" title="فيه خصم على التكلفة">خصم {p.discount_type === 'percent' ? `${Number(p.discount_value)}%` : plain(p.discount_value)}</span></div>}
-                  </td>
-                  <td className="num">{plain(p.price_current ?? p.noon_price)}</td>
-                  <PriceCells p={p} />
-                  <NoonCells p={p} />
-                  <MovementCells p={p} />
-                  <td>{p.category || '—'}</td>
-                  <td>{p.noon_url ? <a href={p.noon_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>فتح ↗</a> : '—'}</td>
+                  {shown.map((c) => <c.Cell key={c.key} p={p} />)}
                 </tr>
               ))}
             </tbody>
@@ -242,55 +224,148 @@ function NoonSelect({ label, value, options, onChange }) {
   )
 }
 
-/** Lowest price for the target profit, and the profit at Noon's current price (database 0025). */
-function PriceCells({ p }) {
+// ---------------------------------------------------------------- columns (each one can be shown or hidden)
+const discountTag = (p) => (p.discount_value !== null && p.discount_value !== undefined && Number(p.discount_value) > 0
+  ? <div><span className="tag tag-discount" title="فيه خصم على التكلفة">خصم {p.discount_type === 'percent' ? `${Number(p.discount_value)}%` : plain(p.discount_value)}</span></div>
+  : null)
+const onNoon = (p) => p.noon_listed !== null && p.noon_listed !== undefined
+
+function ProfitCell({ p }) {
   const m = p.price_margin_now === null || p.price_margin_now === undefined ? null : Number(p.price_margin_now)
   const below = p.price_current !== null && p.price_base !== null && Number(p.price_current) < Number(p.price_base)
   return (
-    <>
-      <td className={`num ${m === null ? '' : Number(p.price_profit_now) < 0 ? 'bad-text' : below ? 'margin-low' : 'ok-text'}`}
-        title={p.price_base ? `أقل سعر للهدف: ${plain(p.price_base)}` : ''}>
-        {m === null ? '—' : <>{(m * 100).toFixed(1)}%<div className="small">{plain(p.price_profit_now)}</div></>}
-      </td>
-    </>
+    <td className={`num ${m === null ? '' : Number(p.price_profit_now) < 0 ? 'bad-text' : below ? 'margin-low' : 'ok-text'}`}
+      title={p.price_base ? `أقل سعر للهدف: ${plain(p.price_base)}` : ''}>
+      {m === null ? '—' : <>{(m * 100).toFixed(1)}%<div className="small">{plain(p.price_profit_now)}</div></>}
+    </td>
   )
 }
-
-/** Growth and stagnation of one catalog row (database 0028). */
-function MovementCells({ p }) {
-  const g = GROWTH[p.growth_status]
-  const st = STAG[p.stag_status]
-  return (
-    <>
-      <td className="small">{g ? <span className={`badge badge-${g.tone}`} title={g.rule}>{g.label} {growthText(p)}</span> : '—'}
-        {p.below_usual && <div className="small muted">أقل من معدله</div>}</td>
-      <td className="small" title={p.movement_action || ''}>{st ? <span className={`badge badge-${st.tone}`} title={st.why || p.movement_action || ''}>{st.label}</span> : '—'}
-        {p.cover_days !== null && p.cover_days !== undefined && ['good', 'mild', 'medium', 'high', 'resumed'].includes(p.stag_status) &&
-          <div className="small muted">يكفي {Math.round(Number(p.cover_days))} يوم</div>}</td>
-    </>
-  )
-}
-
-/** Sales (30 days, vs the 30 before), Buy Box and FBN stock of one catalog row. */
-function NoonCells({ p }) {
-  if (p.noon_listed === null || p.noon_listed === undefined) {
-    if (p.noon_live === false) return <td colSpan={3} className="small noon-none"><span className="badge badge-bad">مش Live</span></td>
-    return <td colSpan={3} className="muted small noon-none">{p.noon_live ? 'Live' : 'مش على نون'}</td>
+function SalesCell({ p }) {
+  if (!onNoon(p)) {
+    return <td className="small noon-none">{p.noon_live === false ? <span className="badge badge-bad">مش Live</span>
+      : <span className="muted">{p.noon_live ? 'Live' : 'مش على نون'}</span>}</td>
   }
   const ch = change(p.units_30, p.units_prev_30)
   return (
-    <>
-      <td className="num noon-sales">
-        <b>{count(p.units_30)}</b>
-        <small className={`trend trend-${ch.tone}`} title={`الـ 30 يوم اللي قبلها: ${count(p.units_prev_30)}`}>{ch.text}</small>
-      </td>
-      <td>
-        <span className={`badge bb badge-${BUY_BOX_TONE[p.buy_box_state]}`} title={BUY_BOX[p.buy_box_state]}>
-          {p.buy_box_state === 'none' ? '—' : pct(p.buy_box_pct)}
-        </span>
-      </td>
-      <td className={`num ${p.stock_qty === 0 ? 'bad-text' : ''}`}>{count(p.stock_qty)}{!p.noon_listed && <div className="small muted">اختفى</div>}
-        {p.noon_live === false && <div><span className="badge badge-bad">مش Live</span></div>}</td>
-    </>
+    <td className="num noon-sales">
+      <b>{count(p.units_30)}</b>
+      <small className={`trend trend-${ch.tone}`} title={`الـ 30 يوم اللي قبلها: ${count(p.units_prev_30)}`}>{ch.text}</small>
+    </td>
+  )
+}
+function BuyBoxCell({ p }) {
+  if (!onNoon(p)) return <td className="muted">—</td>
+  return (
+    <td>
+      <span className={`badge bb badge-${BUY_BOX_TONE[p.buy_box_state]}`} title={BUY_BOX[p.buy_box_state]}>
+        {p.buy_box_state === 'none' ? '—' : pct(p.buy_box_pct)}
+      </span>
+    </td>
+  )
+}
+function StockCell({ p }) {
+  if (!onNoon(p)) return <td className="muted">—</td>
+  return (
+    <td className={`num ${p.stock_qty === 0 ? 'bad-text' : ''}`}>{count(p.stock_qty)}{!p.noon_listed && <div className="small muted">اختفى</div>}
+      {p.noon_live === false && <div><span className="badge badge-bad">مش Live</span></div>}</td>
+  )
+}
+function GrowthCell({ p }) {
+  const g = GROWTH[p.growth_status]
+  return (
+    <td className="small">{g ? <span className={`badge badge-${g.tone}`} title={g.rule}>{g.label} {growthText(p)}</span> : '—'}
+      {p.below_usual && <div className="small muted">أقل من معدله</div>}</td>
+  )
+}
+function StagCell({ p }) {
+  const st = STAG[p.stag_status]
+  return (
+    <td className="small" title={p.movement_action || ''}>{st ? <span className={`badge badge-${st.tone}`} title={st.why || p.movement_action || ''}>{st.label}</span> : '—'}
+      {p.cover_days !== null && p.cover_days !== undefined && ['good', 'mild', 'medium', 'high', 'resumed'].includes(p.stag_status) &&
+        <div className="small muted">يكفي {Math.round(Number(p.cover_days))} يوم</div>}</td>
+  )
+}
+
+/** Every column of the catalog table. `on: false` = hidden until the user picks it; `always` = can't be hidden. */
+export const COLUMNS = [
+  { key: 'sku', label: 'SKU', always: true, Cell: ({ p }) => <td className="mono" dir="ltr">{p.sku}</td> },
+  { key: 'name', label: 'اسم المنتج', always: true, Cell: ({ p }) => (
+    <td className="name-cell">{p.product_name || '—'}
+      {p.problems?.length > 0 && <div className="problem-tags">{p.problems.map((k) => <span key={k} className="tag tag-warn">{PROBLEM[k] || k}</span>)}</div>}
+      {p.noon_live === false && <div className="noon-problem small" title={p.noon_issues || ''}><b>مش Live على نون:</b> {p.noon_issues || 'نون ما ذكرش سبب'}</div>}
+    </td>) },
+  { key: 'status', label: 'الحالة', on: true, Cell: ({ p }) => <td><StatusBadge status={p.match_status} /></td> },
+  { key: 'barcode', label: 'الباركود', on: true, Cell: ({ p }) => <td className="mono" dir="ltr">{p.barcode || '—'}</td> },
+  { key: 'unit_price', label: 'سعر الوحدة (Odoo)', on: false, Cell: ({ p }) => (
+    <td className="num">{plain(p.unit_price)}{p.uom_name && p.uom_name !== 'Units' ? <small className="muted"> / {p.uom_name}</small> : null}</td>) },
+  { key: 'quantity', label: 'عدد القطع', on: true, Cell: ({ p }) => <td className="num">{p.quantity}</td> },
+  { key: 'discount', label: 'الخصم', on: false, Cell: ({ p }) => (
+    <td className="num">{p.discount_value === null ? '—' : p.discount_type === 'percent' ? `${Number(p.discount_value)}%` : plain(p.discount_value)}</td>) },
+  { key: 'discount_type', label: 'نوع الخصم', on: false, Cell: ({ p }) => <td>{p.discount_type ? DISCOUNT_TYPE[p.discount_type] : '—'}</td> },
+  { key: 'final_cost', label: 'التكلفة النهائية', on: true, Cell: ({ p }) => <td className="num strong">{plain(p.final_cost)}{discountTag(p)}</td> },
+  { key: 'noon_price', label: 'سعر Noon', on: true, Cell: ({ p }) => <td className="num">{plain(p.price_current ?? p.noon_price)}</td> },
+  { key: 'price_base', label: 'أقل سعر للهدف', on: false, Cell: ({ p }) => (
+    <td className="num" title={p.price_display ? `للعرض: ${plain(p.price_display)}` : ''}>{plain(p.price_base)}</td>) },
+  { key: 'profit', label: 'الربح الحالي', on: true, Cell: ProfitCell },
+  { key: 'units_30', label: 'مبيعات 30 يوم', on: true, Cell: SalesCell },
+  { key: 'buy_box', label: 'Buy Box', on: true, Cell: BuyBoxCell },
+  { key: 'stock', label: 'مخزون FBN', on: true, Cell: StockCell },
+  { key: 'growth', label: 'النمو', on: true, Cell: GrowthCell },
+  { key: 'stagnation', label: 'الركود', on: true, Cell: StagCell },
+  { key: 'category', label: 'التصنيف', on: true, Cell: ({ p }) => <td>{p.category || '—'}</td> },
+  { key: 'cost_updated', label: 'آخر تحديث تكلفة', on: false, Cell: ({ p }) => <td className="small">{dateTime(p.cost_updated_at)}</td> },
+  { key: 'link', label: 'الرابط', on: true, Cell: ({ p }) => (
+    <td>{p.noon_url ? <a href={p.noon_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>فتح ↗</a> : '—'}</td>) },
+]
+const DEFAULT_COLUMNS = COLUMNS.filter((c) => c.on).map((c) => c.key)
+const STORE_KEY = 'catalogColumns.v1'
+
+// the choice is kept in this browser (per user's device); browsers that refuse storage just use the default
+function loadColumns() {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(STORE_KEY) || 'null')
+    if (Array.isArray(saved)) return saved.filter((k) => COLUMNS.some((c) => c.key === k))
+  } catch { /* storage not available */ }
+  return DEFAULT_COLUMNS
+}
+function saveColumns(keys) {
+  try { window.localStorage.setItem(STORE_KEY, JSON.stringify(keys)) } catch { /* storage not available */ }
+}
+
+/** Small "الأعمدة" button: tick the columns to show. */
+function ColumnPicker({ cols, onChange }) {
+  const [open, setOpen] = useState(false)
+  const box = useRef(null)
+  useEffect(() => {
+    if (!open) return undefined
+    const close = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false) }
+    const esc = (e) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', close); document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc) }
+  }, [open])
+  const toggle = (k) => onChange(cols.includes(k) ? cols.filter((x) => x !== k) : COLUMNS.filter((c) => c.key === k || cols.includes(c.key)).map((c) => c.key))
+  const hidden = COLUMNS.filter((c) => !c.always && !cols.includes(c.key)).length
+  return (
+    <div className="col-picker" ref={box}>
+      <button type="button" className="btn btn-sm" aria-expanded={open} onClick={() => setOpen(!open)}>
+        ▦ الأعمدة{hidden ? ` (${hidden} مخفي)` : ''}
+      </button>
+      {open && (
+        <div className="col-picker-menu card" role="dialog" aria-label="اختار الأعمدة">
+          <div className="small muted">علّم على الأعمدة اللي عايزها تظهر</div>
+          <div className="col-picker-list">
+            {COLUMNS.map((c) => (
+              <label key={c.key} className={c.always ? 'muted' : ''}>
+                <input type="checkbox" checked={c.always || cols.includes(c.key)} disabled={c.always} onChange={() => toggle(c.key)} /> {c.label}
+              </label>
+            ))}
+          </div>
+          <div className="col-picker-actions">
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => onChange(COLUMNS.map((c) => c.key))}>إظهار الكل</button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => onChange(DEFAULT_COLUMNS)}>الافتراضي</button>
+          </div>
+        </div>
+      )}
+    </div>
   )
 }

@@ -31,3 +31,12 @@
 .noon-problem { margin-top: .25rem; color: var(--bad); background: var(--bad-bg); border-radius: 6px; padding: .15rem .45rem; overflow-wrap: anywhere; }
 .ok-text { color: var(--ok); font-weight: 600; }
 .margin-low { color: var(--warn); font-weight: 600; }
+
+/* columns picker (top left of the catalog) */
+.page-head .col-picker { margin-inline-start: auto; position: relative; }
+.col-picker-menu { position: absolute; inset-inline-end: 0; top: calc(100% + .35rem); z-index: 30; width: 250px;
+  padding: .75rem; box-shadow: 0 8px 28px rgba(0, 0, 0, .14); }
+.col-picker-list { display: flex; flex-direction: column; gap: .3rem; margin: .5rem 0; max-height: 55vh; overflow: auto; }
+.col-picker-list label { display: flex; align-items: center; gap: .45rem; cursor: pointer; font-size: .88rem; }
+.col-picker-list input { width: 15px; height: 15px; }
+.col-picker-actions { display: flex; justify-content: space-between; border-top: 1px solid var(--line, #e6e8ec); padding-top: .45rem; }

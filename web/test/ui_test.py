@@ -360,6 +360,22 @@ with sync_playwright() as pw:
     assert "نوع الخصم" not in head and "آخر تحديث تكلفة" not in head, head
     # a product with a discount shows it next to its final cost
     assert p.locator("table tbody .tag-discount").count() >= 1, "discount tag next to the cost"
+    # columns picker: show a hidden column, it stays after a reload, then back to the default
+    p.click(".col-picker button"); p.wait_for_selector(".col-picker-menu")
+    p.check(".col-picker-menu label:has-text('سعر الوحدة (Odoo)') input")
+    p.wait_for_function("document.querySelector('table thead').innerText.includes('سعر الوحدة')")
+    p.uncheck(".col-picker-menu label:has-text('الباركود') input")
+    p.wait_for_function("!document.querySelector('table thead').innerText.includes('الباركود')")
+    assert p.locator(".col-picker-menu label:has-text('SKU') input").is_disabled(), "SKU can't be hidden"
+    p.screenshot(path=f"{OUT}/20b_columns_picker.png")
+    p.reload(); p.wait_for_selector("table tbody tr")
+    head = p.inner_text("table thead")
+    assert "سعر الوحدة" in head and "الباركود" not in head, f"choice kept after reload: {head}"
+    cells = p.locator("table tbody tr >> nth=0").locator("td").count()
+    assert cells == p.locator("table thead th").count(), "every row has one cell per shown column"
+    p.click(".col-picker button"); p.click(".col-picker-menu button:has-text('الافتراضي')")
+    p.wait_for_function("!document.querySelector('table thead').innerText.includes('سعر الوحدة')")
+    p.keyboard.press("Escape")
     p.click("button:has-text('سعره أقل من الهدف')")
     p.wait_for_function("!document.querySelector('.table-wrap.dim') && (document.querySelector('table tbody tr') || document.querySelector('.empty'))")
     p.screenshot(path=f"{OUT}/21_below_target.png")
