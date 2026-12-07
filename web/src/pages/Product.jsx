@@ -7,6 +7,7 @@ import { money, plain, dateTime, discountText, CHANGE_TYPE, PRICE_SOURCE, DISCOU
 import { useLoad, Loading, ErrorBox, Notice, StatusBadge, Empty, can } from '../ui.jsx'
 import Candidates from './Candidates.jsx'
 import ProductSync from './ProductSync.jsx'
+import NoonProductSync from './NoonProductSync.jsx'
 import NoonPanel from './NoonPanel.jsx'
 import PricingPanel from './PricingPanel.jsx'
 import MovementPanel from './MovementPanel.jsx'
@@ -22,6 +23,7 @@ export default function Product({ sku, profile }) {
   // one field is edited at a time; the pencil opens it, save/cancel closes it
   const [editing, setEditing] = useState(null)
   const [flash, setFlash] = useState('')
+  const [noonV, setNoonV] = useState(0)   // bumped after "update from Noon" → Noon / movement / price panels reload
   useEffect(() => { setEditing(null); setFlash('') }, [sku])
 
   if (loading && !data) return <Loading />
@@ -58,6 +60,7 @@ export default function Product({ sku, profile }) {
       {p.review_reason && p.match_status !== 'matched_outside_team' && <Notice tone="warn">{p.review_reason}</Notice>}
       {flash && <Notice>{flash}</Notice>}
       {can(profile, 'sync_product') && <ProductSync key={`sync-${p.sku}`} p={p} onFinished={reload} />}
+      {can(profile, 'sync_product') && <NoonProductSync key={`noonsync-${p.sku}`} p={p} onFinished={() => { setNoonV((v) => v + 1); reload() }} />}
 
       <div className="grid-3">
         <section className="card">
@@ -139,9 +142,9 @@ export default function Product({ sku, profile }) {
         </section>
       </div>
 
-      <PricingPanel key={`price-${p.sku}-${p.final_cost}-${p.quantity}-${p.noon_price}`} sku={p.sku} profile={profile} quantity={p.quantity} />
-      <MovementPanel key={`move-${p.sku}`} sku={p.sku} />
-      <NoonPanel key={`noon-${p.sku}`} sku={p.sku} productName={p.product_name} />
+      <PricingPanel key={`price-${p.sku}-${p.final_cost}-${p.quantity}-${p.noon_price}-${noonV}`} sku={p.sku} profile={profile} quantity={p.quantity} />
+      <MovementPanel key={`move-${p.sku}-${noonV}`} sku={p.sku} />
+      <NoonPanel key={`noon-${p.sku}-${noonV}`} sku={p.sku} productName={p.product_name} />
 
       {lastRun?.details?.candidates && (
         <section className="card">

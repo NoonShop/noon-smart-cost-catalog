@@ -308,7 +308,8 @@ def listing_record(sku: str | None, partner_sku: str, data: dict) -> dict:
 
 def check_listings(client, store: "NoonStore", run: int, day: dt.date, sleep: Callable[[float], None] = time.sleep,
                    pause: float = 0.05, clock: Callable[[], float] = time.monotonic,
-                   max_minutes: float = LISTING_MAX_MINUTES, only_new: bool = False) -> dict[str, Any]:
+                   max_minutes: float = LISTING_MAX_MINUTES, only_new: bool = False,
+                   only_sku: str | None = None) -> dict[str, Any]:
     """Every product of the site (by Partner SKU), live or not: Noon's offer status + reasons, and for the ones that
     are not live, Noon's content check (QC, missing attributes, brand / content errors).
 
@@ -328,9 +329,9 @@ def check_listings(client, store: "NoonStore", run: int, day: dt.date, sleep: Ca
         select s.sku, s.psku
           from site s
           left join public.noon_listing_status l on upper(l.partner_sku) = upper(s.psku)
-         where not %s or l.partner_sku is null
+         where (not %s or l.partner_sku is null) and (%s::text is null or upper(s.sku) = upper(%s::text))
          order by (l.error is not null or l.live is not true) desc, (l.partner_sku is null) desc,
-                  l.checked_at nulls first, 2""", (only_new,)).fetchall()
+                  l.checked_at nulls first, 2""", (only_new, only_sku, only_sku)).fetchall()
     without = store.call("select count(*) from public.products where coalesce(btrim(partner_sku), '') = ''")
     typed = {r[0].upper() for r in store.conn.execute(
         "select sku from public.noon_product_info where product_type is not null").fetchall()}

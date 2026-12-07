@@ -1,0 +1,43 @@
+name: Noon product
+
+# One product updated from Noon now (read-only) — started by the "تحديث من نون" button on its page
+# (noon-sync-product function), or by hand: Actions → Noon product → Run workflow → the SKU.
+on:
+  workflow_dispatch:
+    inputs:
+      sku:
+        description: "The product's SKU on the site"
+        required: true
+      request_id:
+        description: "Request made from the site (leave empty by hand)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: noon-product-${{ inputs.sku }}
+  cancel-in-progress: false
+
+jobs:
+  noon-product:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: engine/requirements.txt
+      - run: pip install -r requirements.txt
+      - name: Update the product from Noon (read-only)
+        env:
+          NOON_CREDENTIALS_JSON: ${{ secrets.NOON_CREDENTIALS_JSON }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          NOON_SKU: ${{ inputs.sku }}
+        run: python -m noon_catalog.noon_product

@@ -164,6 +164,26 @@ export async function exportSearchProducts(filters, sort = 'sku') {
 export async function noonProduct(sku) {
   return check(await sb.rpc('noon_product', { p_sku: sku }))
 }
+// one product updated from Noon now (0034): its last run + last request
+export async function noonProductSyncStatus(sku) {
+  const [run, request] = await Promise.all([
+    sb.from('noon_sync_runs').select('id,status,started_at,finished_at,error,warnings')
+      .eq('trigger', 'product').ilike('scope_sku', sku).order('id', { ascending: false }).limit(1),
+    sb.from('noon_product_requests').select('*').ilike('sku', sku).order('id', { ascending: false }).limit(1),
+  ])
+  if (run.error) throw run.error
+  if (request.error) throw request.error
+  return { lastRun: run.data[0] || null, lastRequest: request.data[0] || null }
+}
+export async function requestNoonProductSync(sku) {
+  const { data, error } = await sb.functions.invoke('noon-sync-product', { method: 'POST', body: { sku } })
+  if (error) {
+    let message = error.message
+    try { message = (await error.context.json()).message || message } catch { /* keep default */ }
+    throw new Error(message)
+  }
+  return data
+}
 // ------------------------------------------------------------------ pricing (the manager's calculator, 0025)
 export async function productPricing(sku) {
   return check(await sb.rpc('product_pricing', { p_sku: sku }))

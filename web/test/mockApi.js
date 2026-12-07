@@ -86,6 +86,23 @@ export const statusCounts = () => {
 }
 export const recentCostRuns = () => delay([...productRuns.map((r) => ({ ...r, counts: { cost_updated: 1, review: 0 } })), ...costRuns].slice(0, 5))
 
+// one product from Noon: in the mock the run starts after 1 s and finishes after 5 s
+const noonProductRuns = []
+const noonProductRequests = []
+export const noonProductSyncStatus = (sku) => delay({
+  lastRun: noonProductRuns.find((r) => r.scope_sku === sku) || null,
+  lastRequest: noonProductRequests.find((r) => r.sku === sku) || null,
+})
+export const requestNoonProductSync = (sku) => {
+  if (!editor()) return fail('تحديث المنتج من نون متاح للمدير، وللمحرر اللي معاه صلاحية مزامنة منتج')
+  const p = products.find((x) => x.sku === sku)
+  if (!p?.partner_sku) return fail('المنتج مالوش Partner SKU — نون مابيعرفوش غير بيه')
+  noonProductRequests.unshift({ id: noonProductRequests.length + 1, sku, status: 'dispatched', requested_at: now() })
+  setTimeout(() => noonProductRuns.unshift({ id: 500 + noonProductRuns.length, scope_sku: sku, status: 'running', started_at: now() }), 1000)
+  setTimeout(() => Object.assign(noonProductRuns[0], { status: 'completed', finished_at: now() }), 5000)
+  return delay({ ok: true, message: 'بدأ التحديث من نون — بياخد حوالي دقيقة' })
+}
+
 // database backup: in the mock a backup runs 1 s after the request and finishes after 6 s
 const backups = [{ id: 1, trigger: 'scheduled', status: 'success', requested_at: '2026-12-06T21:31:00Z', started_at: '2026-12-06T21:31:20Z',
   finished_at: '2026-12-06T21:34:00Z', file_name: 'noon-catalog-2026-12-06_2331.dump.gpg', size_bytes: 18874368, tables: 41, on_drive: true,
