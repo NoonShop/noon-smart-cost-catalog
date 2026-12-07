@@ -66,7 +66,7 @@ export default function MovementPanel({ sku }) {
               {m.transfers.map((t, i) => (
                 <tr key={i}>
                   <td>{day(t.day)}</td>
-                  <td>{t.direction === 'in' ? 'صالة العرض ← نون' : 'نون ← صالة العرض'}</td>
+                  <td>{t.source === 'adjustment' ? 'تسوية جرد ← نون' : t.direction === 'in' ? 'صالة العرض ← نون' : 'نون ← صالة العرض'}</td>
                   <td className="mono" dir="ltr">{t.picking || '—'}</td>
                   <td className="num">{count(t.qty)} {t.uom && t.uom !== 'Units' ? t.uom : ''}</td>
                   {m.same_barcode_skus?.length > 0 && <td className="num">{t.my_qty == null ? '—' : count(t.my_qty)}</td>}

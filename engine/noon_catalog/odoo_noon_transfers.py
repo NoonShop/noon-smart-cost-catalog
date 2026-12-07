@@ -5,6 +5,9 @@ Owner (2026-12-01): the last inbound transfer to Noon's stock is in Odoo — tra
 locations below (2,107 done transfers to Noon since 2025-04-06, 412 back). Products are matched by barcode
 (the barcode is how a product is known in Odoo). Nothing is written to Odoo; nothing is deleted in the site.
 
+Owner (2026-12-07): stock that enters the Noon Shop Store by an inventory adjustment (Odoo "Inventory adjustment"
+location → Noon Shop Store) counts as an inbound transfer too (source 'adjustment').
+
 After reading, each product's growth / stagnation is computed again (public.refresh_movement).
 
 Run: python -m noon_catalog.odoo_noon_transfers   (GitHub Actions, after the daily Noon sync)
@@ -43,8 +46,9 @@ def location_id(client: OdooClient, name: str) -> int:
     return int(rows[0]["id"])
 
 
-def read_moves(client: OdooClient, src: int, dst: int, since: dt.datetime | None) -> list[dict]:
-    domain: list = [["location_id", "=", src], ["location_dest_id", "=", dst], ["state", "=", "done"]]
+def read_moves(client: OdooClient, src: int | list[int], dst: int, since: dt.datetime | None) -> list[dict]:
+    src_cond = ["location_id", "in", src] if isinstance(src, list) else ["location_id", "=", src]
+    domain: list = [src_cond, ["location_dest_id", "=", dst], ["state", "=", "done"]]
     if since:
         domain.append(["date", ">=", since.astimezone(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")])
     out: list[dict] = []
@@ -72,20 +76,27 @@ def barcodes(client: OdooClient, product_ids: list[int]) -> dict[int, tuple[str 
 def sync_transfers(client: OdooClient, store) -> dict[str, Any]:
     """Reads the new done moves (both ways) and saves them; returns counts."""
     showroom, noon = location_id(client, SHOWROOM), location_id(client, NOON_SHOP)
-    last = store.call("select max(done_at) from public.odoo_noon_transfers")
+    last = store.call("select max(done_at) from public.odoo_noon_transfers where source = 'showroom'")
     since = (last - dt.timedelta(days=OVERLAP_DAYS)) if last else None
-    moves = [("in", m) for m in read_moves(client, showroom, noon, since)] + \
-            [("out", m) for m in read_moves(client, noon, showroom, since)]
-    pids = sorted({p for _, m in moves if (p := _m2o(m.get("product_id"))[0])})
+    moves = [("in", "showroom", m) for m in read_moves(client, showroom, noon, since)] + \
+            [("out", "showroom", m) for m in read_moves(client, noon, showroom, since)]
+    # stock that appears in the Noon Shop Store by an inventory adjustment (first run: all of them)
+    adj_locs = [int(r["id"]) for r in client.search_read("stock.location", [["usage", "=", "inventory"]], ["id"], limit=50)]
+    adj_last = store.call("select max(done_at) from public.odoo_noon_transfers where source = 'adjustment'")
+    adj_since = (adj_last - dt.timedelta(days=OVERLAP_DAYS)) if adj_last else None
+    if adj_locs:
+        moves += [("in", "adjustment", m) for m in read_moves(client, adj_locs, noon, adj_since)]
+    pids = sorted({p for _, _, m in moves if (p := _m2o(m.get("product_id"))[0])})
     bc = barcodes(client, pids)
     rows = []
-    for direction, m in moves:
+    for direction, source, m in moves:
         pid, pname = _m2o(m.get("product_id"))
         pick_id, pick_name = _m2o(m.get("picking_id"))
         qty = m.get("quantity")
         if qty in (None, False):
             qty = m.get("product_uom_qty")
         rows.append({"move_id": m["id"], "picking_id": pick_id, "picking_name": pick_name, "direction": direction,
+                     "source": source,
                      "done_at": f"{m['date']}+00:00" if m.get("date") else None,   # Odoo dates are UTC
                      "odoo_product_id": pid, "barcode": (bc.get(pid) or (None, None))[0],
                      "product_name": (bc.get(pid) or (None, pname))[1] or pname, "qty": qty,
@@ -94,8 +105,10 @@ def sync_transfers(client: OdooClient, store) -> dict[str, Any]:
     for i in range(0, len(rows), SAVE):
         saved += store.call("select public.apply_odoo_noon_transfers(%s::jsonb)", store.j(rows[i:i + SAVE])) or 0
     store.conn.commit()
-    return {"since": since.isoformat() if since else "all", "in": sum(d == "in" for d, _ in moves),
-            "out": sum(d == "out" for d, _ in moves), "saved": saved,
+    return {"since": since.isoformat() if since else "all",
+            "in": sum(d == "in" and s == "showroom" for d, s, _ in moves),
+            "out": sum(d == "out" for d, _, _ in moves),
+            "adjustments": sum(s == "adjustment" for _, s, _ in moves), "saved": saved,
             "without_barcode": sum(1 for r in rows if not r["barcode"])}
 
 
@@ -105,8 +118,8 @@ def render_summary(res: dict[str, Any]) -> str:
     if "error" in t:
         out.append(f"- ❌ التحويلات: {t['error']}")
     else:
-        out.append(f"- ✅ التحويلات من {t.get('since')}: {t.get('in', 0)} سطر وارد لنون، {t.get('out', 0)} راجع "
-                   f"(من غير باركود: {t.get('without_barcode', 0)})")
+        out.append(f"- ✅ التحويلات من {t.get('since')}: {t.get('in', 0)} سطر وارد لنون، {t.get('out', 0)} راجع، "
+                   f"{t.get('adjustments', 0)} تسوية جرد دخّلت بضاعة (من غير باركود: {t.get('without_barcode', 0)})")
     out.append(f"- ✅ النمو والركود اتحسبوا لـ {res.get('movement', 0)} منتج")
     return "\n".join(out) + "\n"
 
