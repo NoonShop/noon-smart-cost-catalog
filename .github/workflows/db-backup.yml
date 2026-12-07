@@ -1,0 +1,80 @@
+name: Database backup
+
+# Daily backup of the site's database (Supabase) — every day 23:31 Cairo (21:31 UTC), or by hand:
+# Actions → Database backup → Run workflow.
+# The dump is ENCRYPTED with BACKUP_PASSPHRASE before it is saved, because the repository may be public.
+# Kept as a run artifact: 30 days for daily copies, 90 days for the Friday copy.
+# How to restore: docs/backup.md
+on:
+  schedule:
+    - cron: "31 21 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: Check settings
+        run: |
+          if [ -z "$DATABASE_URL" ]; then echo "::error::DATABASE_URL secret is missing"; exit 1; fi
+          if [ -z "$BACKUP_PASSPHRASE" ]; then echo "::error::BACKUP_PASSPHRASE secret is missing — add it in Settings → Secrets → Actions"; exit 1; fi
+
+      - name: Install PostgreSQL client matching the database version
+        run: |
+          major=$(psql "$DATABASE_URL" -tAc "show server_version_num" | cut -c1-2)
+          echo "Database is PostgreSQL $major"
+          sudo apt-get update -q
+          sudo apt-get install -y -q postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -q "postgresql-client-$major"
+          echo "PG_BIN=/usr/lib/postgresql/$major/bin" >> "$GITHUB_ENV"
+
+      - name: Dump (read-only)
+        run: |
+          stamp=$(TZ=Africa/Cairo date +%Y-%m-%d)
+          echo "STAMP=$stamp" >> "$GITHUB_ENV"
+          "$PG_BIN/pg_dump" "$DATABASE_URL" \
+            --format=custom --compress=9 --no-owner --no-privileges \
+            --schema=public --schema=auth --schema=storage \
+            --file="noon-catalog-$stamp.dump"
+          # make sure the file is a complete, readable dump before keeping it
+          "$PG_BIN/pg_restore" --list "noon-catalog-$stamp.dump" > contents.txt
+          echo "TABLES=$(grep -c ' TABLE DATA ' contents.txt)" >> "$GITHUB_ENV"
+          echo "SIZE=$(du -h "noon-catalog-$stamp.dump" | cut -f1)" >> "$GITHUB_ENV"
+
+      - name: Encrypt
+        run: |
+          gpg --batch --yes --pinentry-mode loopback --symmetric --cipher-algo AES256 \
+            --passphrase-fd 3 --output "noon-catalog-$STAMP.dump.gpg" "noon-catalog-$STAMP.dump" \
+            3<<< "$BACKUP_PASSPHRASE"
+          rm -f "noon-catalog-$STAMP.dump" contents.txt
+          # Friday copies are kept longer
+          if [ "$(TZ=Africa/Cairo date +%u)" = "5" ]; then echo "KEEP=90" >> "$GITHUB_ENV"; else echo "KEEP=30" >> "$GITHUB_ENV"; fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: noon-catalog-db-${{ env.STAMP }}
+          path: noon-catalog-${{ env.STAMP }}.dump.gpg
+          retention-days: ${{ env.KEEP }}
+          compression-level: 0
+
+      - name: Summary
+        run: |
+          {
+            echo "# نسخة احتياطية لقاعدة البيانات — $STAMP"
+            echo ""
+            echo "- ✅ اتعملت واتشفّرت: $TABLES جدول، الحجم $SIZE"
+            echo "- محفوظة $KEEP يوم في Artifacts تحت التشغيلة دي"
+            echo "- الاسترجاع: docs/backup.md"
+          } >> "$GITHUB_STEP_SUMMARY"
