@@ -1,15 +1,15 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { auth, myProfile, arrivedByInvite } from '@api'
 import { ROLE } from './lib/format.js'
 import { Loading, ErrorBox, can } from './ui.jsx'
 import AuthScreen, { SetPassword } from './pages/AuthScreen.jsx'
 import Dashboard from './pages/Dashboard.jsx'
-import Catalog from './pages/Catalog.jsx'
-import Product from './pages/Product.jsx'
-import Review from './pages/Review.jsx'
-import Import from './pages/Import.jsx'
-import Exports from './pages/Exports.jsx'
-import Settings from './pages/Settings.jsx'
+const Catalog = lazy(() => import('./pages/Catalog.jsx'))   // loaded the first time the page opens
+const Product = lazy(() => import('./pages/Product.jsx'))   // loaded the first time the page opens
+const Review = lazy(() => import('./pages/Review.jsx'))   // loaded the first time the page opens
+const Import = lazy(() => import('./pages/Import.jsx'))   // loaded the first time the page opens
+const Exports = lazy(() => import('./pages/Exports.jsx'))   // loaded the first time the page opens
+const Settings = lazy(() => import('./pages/Settings.jsx'))   // loaded the first time the page opens
 
 const NAV = [
   { path: '', label: 'لوحة المتابعة', icon: '◧' },
@@ -103,7 +103,7 @@ export default function App() {
           <button className="btn btn-ghost btn-sm" onClick={() => auth.signOut()}>تسجيل الخروج</button>
         </div>
       </aside>
-      <main className="content">{page}</main>
+      <main className="content"><Suspense fallback={<Loading />}>{page}</Suspense></main>
     </div>
   )
 }

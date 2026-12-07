@@ -1,6 +1,5 @@
 // Excel / CSV downloads. Same rows for both formats; the Excel file also gets a "Filters" sheet
 // with the filters that were applied, who exported and when.
-import writeExcelFile from 'write-excel-file/browser'
 import {
   STATUS, CHANGE_TYPE, DISCOUNT_TYPE, PRICE_SOURCE, PROBLEM, BUY_BOX, NOON_FIELD, noonValue,
 } from './format.js'
@@ -119,6 +118,7 @@ function filtersSheet(filters, title) {
 const stamp = () => new Date().toISOString().slice(0, 10)
 
 export async function downloadExcel({ fileName, title, columns, rows, filters = [] }) {
+  const { default: writeExcelFile } = await import('write-excel-file/browser')   // loads only when exporting
   await writeExcelFile([
     { data: sheetRows(rows, columns), sheet: 'Data', columns: columns.map(() => ({ width: 18 })),
       dateFormat: 'yyyy-mm-dd hh:mm', stickyRowsCount: 1 },

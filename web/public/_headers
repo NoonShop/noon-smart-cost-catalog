@@ -1,0 +1,8 @@
+# Cloudflare Pages: built files have a content hash in their name → the browser keeps them for a year;
+# index.html is always checked so a new version shows right away.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+/index.html
+  Cache-Control: no-cache
+/
+  Cache-Control: no-cache

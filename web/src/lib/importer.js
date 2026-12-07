@@ -1,6 +1,4 @@
 // Reading Noon catalog files (xlsx / csv) and mapping their columns to catalog fields.
-import { readSheet } from 'read-excel-file/browser'
-import Papa from 'papaparse'
 
 export const FIELDS = [
   { key: 'sku', label: 'SKU (Noon)', required: true },
@@ -31,12 +29,15 @@ function cellText(v) {
 }
 
 export async function readTable(file) {
+  // the Excel / CSV readers load only when a file is actually read (keeps the first page light)
   const name = file.name.toLowerCase()
   let data
   if (name.endsWith('.csv')) {
+    const { default: Papa } = await import('papaparse')
     data = await new Promise((resolve, reject) =>
       Papa.parse(file, { skipEmptyLines: 'greedy', complete: (r) => resolve(r.data), error: reject }))
   } else if (name.endsWith('.xlsx')) {
+    const { readSheet } = await import('read-excel-file/browser')
     data = await readSheet(file)
   } else {
     throw new Error('نوع الملف غير مدعوم — استخدم .xlsx أو .csv')

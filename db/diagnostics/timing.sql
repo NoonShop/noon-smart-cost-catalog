@@ -36,6 +36,19 @@ select count(*) from public.noon_listing_status where upper(sku) = upper(:'sku')
 select count(*) from public.search_products('{}'::jsonb, 50, 0, 'sku');
 \echo == product_movement
 select length(public.product_movement(:'sku')::text);
+\echo == catalog: sorted by sales / stagnant filter / search text
+select count(*) from public.search_products('{}'::jsonb, 50, 0, 'units_30');
+select count(*) from public.search_products('{"stagnation":"stagnant"}'::jsonb, 50, 0, 'stagnation');
+select count(*) from public.search_products('{"q":"shampoo"}'::jsonb, 50, 0, 'sku');
+\echo == product row / cost history / pricing
+select count(*) from public.products where sku = :'sku';
+select count(*) from public.cost_history where product_id = (select id from public.products where sku = :'sku');
+select length(public.product_pricing(:'sku')::text);
+\echo == review list / categories
+select count(*) from (select * from public.v_review_products limit 200) r;
+select count(*) from public.v_categories;
+\echo == Noon history search (reports)
+select count(*) from public.search_noon_changes('{}'::jsonb, 1000, 0);
 \echo == dashboard_stats / status_counts / movement_summary
 select length(public.dashboard_stats()::text);
 select count(*) from public.status_counts();
