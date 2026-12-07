@@ -65,7 +65,19 @@ def check(client: OdooClient, store) -> dict:
     per_bc = Counter(r[0] for r in rows)
     in_odoo = set(found.values())
     top = [(b, n, b in in_odoo) for b, n in per_bc.most_common(12)]
-    return {"top": top, "skus": len(rows), "barcodes": len(bcs), "zero_share": len(zero_share), "missing_in_odoo": missing_in_odoo,
+    by_month = rows_of(store,
+        "select to_char(date_trunc('month', done_at at time zone 'Asia/Riyadh'), 'YYYY-MM'), count(*), "
+        "sum(case when qty <= 2 then 1 else 0 end), count(distinct barcode) from public.odoo_noon_transfers "
+        "where source = 'adjustment' group by 1 order by 1")
+    last_from_adj = rows_of(store,
+        "select m.stag_status, count(*) from public.product_movement m join public.products p on p.id = m.product_id "
+        "where m.last_in_day is not null and exists (select 1 from public.odoo_noon_transfers o where o.source = 'adjustment' "
+        "and btrim(o.barcode) = btrim(p.barcode) and (o.done_at at time zone 'Asia/Riyadh')::date = m.last_in_day) "
+        "and not exists (select 1 from public.odoo_noon_transfers o where o.source = 'showroom' and o.direction = 'in' "
+        "and btrim(o.barcode) = btrim(p.barcode) and (o.done_at at time zone 'Asia/Riyadh')::date = m.last_in_day) "
+        "group by 1 order by 2 desc")
+    stag_all = rows_of(store, "select stag_status, count(*) from public.product_movement group by 1 order by 2 desc")
+    return {"by_month": by_month, "last_from_adj": last_from_adj, "stag_all": stag_all, "top": top, "skus": len(rows), "barcodes": len(bcs), "zero_share": len(zero_share), "missing_in_odoo": missing_in_odoo,
             "by_src": by_src.most_common(15), "by_dst": by_dst.most_common(10),
             "products_by_src": {k: len(v) for k, v in products_by_src.items()}, "showroom": showroom_name}
 
@@ -84,6 +96,16 @@ def render(r: dict) -> str:
     out += ["", "## أكتر باركود متكرر بين المنتجات دي", "", "| الباركود | عدد الـ SKUs | موجود في Odoo؟ |", "|---|---|---|"]
     for b, n, ok in r["top"]:
         out.append(f"| `{b}` | {n} | {'✅' if ok else '❌'} |")
+    out += ["", "## تسويات الجرد اللي دخّلت بضاعة مستودع نون، بالشهر", "",
+            "| الشهر | عدد السطور | منها 1 أو 2 قطعة | عدد الباركود |", "|---|---|---|---|"]
+    for mth, n, small, nb in r["by_month"]:
+        out.append(f"| {mth} | {n} | {small} | {nb} |")
+    out += ["", "## منتجات آخر دخول ليها بقى تسوية جرد (مش تحويل)", "", "| حالة الركود | عدد |", "|---|---|"]
+    for st, n in r["last_from_adj"]:
+        out.append(f"| {st} | {n} |")
+    out += ["", "## الركود دلوقتي لكل المنتجات", "", "| الحالة | عدد |", "|---|---|"]
+    for st, n in r["stag_all"]:
+        out.append(f"| {st} | {n} |")
     out += ["", "## داخلة على أنهي مكان جوه مستودع نون", "", "| المكان | عدد الحركات |", "|---|---|"]
     for dst, n in r["by_dst"]:
         out.append(f"| {dst} | {n} |")
