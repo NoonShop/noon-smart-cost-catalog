@@ -86,6 +86,22 @@ export const statusCounts = () => {
 }
 export const recentCostRuns = () => delay([...productRuns.map((r) => ({ ...r, counts: { cost_updated: 1, review: 0 } })), ...costRuns].slice(0, 5))
 
+// database backup: in the mock a backup runs 1 s after the request and finishes after 6 s
+const backups = [{ id: 1, trigger: 'scheduled', status: 'success', requested_at: '2026-12-06T21:31:00Z', started_at: '2026-12-06T21:31:20Z',
+  finished_at: '2026-12-06T21:34:00Z', file_name: 'noon-catalog-2026-12-06_2331.dump.gpg', size_bytes: 18874368, tables: 41, on_drive: true,
+  message: 'اتحفظت على Google Drive و GitHub' }]
+export const backupStatus = () => delay(backups[0] || null)
+export const requestBackup = () => {
+  if (role !== 'admin') return fail('النسخة الاحتياطية متاحة للمدير فقط')
+  if (backups[0] && ['requested', 'running'].includes(backups[0].status)) return fail('فيه نسخة احتياطية شغالة بالفعل — استنى لما تخلص')
+  const b = { id: backups.length + 1, trigger: 'manual', status: 'requested', requester: me.full_name, requested_at: now() }
+  backups.unshift(b)
+  setTimeout(() => { b.status = 'running'; b.started_at = now() }, 1000)
+  setTimeout(() => Object.assign(b, { status: 'success', finished_at: now(), file_name: 'noon-catalog-mock.dump.gpg', size_bytes: 18900000,
+    tables: 41, on_drive: true, message: 'اتحفظت على Google Drive و GitHub' }), 6000)
+  return delay({ ok: true, id: b.id, message: 'بدأت النسخة الاحتياطية — بتاخد عادة من 2 لـ 5 دقايق' })
+}
+
 // sync from Odoo: in the mock a run starts after 1 s and completes after 12 s
 const syncRequests = []
 const productRuns = []   // single-product runs: {id, scope_sku, status, started_at, finished_at, result}

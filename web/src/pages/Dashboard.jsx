@@ -2,6 +2,7 @@ import { dashboardStats, statusCounts, recentCostRuns, recentImports, movementSu
 import { STATUS, dateTime } from '../lib/format.js'
 import { useLoad, Loading, ErrorBox, Stat, StatusBadge, Empty, go } from '../ui.jsx'
 import SyncPanel from './SyncPanel.jsx'
+import BackupPanel from './BackupPanel.jsx'
 import { GROWTH, STAG } from '../lib/movement.js'
 import './Movement.css'
 
@@ -25,6 +26,7 @@ export default function Dashboard({ profile }) {
       </header>
 
       <SyncPanel profile={profile} onFinished={reload} />
+      <BackupPanel profile={profile} />
 
       <section className="stats">
         <Stat label="إجمالي المنتجات" value={stats.total_products} onClick={() => go('catalog')} />

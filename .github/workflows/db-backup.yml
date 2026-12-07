@@ -1,14 +1,20 @@
 name: Database backup
 
-# Daily backup of the site's database (Supabase) — every day 23:31 Cairo (21:31 UTC), or by hand:
-# Actions → Database backup → Run workflow.
-# The dump is ENCRYPTED with BACKUP_PASSPHRASE before it is saved, because the repository may be public.
-# Kept as a run artifact: 30 days for daily copies, 90 days for the Friday copy.
-# How to restore: docs/backup.md
+# Backup of the site's database (Supabase) — every day 23:31 Cairo (21:31 UTC), from the site's
+# "نسخة احتياطية الآن" button (backup-now function), or by hand: Actions → Database backup → Run workflow.
+# The dump is ENCRYPTED with BACKUP_PASSPHRASE before it leaves the runner.
+# Google Drive (GDRIVE_TOKEN): "Noon Catalog Backups/daily" keeps the newest 7, ".../weekly" keeps only the newest
+# Friday copy; older files are deleted for good. A copy is also kept 7 days as a run artifact.
+# Every run is written to public.db_backups so the site can show it. How to restore: docs/backup.md
 on:
   schedule:
     - cron: "31 21 * * *"
   workflow_dispatch:
+    inputs:
+      request_id:
+        description: "db_backups row made by the site button (leave empty when starting by hand)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -17,6 +23,10 @@ concurrency:
   group: db-backup
   cancel-in-progress: false
 
+env:
+  DRIVE_DIR: "Noon Catalog Backups"
+  KEEP_DAILY: "7"
+
 jobs:
   backup:
     runs-on: ubuntu-latest
@@ -24,15 +34,35 @@ jobs:
     env:
       DATABASE_URL: ${{ secrets.DATABASE_URL }}
       BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      GDRIVE_TOKEN: ${{ secrets.GDRIVE_TOKEN }}
+      REQUEST_ID: ${{ inputs.request_id }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      TRIGGER: ${{ github.event_name == 'schedule' && 'scheduled' || 'manual' }}
     steps:
+      - uses: actions/checkout@v4
+
       - name: Check settings
         run: |
           if [ -z "$DATABASE_URL" ]; then echo "::error::DATABASE_URL secret is missing"; exit 1; fi
           if [ -z "$BACKUP_PASSPHRASE" ]; then echo "::error::BACKUP_PASSPHRASE secret is missing — add it in Settings → Secrets → Actions"; exit 1; fi
+          if ! [[ "${REQUEST_ID:-}" =~ ^[0-9]*$ ]]; then echo "::error::request_id must be a number"; exit 1; fi
+
+      - name: Record start
+        run: |
+          psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f db/migrations/0030_db_backups.sql
+          if [ -n "$REQUEST_ID" ]; then
+            id=$(psql "$DATABASE_URL" -X -tA -v ON_ERROR_STOP=1 -c \
+              "update public.db_backups set status='running', started_at=now(), github_run='$RUN_URL' where id=$REQUEST_ID returning id")
+          fi
+          if [ -z "${id:-}" ]; then
+            id=$(psql "$DATABASE_URL" -X -tA -v ON_ERROR_STOP=1 -c \
+              "insert into public.db_backups (trigger, status, started_at, github_run) values ('$TRIGGER', 'running', now(), '$RUN_URL') returning id")
+          fi
+          echo "BACKUP_ID=$(echo "$id" | head -1 | tr -d ' ')" >> "$GITHUB_ENV"
 
       - name: Install PostgreSQL client matching the database version
         run: |
-          major=$(psql "$DATABASE_URL" -tAc "show server_version_num" | cut -c1-2)
+          major=$(psql "$DATABASE_URL" -X -tAc "show server_version_num" | cut -c1-2)
           echo "Database is PostgreSQL $major"
           sudo apt-get update -q
           sudo apt-get install -y -q postgresql-common
@@ -42,7 +72,7 @@ jobs:
 
       - name: Dump (read-only)
         run: |
-          stamp=$(TZ=Africa/Cairo date +%Y-%m-%d)
+          stamp=$(TZ=Africa/Cairo date +%Y-%m-%d_%H%M)
           echo "STAMP=$stamp" >> "$GITHUB_ENV"
           "$PG_BIN/pg_dump" "$DATABASE_URL" \
             --format=custom --compress=9 --no-owner --no-privileges \
@@ -51,7 +81,6 @@ jobs:
           # make sure the file is a complete, readable dump before keeping it
           "$PG_BIN/pg_restore" --list "noon-catalog-$stamp.dump" > contents.txt
           echo "TABLES=$(grep -c ' TABLE DATA ' contents.txt)" >> "$GITHUB_ENV"
-          echo "SIZE=$(du -h "noon-catalog-$stamp.dump" | cut -f1)" >> "$GITHUB_ENV"
 
       - name: Encrypt
         run: |
@@ -59,22 +88,67 @@ jobs:
             --passphrase-fd 3 --output "noon-catalog-$STAMP.dump.gpg" "noon-catalog-$STAMP.dump" \
             3<<< "$BACKUP_PASSPHRASE"
           rm -f "noon-catalog-$STAMP.dump" contents.txt
-          # Friday copies are kept longer
-          if [ "$(TZ=Africa/Cairo date +%u)" = "5" ]; then echo "KEEP=90" >> "$GITHUB_ENV"; else echo "KEEP=30" >> "$GITHUB_ENV"; fi
+          echo "FILE=noon-catalog-$STAMP.dump.gpg" >> "$GITHUB_ENV"
+          echo "SIZE_BYTES=$(stat -c %s "noon-catalog-$STAMP.dump.gpg")" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v4
         with:
           name: noon-catalog-db-${{ env.STAMP }}
-          path: noon-catalog-${{ env.STAMP }}.dump.gpg
-          retention-days: ${{ env.KEEP }}
+          path: ${{ env.FILE }}
+          retention-days: 7
           compression-level: 0
 
+      - name: Upload to Google Drive (keep newest 7 daily + newest weekly)
+        id: drive
+        continue-on-error: true
+        env:
+          RCLONE_CONFIG_GDRIVE_TYPE: drive
+          RCLONE_CONFIG_GDRIVE_SCOPE: drive
+          RCLONE_CONFIG_GDRIVE_TOKEN: ${{ secrets.GDRIVE_TOKEN }}
+          RCLONE_DRIVE_USE_TRASH: "false"
+        run: |
+          if [ -z "$GDRIVE_TOKEN" ]; then echo "::warning::GDRIVE_TOKEN secret is missing — backup kept on GitHub only"; exit 1; fi
+          curl -fsSL https://rclone.org/install.sh | sudo bash >/dev/null
+          rclone copyto "$FILE" "gdrive:$DRIVE_DIR/daily/$FILE"
+          # daily: keep the newest $KEEP_DAILY
+          rclone lsf "gdrive:$DRIVE_DIR/daily" --files-only --include "noon-catalog-*.dump.gpg" | sort -r \
+            | tail -n +$((KEEP_DAILY + 1)) | while read -r old; do
+                rclone deletefile "gdrive:$DRIVE_DIR/daily/$old" && echo "deleted daily/$old"
+              done
+          # weekly: on Friday (Cairo) the newest copy replaces the old weekly one
+          if [ "$(TZ=Africa/Cairo date +%u)" = "5" ] || [ -z "$(rclone lsf "gdrive:$DRIVE_DIR/weekly" --files-only 2>/dev/null)" ]; then
+            rclone copyto "$FILE" "gdrive:$DRIVE_DIR/weekly/$FILE"
+            rclone lsf "gdrive:$DRIVE_DIR/weekly" --files-only | grep -vxF "$FILE" | while read -r old; do
+              rclone deletefile "gdrive:$DRIVE_DIR/weekly/$old" && echo "deleted weekly/$old"
+            done
+          fi
+
+      - name: Record result
+        if: always()
+        run: |
+          [ -z "${BACKUP_ID:-}" ] && exit 0
+          if [ "${{ job.status }}" = "success" ] && [ -n "${FILE:-}" ]; then
+            on_drive=$([ "${{ steps.drive.outcome }}" = "success" ] && echo true || echo false)
+            msg=$([ "$on_drive" = true ] && echo "اتحفظت على Google Drive و GitHub" || echo "اتحفظت على GitHub بس — الرفع على Google Drive ما نجحش")
+            psql "$DATABASE_URL" -X -q -c "update public.db_backups set status='success', finished_at=now(), file_name='$FILE',
+              size_bytes=${SIZE_BYTES:-0}, tables=${TABLES:-0}, on_drive=$on_drive, message='$msg' where id=$BACKUP_ID"
+          else
+            psql "$DATABASE_URL" -X -q -c "update public.db_backups set status='failed', finished_at=now(),
+              message='فشلت — راجع التشغيلة على GitHub' where id=$BACKUP_ID"
+          fi
+
       - name: Summary
+        if: always()
         run: |
           {
-            echo "# نسخة احتياطية لقاعدة البيانات — $STAMP"
+            echo "# نسخة احتياطية لقاعدة البيانات — ${STAMP:-}"
             echo ""
-            echo "- ✅ اتعملت واتشفّرت: $TABLES جدول، الحجم $SIZE"
-            echo "- محفوظة $KEEP يوم في Artifacts تحت التشغيلة دي"
+            if [ -n "${FILE:-}" ]; then
+              echo "- ✅ اتعملت واتشفّرت: ${TABLES:-?} جدول، الحجم $(numfmt --to=iec "${SIZE_BYTES:-0}")"
+              echo "- Google Drive: ${{ steps.drive.outcome == 'success' && '✅ اترفعت' || '❌ ما اترفعتش' }}"
+              echo "- GitHub: محفوظة 7 أيام في Artifacts تحت التشغيلة دي"
+            else
+              echo "- ❌ النسخة ما اتعملتش"
+            fi
             echo "- الاسترجاع: docs/backup.md"
           } >> "$GITHUB_STEP_SUMMARY"

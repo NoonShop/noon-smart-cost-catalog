@@ -1,29 +1,41 @@
 # النسخة الاحتياطية لقاعدة البيانات
 
 ## بتشتغل إزاي
-- **الميعاد:** كل يوم الساعة 11:31 بالليل بتوقيت مصر، من غير ما حد يعمل حاجة. تقدر تشغّلها في أي وقت من Actions ← **Database backup** ← Run workflow.
+- **الميعاد:** كل يوم الساعة 11:31 بالليل بتوقيت مصر، من غير ما حد يعمل حاجة.
+  - **من الموقع:** المدير يقدر يعمل نسخة في أي وقت من لوحة المتابعة ← **نسخة احتياطية الآن**.
+  - **من GitHub:** Actions ← **Database backup** ← Run workflow.
 - **اللي بيتحفظ:** كل جداول الموقع (`public`)، ومستخدمين الموقع وصلاحياتهم (`auth`)، والملفات المرفوعة (`storage`).
-- **التشفير:** النسخة بتتشفّر بـ AES-256 بالباسورد اللي في Secret اسمه `BACKUP_PASSPHRASE`. من غير الباسورد ده محدش يقدر يفتحها، حتى لو نزّلها.
-- **مدة الحفظ:** كل نسخة يومية بتفضل 30 يوم، ونسخة يوم الجمعة بتفضل 90 يوم.
-- **مكانها:** Actions ← Database backup ← افتح أي تشغيلة ← تحت خالص في **Artifacts**.
+- **التشفير:** النسخة بتتشفّر بـ AES-256 بالباسورد اللي في Secret اسمه `BACKUP_PASSPHRASE`، قبل ما تطلع من GitHub. من غير الباسورد ده محدش يقدر يفتحها.
+- **Google Drive (targetline01@gmail.com):** فولدر **Noon Catalog Backups**:
+  - `daily`: آخر 7 نسخ يومية، والأقدم بيتمسح لوحده.
+  - `weekly`: آخر نسخة يوم جمعة بس، وكل جمعة النسخة الجديدة بتحل مكان القديمة.
+- **GitHub:** كل نسخة بتفضل 7 أيام في Actions ← Database backup ← التشغيلة ← **Artifacts**.
+- **في الموقع:** لوحة المتابعة بتعرض آخر نسخة اتعملت إمتى، وحجمها، واترفعت على Drive ولا لأ.
 
 ⚠️ **باسورد التشفير لازم يكون محفوظ عندك برّه GitHub**، في مدير باسوردات أو ورقة في مكان آمن. لو ضاع، النسخ كلها مش هتتفتح.
 
-⚠️ النسخ دي محفوظة على GitHub. لو حساب GitHub اتقفل، النسخ هتتقفل معاه. فنزّل نسخة على جهازك أو على السيرفر كل فترة، مثلًا نسخة الجمعة.
+## الإعدادات (مرة واحدة)
+| الـ Secret في GitHub | لازمته |
+|---|---|
+| `BACKUP_PASSPHRASE` | باسورد التشفير |
+| `GDRIVE_TOKEN` | ربط Google Drive. بيتعمل بأمر `rclone authorize "drive"` على أي جهاز، وتسجّل دخول بحساب الـ Drive |
+| `SUPABASE_ACCESS_TOKEN` | عشان GitHub ينشر دالة زرار الموقع (`backup-now`) على Supabase |
+
+لو `GDRIVE_TOKEN` بطّل يشتغل، يعني الموقع هيقول «على GitHub بس»، اعمله تاني بنفس الأمر وحدّث الـ Secret.
 
 ## الاسترجاع (لو حصلت مشكلة)
 محتاج جهاز عليه PostgreSQL client (`pg_restore`) و`gpg`.
 
-1. نزّل الـ Artifact من GitHub، وفك ضغطه. هتلاقي جواه ملف `noon-catalog-YYYY-MM-DD.dump.gpg`.
+1. نزّل الملف `noon-catalog-....dump.gpg` من Google Drive، أو من Artifacts على GitHub وفك ضغطه.
 2. فك التشفير، وهيطلب منك باسورد التشفير:
    ```
-   gpg --output noon-catalog.dump --decrypt noon-catalog-YYYY-MM-DD.dump.gpg
+   gpg --output noon-catalog.dump --decrypt noon-catalog-YYYY-MM-DD_HHMM.dump.gpg
    ```
 3. شوف محتواه من غير ما تغيّر أي حاجة:
    ```
    pg_restore --list noon-catalog.dump
    ```
-4. استرجع جداول الموقع في قاعدة البيانات. ⚠️ **ده بيكتب على البيانات اللي موجودة**، فاعمله على مشروع Supabase جديد أو بعد ما تتأكد:
+4. استرجع جداول الموقع. ⚠️ **ده بيكتب على البيانات اللي موجودة**، فاعمله على مشروع Supabase جديد أو بعد ما تتأكد:
    ```
    pg_restore --dbname "رابط قاعدة البيانات" --no-owner --no-privileges --schema=public --clean --if-exists noon-catalog.dump
    ```

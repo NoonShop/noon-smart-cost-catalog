@@ -101,6 +101,20 @@ export async function requestSync(sku) {
   return data
 }
 
+// ------------------------------------------------------------------ database backup (admins)
+export async function backupStatus() {
+  return check(await sb.from('db_backups').select('*').order('id', { ascending: false }).limit(1)).at(0) || null
+}
+export async function requestBackup() {
+  const { data, error } = await sb.functions.invoke('backup-now', { method: 'POST', body: {} })
+  if (error) {
+    let message = error.message
+    try { message = (await error.context.json()).message || message } catch { /* keep default */ }
+    throw new Error(message)
+  }
+  return data
+}
+
 // ------------------------------------------------------------------ catalog
 const PRODUCT_COLUMNS =
   'id,sku,partner_sku,product_name,barcode,category,noon_url,noon_price,quantity,discount_value,discount_type,' +
