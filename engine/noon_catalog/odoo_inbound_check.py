@@ -77,7 +77,13 @@ def check(client: OdooClient, store) -> dict:
         "and btrim(o.barcode) = btrim(p.barcode) and (o.done_at at time zone 'Asia/Riyadh')::date = m.last_in_day) "
         "group by 1 order by 2 desc")
     stag_all = rows_of(store, "select stag_status, count(*) from public.product_movement group by 1 order by 2 desc")
-    return {"by_month": by_month, "last_from_adj": last_from_adj, "stag_all": stag_all, "top": top, "skus": len(rows), "barcodes": len(bcs), "zero_share": len(zero_share), "missing_in_odoo": missing_in_odoo,
+    recent = rows_of(store,
+        "select count(*), count(distinct btrim(barcode)), coalesce(sum(qty), 0)::int from public.odoo_noon_transfers "
+        "where direction = 'in' and source = 'showroom' and done_at >= now() - interval '30 days'")[0]
+    recent_never = rows_of(store,
+        "select count(*) filter (where m.last_sale_day is null), count(*) from public.product_movement m "
+        "where m.stag_status = 'recent'")[0]
+    return {"recent": recent, "recent_never": recent_never, "by_month": by_month, "last_from_adj": last_from_adj, "stag_all": stag_all, "top": top, "skus": len(rows), "barcodes": len(bcs), "zero_share": len(zero_share), "missing_in_odoo": missing_in_odoo,
             "by_src": by_src.most_common(15), "by_dst": by_dst.most_common(10),
             "products_by_src": {k: len(v) for k, v in products_by_src.items()}, "showroom": showroom_name}
 
@@ -103,6 +109,11 @@ def render(r: dict) -> str:
     out += ["", "## منتجات آخر دخول ليها بقى تسوية جرد (مش تحويل)", "", "| حالة الركود | عدد |", "|---|---|"]
     for st, n in r["last_from_adj"]:
         out.append(f"| {st} | {n} |")
+    rc, rb, rq = r["recent"]
+    nv, nr = r["recent_never"]
+    out += ["", "## «وارد حديثًا»", "",
+            f"- تحويلات من صالة العرض لنون في آخر 30 يوم: {rc} سطر، {rb} باركود، {rq} قطعة",
+            f"- منتجات «وارد حديثًا»: {nr}، منها {nv} عمرها ما باعت خالص في تقرير المبيعات (منتج جديد على نون)"]
     out += ["", "## الركود دلوقتي لكل المنتجات", "", "| الحالة | عدد |", "|---|---|"]
     for st, n in r["stag_all"]:
         out.append(f"| {st} | {n} |")
