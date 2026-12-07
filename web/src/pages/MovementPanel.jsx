@@ -53,7 +53,7 @@ export default function MovementPanel({ sku }) {
         <dt>آخر بيع</dt><dd>{m.last_sale_day ? <>{day(m.last_sale_day)} <small className="muted">(من {count(m.days_no_sale)} يوم)</small></> : '—'}</dd>
         {m.last_out_day && <><dt>آخر رجوع من نون لصالة العرض</dt><dd>{day(m.last_out_day)}</dd></>}
         {m.same_barcode_skus?.length > 0 && <>
-          <dt>نفس الباركود</dt><dd className="small">التحويل بيتحسب كمان لـ <span className="mono" dir="ltr">{m.same_barcode_skus.join('، ')}</span> (Odoo مابيفرّقش بينهم)</dd>
+          <dt>نفس الباركود</dt><dd className="small">بيشترك مع <span className="mono" dir="ltr">{m.same_barcode_skus.join('، ')}</span> — كل تحويل بيتقسم عليهم حسب مبيعات كل واحد في الـ 90 يوم اللي قبله</dd>
         </>}
       </dl>
 
@@ -61,7 +61,7 @@ export default function MovementPanel({ sku }) {
         <details className="pricing-history">
           <summary>تحويلات Odoo ({m.transfers.length})</summary>
           <table className="table table-compact">
-            <thead><tr><th>اليوم</th><th>الاتجاه</th><th>التحويل</th><th>الكمية</th></tr></thead>
+            <thead><tr><th>اليوم</th><th>الاتجاه</th><th>التحويل</th><th>الكمية</th>{m.same_barcode_skus?.length > 0 && <th>نصيب المنتج ده</th>}</tr></thead>
             <tbody>
               {m.transfers.map((t, i) => (
                 <tr key={i}>
@@ -69,6 +69,7 @@ export default function MovementPanel({ sku }) {
                   <td>{t.direction === 'in' ? 'صالة العرض ← نون' : 'نون ← صالة العرض'}</td>
                   <td className="mono" dir="ltr">{t.picking || '—'}</td>
                   <td className="num">{count(t.qty)} {t.uom && t.uom !== 'Units' ? t.uom : ''}</td>
+                  {m.same_barcode_skus?.length > 0 && <td className="num">{t.my_qty == null ? '—' : count(t.my_qty)}</td>}
                 </tr>
               ))}
             </tbody>

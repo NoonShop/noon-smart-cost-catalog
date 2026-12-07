@@ -1,0 +1,57 @@
+name: Apply database migration
+
+# Applies ONE migration file from db/migrations to the live database (Supabase), in a single transaction.
+# By hand only: Actions → Apply database migration → Run workflow → the file name, e.g. 0031_shared_barcode_split.sql
+# It runs only after all database tests pass on a throwaway database.
+on:
+  workflow_dispatch:
+    inputs:
+      file:
+        description: "Migration file name in db/migrations (e.g. 0031_shared_barcode_split.sql)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-migrate
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -y -q postgresql-client
+      - run: bash db/run_tests.sh
+
+  apply:
+    needs: tests
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      FILE: ${{ inputs.file }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the file
+        run: |
+          if ! [[ "$FILE" =~ ^[0-9]{4}_[a-z0-9_]+\.sql$ ]] || [ ! -f "db/migrations/$FILE" ]; then
+            echo "::error::No migration named '$FILE' in db/migrations"; exit 1
+          fi
+      - name: Apply (one transaction)
+        run: |
+          psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 --single-transaction -f "db/migrations/$FILE"
+          echo "# ✅ اتطبّق على قاعدة البيانات: $FILE" >> "$GITHUB_STEP_SUMMARY"
