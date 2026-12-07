@@ -47,6 +47,23 @@ begin
   -- nobody sold before the SB2 transfer: equal split, and still "recent"
   m := pg_temp.mv('E1'); assert m.last_in_qty = 50 and m.stag_status = 'recent', format('E1 half %s', m);
   m := pg_temp.mv('E2'); assert m.last_in_qty = 50 and m.stag_status = 'recent', format('E2 half %s', m);
+
+  -- inventory adjustments into the Noon store (0032/0033): 2 units is a count correction, 5 units is an arrival
+  perform public.import_noon_catalog('excel', 'adj.xlsx', null, '{}', jsonb_build_array(
+    jsonb_build_object('row_no', 2, 'sku', 'A1', 'product_name', 'Adjusted small', 'barcode', 'AB1'),
+    jsonb_build_object('row_no', 3, 'sku', 'A2', 'product_name', 'Adjusted big', 'barcode', 'AB2')));
+  insert into public.noon_daily_stock (sku, day, qty) values ('A1', R, 10), ('A2', R, 10);
+  perform public.apply_odoo_noon_transfers(jsonb_build_array(
+    jsonb_build_object('move_id', 7101, 'direction', 'in', 'source', 'showroom', 'barcode', 'AB1', 'qty', 20,
+                       'done_at', ((R - 200) + time '09:00') at time zone 'Asia/Riyadh'),
+    jsonb_build_object('move_id', 7102, 'direction', 'in', 'source', 'adjustment', 'barcode', 'AB1', 'qty', 2,
+                       'done_at', ((R - 5) + time '09:00') at time zone 'Asia/Riyadh'),
+    jsonb_build_object('move_id', 7103, 'direction', 'in', 'source', 'adjustment', 'barcode', 'AB2', 'qty', 5,
+                       'done_at', ((R - 5) + time '09:00') at time zone 'Asia/Riyadh')));
+  perform public.refresh_movement();
+  m := pg_temp.mv('A1'); assert m.last_in_day = R - 200 and m.stag_status = 'high', format('A1 small adjustment ignored %s', m);
+  m := pg_temp.mv('A2'); assert m.last_in_day = R - 5 and m.last_in_qty = 5 and m.stag_status = 'recent', format('A2 %s', m);
+  assert (select source from public.odoo_noon_transfers where move_id = 7103) = 'adjustment';
 end $$;
 
 -- the product page shows the whole transfer and this SKU's share
