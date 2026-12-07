@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { searchProducts, exportSearchProducts, categories } from '@api'
-import { plain, dateTime, DISCOUNT_TYPE, STATUS, PROBLEM, BUY_BOX, BUY_BOX_TONE, count, pct, change } from '../lib/format.js'
+import { plain, STATUS, PROBLEM, BUY_BOX, BUY_BOX_TONE, count, pct, change } from '../lib/format.js'
 import {
   QUICK, COST_SOURCE, SORTS, NOON_LISTING, NOON_SALES, BUY_BOX_FILTER, FBN_STOCK, PRICING, clean, describeFilters,
 } from '../lib/productFilters.js'
@@ -187,9 +187,9 @@ export default function Catalog({ initialFilter = '' }) {
           <table className="table table-click">
             <thead>
               <tr>
-                <th>SKU</th><th>اسم المنتج</th><th>الحالة</th><th>الباركود</th><th>سعر الوحدة (Odoo)</th><th>عدد القطع</th>
-                <th>الخصم</th><th>نوع الخصم</th><th>التكلفة النهائية</th><th>سعر Noon</th><th>أقل سعر للهدف</th><th>الربح الحالي</th>
-                <th>مبيعات 30 يوم</th><th>Buy Box</th><th>مخزون FBN</th><th>النمو</th><th>الركود</th><th>التصنيف</th><th>آخر تحديث تكلفة</th><th>الرابط</th>
+                <th>SKU</th><th>اسم المنتج</th><th>الحالة</th><th>الباركود</th><th>عدد القطع</th>
+                <th>التكلفة النهائية</th><th>سعر Noon</th><th>الربح الحالي</th>
+                <th>مبيعات 30 يوم</th><th>Buy Box</th><th>مخزون FBN</th><th>النمو</th><th>الركود</th><th>التصنيف</th><th>الرابط</th>
               </tr>
             </thead>
             <tbody>
@@ -203,17 +203,16 @@ export default function Catalog({ initialFilter = '' }) {
                   </td>
                   <td><StatusBadge status={p.match_status} /></td>
                   <td className="mono" dir="ltr">{p.barcode || '—'}</td>
-                  <td className="num">{plain(p.unit_price)}{p.uom_name && p.uom_name !== 'Units' ? <small className="muted"> / {p.uom_name}</small> : null}</td>
                   <td className="num">{p.quantity}</td>
-                  <td className="num">{p.discount_value === null ? '—' : p.discount_type === 'percent' ? `${Number(p.discount_value)}%` : plain(p.discount_value)}</td>
-                  <td>{p.discount_type ? DISCOUNT_TYPE[p.discount_type] : '—'}</td>
-                  <td className="num strong">{plain(p.final_cost)}</td>
+                  <td className="num strong">{plain(p.final_cost)}
+                    {p.discount_value !== null && p.discount_value !== undefined && Number(p.discount_value) > 0 &&
+                      <div><span className="tag tag-discount" title="فيه خصم على التكلفة">خصم {p.discount_type === 'percent' ? `${Number(p.discount_value)}%` : plain(p.discount_value)}</span></div>}
+                  </td>
                   <td className="num">{plain(p.price_current ?? p.noon_price)}</td>
                   <PriceCells p={p} />
                   <NoonCells p={p} />
                   <MovementCells p={p} />
                   <td>{p.category || '—'}</td>
-                  <td className="small">{dateTime(p.cost_updated_at)}</td>
                   <td>{p.noon_url ? <a href={p.noon_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>فتح ↗</a> : '—'}</td>
                 </tr>
               ))}
@@ -249,8 +248,8 @@ function PriceCells({ p }) {
   const below = p.price_current !== null && p.price_base !== null && Number(p.price_current) < Number(p.price_base)
   return (
     <>
-      <td className="num" title={p.price_display ? `للعرض: ${plain(p.price_display)}` : ''}>{plain(p.price_base)}</td>
-      <td className={`num ${m === null ? '' : Number(p.price_profit_now) < 0 ? 'bad-text' : below ? 'margin-low' : 'ok-text'}`}>
+      <td className={`num ${m === null ? '' : Number(p.price_profit_now) < 0 ? 'bad-text' : below ? 'margin-low' : 'ok-text'}`}
+        title={p.price_base ? `أقل سعر للهدف: ${plain(p.price_base)}` : ''}>
         {m === null ? '—' : <>{(m * 100).toFixed(1)}%<div className="small">{plain(p.price_profit_now)}</div></>}
       </td>
     </>

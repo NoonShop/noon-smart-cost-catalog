@@ -355,7 +355,11 @@ with sync_playwright() as pw:
     wait_text(p, ".pricing-panel .price-box.main", f"{brute(18.5, 1.15, 14, None, 14, 7.2, 9.2):,.2f}")
     # catalog: price columns, "below target" chip, the filter
     p.goto(URL + "#/catalog"); p.wait_for_selector("table tbody tr")
-    assert "أقل سعر للهدف" in p.inner_text("table thead") and "الربح الحالي" in p.inner_text("table thead")
+    head = p.inner_text("table thead")
+    assert "الربح الحالي" in head and "أقل سعر للهدف" not in head and "سعر الوحدة" not in head, head
+    assert "نوع الخصم" not in head and "آخر تحديث تكلفة" not in head, head
+    # a product with a discount shows it next to its final cost
+    assert p.locator("table tbody .tag-discount").count() >= 1, "discount tag next to the cost"
     p.click("button:has-text('سعره أقل من الهدف')")
     p.wait_for_function("!document.querySelector('.table-wrap.dim') && (document.querySelector('table tbody tr') || document.querySelector('.empty'))")
     p.screenshot(path=f"{OUT}/21_below_target.png")

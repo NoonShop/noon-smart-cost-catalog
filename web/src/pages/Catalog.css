@@ -14,6 +14,7 @@
 .filter-summary { display: flex; flex-wrap: wrap; gap: .35rem; margin: .2rem 0 .7rem; }
 .tag { display: inline-block; background: #f1f3f6; border-radius: 999px; padding: .1rem .55rem; font-size: .78rem; white-space: nowrap; }
 .tag-warn { background: #fff4e0; color: #8a5a00; }
+.tag-discount { background: #e8f1ff; color: #1d4f91; font-weight: 500; white-space: nowrap; margin-top: .2rem; display: inline-block; }
 .problem-tags { display: flex; flex-wrap: wrap; gap: .2rem; margin-top: .2rem; }
 @media (max-width: 640px) {
   .export-btns { margin-inline-start: 0; }
