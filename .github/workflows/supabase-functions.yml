@@ -25,8 +25,8 @@ jobs:
       - name: Check settings
         run: |
           if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then echo "::error::SUPABASE_ACCESS_TOKEN secret is missing"; exit 1; fi
-      - uses: supabase/setup-cli@v1
+      - uses: actions/setup-node@v4
         with:
-          version: latest
+          node-version: "22"
       # the function checks the signed-in user itself (like sync-odoo), so the gateway JWT check is off
-      - run: supabase functions deploy backup-now --project-ref "$PROJECT_REF" --no-verify-jwt --use-api
+      - run: npx --yes supabase@2 functions deploy backup-now --project-ref "$PROJECT_REF" --no-verify-jwt --use-api
