@@ -32,3 +32,7 @@ end $$;
 drop policy if exists own_or_admin_read on public.profiles;
 create policy own_or_admin_read on public.profiles for select to authenticated
   using (id = (select auth.uid()) or (select app_private.has_role(array['admin']::public.app_role[])));
+
+-- a product's movement page and the barcode split (0031) look transfers / products up by barcode
+create index if not exists odoo_noon_transfers_btrim_bc_idx on public.odoo_noon_transfers (btrim(barcode));
+create index if not exists products_btrim_bc_idx on public.products (btrim(barcode));
