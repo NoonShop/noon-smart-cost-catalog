@@ -5,11 +5,7 @@
 -- =====================================================================
 
 create table app_private.overview_cache (k text primary key, v jsonb not null, at timestamptz not null default now());
-
--- settings changes stamp updated_at (the upsert in set_noon_tool_settings leaves it as it was)
-create or replace function app_private.tg_settings_touch()
-returns trigger language plpgsql as $$ begin new.updated_at := now(); return new; end $$;
-create trigger app_settings_touch before update on public.app_settings for each row execute function app_private.tg_settings_touch();
+-- (app_settings.updated_at is stamped on every change by its trigger from 0002, so a restock setting change also refreshes)
 
 create or replace function public.manager_overview()
 returns jsonb language plpgsql volatile security definer set search_path = public, app_private as $$
