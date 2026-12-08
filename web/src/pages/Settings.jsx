@@ -1,18 +1,28 @@
 import { useState } from 'react'
 import { buyers, addBuyer, updateBuyer, listUsers, setUserAccess, inviteUser, accessLog } from '@api'
 import { ROLE, PERMISSIONS, ALL_PERMISSIONS, dateTime } from '../lib/format.js'
-import { useLoad, Loading, ErrorBox, Notice, Empty } from '../ui.jsx'
+import { useLoad, Loading, ErrorBox, Notice, Empty, go } from '../ui.jsx'
 import PricingSettings from './PricingSettings.jsx'
 import './Settings.css'
 
-export default function Settings({ profile }) {
+export default function Settings({ profile, tab }) {
   const isAdmin = profile.role === 'admin'
+  const tabs = [['pricing', 'التسعير'], ['buyers', 'مشترو فريق Noon'],
+    isAdmin ? ['users', 'المستخدمون والصلاحيات'] : ['access', 'صلاحياتك']]
+  const active = tabs.some(([k]) => k === tab) ? tab : 'pricing'
   return (
     <>
       <header className="page-head"><h1>الإعدادات</h1></header>
-      <PricingSettings isAdmin={isAdmin} />
-      <Buyers isAdmin={isAdmin} />
-      {isAdmin ? <Users me={profile} /> : <MyAccess profile={profile} />}
+      <div className="chips settings-tabs" role="tablist">
+        {tabs.map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={active === k} className={active === k ? 'chip active' : 'chip'}
+            onClick={() => go(`settings/${k}`)}>{label}</button>
+        ))}
+      </div>
+      {active === 'pricing' && <PricingSettings isAdmin={isAdmin} />}
+      {active === 'buyers' && <Buyers isAdmin={isAdmin} />}
+      {active === 'users' && <Users me={profile} />}
+      {active === 'access' && <MyAccess profile={profile} />}
     </>
   )
 }

@@ -22,3 +22,6 @@
 .toggle-line span { display: inline-flex; gap: .4rem; align-items: center; color: var(--ink); }
 .grid-2-tables { display: grid; grid-template-columns: 3fr 2fr; gap: 1rem; margin-top: .6rem; align-items: start; }
 @media (max-width: 800px) { .grid-2-tables { grid-template-columns: 1fr; } }
+
+.settings-tabs { margin-bottom: .9rem; }
+.settings-tabs .chip { font-size: .95rem; padding: .35rem .95rem; }

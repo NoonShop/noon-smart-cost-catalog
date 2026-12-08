@@ -78,7 +78,7 @@ export default function App() {
     case 'noon-tools': page = <NoonTools tab={param || 'restock'} profile={profile} />; break
     case 'import': page = <Import profile={profile} />; break
     case 'exports': page = <Exports />; break
-    case 'settings': page = <Settings profile={profile} />; break
+    case 'settings': page = <Settings key={param} tab={param} profile={profile} />; break
     default: page = <Dashboard profile={profile} />
   }
   const active = section === 'product' ? 'catalog' : section

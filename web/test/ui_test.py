@@ -213,11 +213,16 @@ with sync_playwright() as pw:
     assert p.locator("[aria-label='تقرير تاريخ التعديلات']").count() == 0
     p.screenshot(path=f"{OUT}/08_exports.png")
     # settings
-    p.goto(URL + "#/settings"); p.wait_for_selector("text=المستخدمون والصلاحيات")
+    p.goto(URL + "#/settings"); p.wait_for_selector(".pricing-settings")   # opens on the pricing tab
+    assert p.locator(".settings-tabs button").all_inner_texts() == ["التسعير", "مشترو فريق Noon", "المستخدمون والصلاحيات"]
+    assert p.locator("h2:has-text('مشترو')").count() == 0 and p.locator("h2:has-text('المستخدمون')").count() == 0, "one section per tab"
+    p.click(".settings-tabs button:has-text('المستخدمون')"); p.wait_for_selector("h2:has-text('المستخدمون والصلاحيات')")
     p.click("tr:has-text('new.member') button:has-text('تفعيل')"); p.wait_for_selector("text=تم تحديث")
+    p.click(".settings-tabs button:has-text('مشترو')"); p.wait_for_selector("input[aria-label='اسم مشتري جديد']")
     p.fill("input[aria-label='اسم مشتري جديد']", "مشتري جديد"); p.click("text=إضافة"); p.wait_for_selector("td:has-text('مشتري جديد')")
     p.screenshot(path=f"{OUT}/09_settings.png", full_page=True)
     # invite an editor with chosen permissions (email sent)
+    p.click(".settings-tabs button:has-text('المستخدمون')"); p.wait_for_selector(".invite-form")
     p.fill(".invite-form input[type=email]", "Ali@Example.com"); p.fill(".invite-form label:has-text('الاسم') input", "علي")
     p.select_option("select[aria-label='صلاحية المدعو']", "editor")
     assert p.locator(".invite-form .perm-item").count() == 7
@@ -413,8 +418,10 @@ with sync_playwright() as pw:
     assert pv.locator(".edit-pen").count() == 0 and pv.locator("form.inline-edit").count() == 0, "viewer: no pencils"
     pv.goto(URL + "#/import"); pv.wait_for_selector("text=ليس لديك صلاحية استيراد")
     assert pv.locator("button:has-text('تعديل الفئة / الحجم / الضريبة')").count() == 0, "viewer: no pricing corrections"
-    pv.goto(URL + "#/settings"); pv.wait_for_selector("text=صلاحياتك"); assert pv.locator(".invite-form").count() == 0
-    pv.wait_for_selector(".pricing-settings input"); assert pv.locator(".pricing-settings input:not([disabled])").count() == 0, "viewer: settings read-only"
+    pv.goto(URL + "#/settings/access"); pv.wait_for_selector("h2:has-text('صلاحياتك')"); assert pv.locator(".invite-form").count() == 0
+    assert pv.locator(".settings-tabs button:has-text('المستخدمون')").count() == 0
+    pv.goto(URL + "#/settings/users"); pv.wait_for_selector(".pricing-settings input")   # not theirs → pricing
+    assert pv.locator(".pricing-settings input:not([disabled])").count() == 0, "viewer: settings read-only"
     assert pv.locator(".pricing-settings button.btn-primary").count() == 0
     # editor with limited permissions: only matching pencils / buttons
     pe = page_with(b, {"mockRole": "editor", "mockPerms": '["edit_quantity_discount"]'}); pe.wait_for_selector(".stat-value")
@@ -425,7 +432,7 @@ with sync_playwright() as pw:
     assert pe.locator("button:has-text('مزامنة المنتج')").count() == 0
     pe.wait_for_selector(".pricing-panel .price-value")
     assert pe.locator("button:has-text('تعديل الفئة / الحجم / الضريبة')").count() == 0, "editor without «edit details»"
-    pe.goto(URL + "#/settings"); pe.wait_for_selector("text=صلاحياتك"); wait_text(pe, "main", "تعديل عدد القطع والخصم")
+    pe.goto(URL + "#/settings/access"); pe.wait_for_selector("h2:has-text('صلاحياتك')"); wait_text(pe, "main", "تعديل عدد القطع والخصم")
     # Noon team tools: an editor can read the lists but not change the settings
     pe.goto(URL + "#/noon-tools/restock"); pe.wait_for_selector("table tbody tr")
     assert pe.locator(".tool-settings button:has-text('تعديل')").count() == 0, "editor can't change restock settings"
