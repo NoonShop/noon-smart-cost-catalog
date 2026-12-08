@@ -691,7 +691,7 @@ export const teamTasksForSku = (sku) => delay(teamTaskRows.flatMap((t) => t.item
   .map((i) => ({ id: t.id, type: t.type, status: t.status, urgent: t.urgent, hold_reason: t.hold_reason, from_user: t.from_user, to_user: t.to_user,
     from_name: tName(t.from_user), to_name: tName(t.to_user), created_at: t.created_at, done_at: t.done_at, due_at: t.due_at, qty: i.qty, price: i.price, reason: i.reason, item_done: i.done }))))
 export const teamActivity = () => delay(teamEvents.slice().reverse().map((e) => ({ ...e, type: teamTaskRows.find((t) => t.id === e.task_id)?.type })))
-export const createTeamTask = ({ to, type, items, note, urgent, due }) => {
+export const createTeamTask = ({ to, type, items, note, urgent, due, sendAt }) => {
   if (!myTeam('team_send')) return teamFail('ليس لديك صلاحية: يبعت مهام للفريق')
   const m = teamPeople.find((x) => x.id === to)
   if (!m || !m.can_work) return teamFail('الشخص ده مش معاه صلاحية يستلم مهام')
@@ -700,8 +700,10 @@ export const createTeamTask = ({ to, type, items, note, urgent, due }) => {
   const dup = items.filter((x) => teamTaskRows.some((t) => t.to_user === to && t.type === type.trim() && t.status !== 'done'
     && t.items.some((i) => i.sku.toUpperCase() === x.sku.toUpperCase()))).map((x) => x.sku.toUpperCase())
   if (dup.length) return teamFail(`نفس المهمة لسه مفتوحة عند ${m.name}: ${dup.join('، ')}`)
+  const later = sendAt && Date.parse(sendAt) > Date.now() ? sendAt : null
   const t = seedTask({ from_user: 'u-1', to_user: to, type: type.trim(), note: note?.trim() || null, urgent: !!urgent, due_at: due, created_at: now(), status_at: now(),
-    items: items.map((x) => tItem(x.sku, x)) })
+    send_at: later, items: items.map((x) => tItem(x.sku, x)) })
+  if (later) teamEvents[teamEvents.length - 1].body = later
   return delay(t.id)
 }
 export const teamTaskAction = (id, action, body = null, to = null) => {
@@ -716,6 +718,10 @@ export const teamTaskAction = (id, action, body = null, to = null) => {
   if (action === 'delete') {
     if (!(admin || (isFrom && t.status === 'new'))) return teamFail('المسح للي بعت المهمة وهي لسه جديدة، أو للمدير')
     teamTaskRows.splice(teamTaskRows.indexOf(t), 1); tEvent(null, 'u-1', 'deleted', t.type, t.to_user); return delay()
+  }
+  if (t.send_at && Date.parse(t.send_at) > Date.now()) {
+    if (action !== 'send_now' || !(isFrom || admin)) return teamFail('المهمة دي لسه مجدولة ومتبعتتش')
+    set({ send_at: null, created_at: now(), status_at: now() }); tEvent(id, 'u-1', 'send_now', null, t.to_user); return delay()
   }
   if (['start', 'submit', 'hold', 'resume'].includes(action) && !(isTo || admin)) return teamFail('دي مش مهمتك')
   if (['approve', 'return', 'reopen'].includes(action) && !(isFrom || admin)) return teamFail('المراجعة للي بعت المهمة أو للمدير')

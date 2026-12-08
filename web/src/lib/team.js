@@ -26,12 +26,24 @@ export function addWorkHours(fromMs, hours) {
   return d.getTime()
 }
 
+// scheduled: sent later (0044) — not on the assignee's list yet, clock not started
+export const isScheduled = (t) => !!t.send_at && Date.parse(t.send_at) > Date.now()
+const startOf = (t) => Date.parse(t.send_at || t.created_at)
+
+// next work day (not Friday) at 9:00, skipping today
+export function nextWorkMorning(fromMs = Date.now(), skip = 1) {
+  const d = new Date(fromMs); d.setHours(START, 0, 0, 0)
+  let left = skip
+  while (left > 0) { d.setDate(d.getDate() + 1); if (isWorkDay(d)) left-- }
+  return d.getTime()
+}
+
 export const heldMs = (t) => Number(t.held_ms || 0) + (t.hold_at ? Math.max(0, Date.now() - Date.parse(t.hold_at)) : 0)
 export function deadlineOf(t) {
-  const base = t.due_at ? Date.parse(t.due_at) : addWorkHours(Date.parse(t.created_at), slaHours(t.type))
+  const base = t.due_at ? Date.parse(t.due_at) : addWorkHours(startOf(t), slaHours(t.type))
   return base + heldMs(t)
 }
-export const isOpen = (t) => t.status === 'new' || t.status === 'doing'
+export const isOpen = (t) => (t.status === 'new' || t.status === 'doing') && !isScheduled(t)
 export const isLate = (t) => isOpen(t) && !t.hold_at && Date.now() > deadlineOf(t)
 
 const rtf = new Intl.RelativeTimeFormat('ar-u-nu-latn', { numeric: 'auto' })
@@ -59,9 +71,12 @@ export function parseItems(text) {
   }).filter((x) => x.sku)
 }
 
+const whenFmt = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+export const when = (v) => (v ? whenFmt.format(new Date(v)) : '—')
 export function eventText(e, name) {
   switch (e.kind) {
-    case 'created': return `بعت المهمة لـ ${name(e.to_user)}`
+    case 'created': return e.body ? `جدول المهمة لـ ${name(e.to_user)} تتبعت ${when(e.body)}` : `بعت المهمة لـ ${name(e.to_user)}`
+    case 'send_now': return 'بعت المهمة المجدولة دلوقتي'
     case 'start': return 'استلمها وبدأ'
     case 'submit': return 'سلّمها للمراجعة'
     case 'done': return 'خلّصها'

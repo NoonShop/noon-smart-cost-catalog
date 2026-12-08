@@ -67,3 +67,17 @@
 /* product page: tasks on this SKU */
 .sku-tasks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .4rem; }
 .sku-tasks li { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; font-size: .9rem; }
+
+/* composer pickers: «المطلوب» and «إمتى تتبعت؟» as tappable options instead of a dropdown */
+.pick-field { border: 0; padding: 0; margin: 0 0 .7rem; min-width: 0; }
+.pick-field legend { padding: 0; margin-bottom: .35rem; font-size: .88rem; color: var(--ink-2); }
+.pick-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; }
+.pick-row { display: flex; flex-wrap: wrap; gap: .4rem; }
+.pick { font: inherit; font-size: .9rem; text-align: start; padding: .5rem .7rem; border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+  background: #fff; color: var(--ink); cursor: pointer; }
+.pick:hover { border-color: var(--ink-2); }
+.pick.on { border-color: var(--ink); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--ink); font-weight: 600; }
+.pick-field input { margin-top: .45rem; width: 100%; }
+.pick-field .small { display: block; margin-top: .35rem; }
+.task-st.st-scheduled { background: #e9eef2; color: #3d5566; }
+.task-card.tone-scheduled { border-inline-start-color: #8aa0b0; border-inline-start-style: dashed; }

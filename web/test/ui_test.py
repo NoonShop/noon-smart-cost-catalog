@@ -505,7 +505,8 @@ with sync_playwright() as pw:
     # send a new task: duplicates are refused, then it shows under «اللي بعتّه»
     p.click("button:has-text('+ مهمة جديدة')"); p.wait_for_selector(".composer")
     assert p.locator(".composer button[type=submit]").is_disabled()
-    p.select_option(".composer select", label="عبدالله الوراقي"); p.fill(".composer input[list=task-types]", "تخزين")
+    p.select_option(".composer select", label="عبدالله الوراقي"); p.click(".composer .pick:has-text('تخزين')")
+    assert p.locator(".composer .pick-grid .pick.on").count() == 1
     p.fill(".composer textarea >> nth=0", "N81001X | 5\nN81009X | 12 | 30 | وصل جديد")
     wait_text(p, ".composer", "2 منتج")
     p.click(".composer button[type=submit]"); wait_text(p, ".composer .alert-bad", "لسه مفتوحة")
@@ -516,6 +517,21 @@ with sync_playwright() as pw:
     sent = p.locator(".task-card:has-text('N81009X')"); sent.wait_for()
     assert sent.locator(".badge:has-text('عاجل')").count() == 1
     assert "منتج تجريبي رقم 10" in sent.inner_text(), "SKU matched to the catalog name"
+    # schedule one for the next work morning: waits on my side, then «ابعتها دلوقتي»
+    p.click("button:has-text('+ مهمة جديدة')"); p.wait_for_selector(".composer")
+    p.select_option(".composer select", label="حسين شوقي"); p.click(".composer .pick:has-text('حاجة تانية')")
+    p.fill(".composer .pick-field input", "تصوير منتجات"); p.fill(".composer textarea >> nth=0", "N81020X")
+    p.click(".composer .pick:has-text('أول يوم شغل الصبح')"); wait_text(p, ".composer", "ولحد ساعتها مش هتظهر عنده")
+    assert p.inner_text(".composer button[type=submit]") == "جدول المهمة"
+    p.click(".composer .pick:has-text('ميعاد تختاره')"); p.fill(".composer input[type=datetime-local]", "2020-01-01T09:00")
+    wait_text(p, ".composer", "اختار ميعاد جاي"); assert p.locator(".composer button[type=submit]").is_disabled()
+    p.click(".composer .pick:has-text('أول يوم شغل الصبح')")
+    p.screenshot(path=f"{OUT}/43_team_schedule.png")
+    p.click(".composer button[type=submit]"); p.wait_for_selector(".composer", state="detached")
+    sch = p.locator(".task-card:has-text('تصوير منتجات')"); sch.wait_for()
+    assert sch.locator(".badge:has-text('مجدولة')").count() == 1 and "هتتبعت" in sch.inner_text()
+    sch.locator("button:has-text('ابعتها دلوقتي')").click()   # the new task opens by itself
+    sch.locator(".badge:has-text('جديد')").wait_for(); sch.locator("text=بعت المهمة المجدولة دلوقتي").wait_for()
     # manager view + log
     p.click(".page-tabs button:has-text('المتابعة')"); p.wait_for_selector("text=حِمل كل واحد")
     assert p.locator("table tbody tr").count() == 3, "workers only (viewer excluded)"

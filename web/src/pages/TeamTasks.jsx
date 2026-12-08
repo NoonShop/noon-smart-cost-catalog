@@ -3,7 +3,8 @@ import { teamMembers, teamTasks, teamActivity, createTeamTask, teamTaskAction, t
 import { useLoad, Loading, ErrorBox, Empty, Stat, go, canEdit, can } from '../ui.jsx'
 import { dateTime, day, errorText } from '../lib/format.js'
 import {
-  TASK_TYPES, TASK_STATUS, HOLD_REASONS, deadlineOf, isLate, isOpen, heldMs, ago, duration, parseItems, eventText,
+  TASK_TYPES, TASK_STATUS, HOLD_REASONS, deadlineOf, isLate, isOpen, isScheduled, heldMs, ago, duration, parseItems, eventText,
+  nextWorkMorning, when,
 } from '../lib/team.js'
 import './TeamTasks.css'
 
@@ -97,9 +98,9 @@ function Today({ tasks, ctx }) {
 }
 
 // ---------------------------------------------------------------- all tasks with filters
-const FILTERS = [['open', 'مفتوحة'], ['late', 'متأخرة'], ['hold', 'في الانتظار'], ['review', 'للمراجعة'], ['done', 'خلصت'], ['all', 'الكل']]
+const FILTERS = [['open', 'مفتوحة'], ['late', 'متأخرة'], ['hold', 'في الانتظار'], ['review', 'للمراجعة'], ['scheduled', 'مجدولة'], ['done', 'خلصت'], ['all', 'الكل']]
 const filterOf = {
-  open: (t) => isOpen(t), late: isLate, hold: (t) => !!t.hold_at, review: (t) => t.status === 'review', done: (t) => t.status === 'done', all: () => true,
+  open: (t) => isOpen(t), late: isLate, scheduled: isScheduled, hold: (t) => !!t.hold_at, review: (t) => t.status === 'review', done: (t) => t.status === 'done', all: () => true,
 }
 function AllTasks({ tasks, ctx }) {
   const [f, setF] = useState('open')
@@ -146,11 +147,12 @@ function TaskCard({ t, ctx, startOpen }) {
   const [text, setText] = useState('')
   const [comment, setComment] = useState('')
   const late = isLate(t)
+  const sched = isScheduled(t)
   const isTo = t.to_user === ctx.me; const isFrom = t.from_user === ctx.me
   const worker = ctx.writer && (isTo || ctx.manage)
   const reviewer = ctx.writer && (isFrom || ctx.manage)
   const doneItems = t.items.filter((i) => i.done).length
-  const tone = t.status === 'done' ? 'done' : late ? 'late' : t.hold_at ? 'hold' : t.status === 'review' ? 'review' : t.urgent ? 'urgent' : t.status
+  const tone = sched ? 'scheduled' : t.status === 'done' ? 'done' : late ? 'late' : t.hold_at ? 'hold' : t.status === 'review' ? 'review' : t.urgent ? 'urgent' : t.status
 
   async function act(action, body = null, to = null) {
     setBusy(true); setErr(null)
@@ -171,7 +173,7 @@ function TaskCard({ t, ctx, startOpen }) {
       <button type="button" className="task-head" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         <div className="task-title">
           <strong>{t.type}</strong>
-          <span className={`badge task-st st-${t.status}`}>{TASK_STATUS[t.status]}</span>
+          {sched ? <span className="badge task-st st-scheduled">مجدولة</span> : <span className={`badge task-st st-${t.status}`}>{TASK_STATUS[t.status]}</span>}
           {t.urgent && t.status !== 'done' && <span className="badge badge-urgent">عاجل</span>}
           {late && <span className="badge badge-bad">متأخرة</span>}
           {t.hold_at && <span className="badge badge-hold">انتظار: {t.hold_reason}</span>}
@@ -183,6 +185,7 @@ function TaskCard({ t, ctx, startOpen }) {
           {t.items.length > 0 && <span>{t.items.length} منتج{doneItems ? ` (${doneItems} خلص)` : ''}</span>}
           {isOpen(t) && <span className={late ? 'bad-text' : ''}>{t.due_at ? 'مطلوبة قبل' : 'المهلة'} {dateTime(deadlineOf(t))}</span>}
           {t.status === 'done' && <span>خلصت {ago(t.done_at)}</span>}
+          {sched && <span className="strong">هتتبعت {when(t.send_at)}</span>}
         </div>
       </button>
 
@@ -211,7 +214,13 @@ function TaskCard({ t, ctx, startOpen }) {
             </div>
           )}
 
-          {ctx.writer && (
+          {ctx.writer && sched && (
+            <div className="task-actions">
+              {(isFrom || ctx.manage) && <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => act('send_now')}>ابعتها دلوقتي</button>}
+              {(isFrom || ctx.manage) && <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => setForm('delete')}>امسح</button>}
+            </div>
+          )}
+          {ctx.writer && !sched && (
             <div className="task-actions">
               {worker && t.status === 'new' && !t.hold_at && <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => act('start')}>ابدأ</button>}
               {worker && isOpen(t) && <button type="button" className={`btn btn-sm ${t.status === 'doing' ? 'btn-primary' : ''}`} disabled={busy} onClick={() => act('done')}>خلصت</button>}
@@ -292,22 +301,33 @@ function TaskCard({ t, ctx, startOpen }) {
 }
 
 // ---------------------------------------------------------------- new task
+const pad = (n) => String(n).padStart(2, '0')
+const localInput = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}` }
+const WHEN = [['now', 'دلوقتي'], ['tomorrow', 'أول يوم شغل الصبح'], ['after', 'اليوم اللي بعده'], ['pick', 'ميعاد تختاره']]
+
 function Composer({ initial, ctx, onClose, onSent }) {
   const workers = ctx.members.filter((m) => m.can_work)
   const [to, setTo] = useState('')
   const [type, setType] = useState('')
+  const [otherType, setOtherType] = useState(false)
   const [itemsText, setItemsText] = useState(initial.sku ? `${initial.sku} | ` : '')
   const [urgent, setUrgent] = useState(false)
   const [due, setDue] = useState('')
   const [note, setNote] = useState('')
+  const [whenKey, setWhenKey] = useState('now')
+  const [pickAt, setPickAt] = useState(() => localInput(nextWorkMorning()))
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
   const items = parseItems(itemsText)
+  const sendAt = whenKey === 'tomorrow' ? nextWorkMorning(Date.now(), 1) : whenKey === 'after' ? nextWorkMorning(Date.now(), 2)
+    : whenKey === 'pick' && pickAt ? new Date(pickAt).getTime() : null
+  const pickTooSoon = whenKey === 'pick' && (!sendAt || sendAt <= Date.now())
+
   async function submit(e) {
     e.preventDefault(); setBusy(true); setErr(null)
     try {
       const id = await createTeamTask({ to, type: type.trim(), items, note: note.trim() || null, urgent,
-        due: due ? new Date(`${due}T17:00:00`).toISOString() : null })
+        due: due ? new Date(`${due}T17:00:00`).toISOString() : null, sendAt: sendAt ? new Date(sendAt).toISOString() : null })
       onSent(id)
     } catch (e2) { setErr(e2) } finally { setBusy(false) }
   }
@@ -325,15 +345,36 @@ function Composer({ initial, ctx, onClose, onSent }) {
             {workers.map((m) => <option key={m.id} value={m.id}>{m.name}{m.is_me ? ' (أنا)' : ''}</option>)}
           </select>
         </label>
-        <label className="field">المطلوب
-          <input list="task-types" value={type} onChange={(e) => setType(e.target.value)} placeholder="اختار من القايمة أو اكتب" required maxLength={80} />
-          <datalist id="task-types">{TASK_TYPES.map((x) => <option key={x} value={x} />)}</datalist>
-        </label>
+        <fieldset className="field pick-field">
+          <legend>المطلوب</legend>
+          <div className="pick-grid" role="radiogroup" aria-label="المطلوب">
+            {TASK_TYPES.filter((x) => x !== 'أخرى').map((x) => (
+              <button key={x} type="button" role="radio" aria-checked={!otherType && type === x}
+                className={!otherType && type === x ? 'pick on' : 'pick'} onClick={() => { setOtherType(false); setType(x) }}>{x}</button>
+            ))}
+            <button type="button" role="radio" aria-checked={otherType} className={otherType ? 'pick on' : 'pick'}
+              onClick={() => { setOtherType(true); setType('') }}>حاجة تانية…</button>
+          </div>
+          {otherType && <input value={type} onChange={(e) => setType(e.target.value)} placeholder="اكتب المطلوب" maxLength={80} autoFocus aria-label="المطلوب" />}
+        </fieldset>
         <label className="field">المنتجات
-          <textarea rows={6} dir="auto" value={itemsText} onChange={(e) => setItemsText(e.target.value)}
+          <textarea rows={5} dir="auto" value={itemsText} onChange={(e) => setItemsText(e.target.value)}
             placeholder={'كل منتج في سطر:\nSKU | الكمية | السعر | السبب\nأو الزق من إكسل على طول'} />
           <span className="muted small">{items.length} منتج. الكمية والسعر والسبب اختياري، والـ SKU بيتعرف من الكتالوج.</span>
         </label>
+        <fieldset className="field pick-field">
+          <legend>إمتى تتبعت؟</legend>
+          <div className="pick-row" role="radiogroup" aria-label="إمتى تتبعت؟">
+            {WHEN.map(([k, l]) => (
+              <button key={k} type="button" role="radio" aria-checked={whenKey === k} className={whenKey === k ? 'pick on' : 'pick'}
+                onClick={() => setWhenKey(k)}>{l}</button>
+            ))}
+          </div>
+          {whenKey === 'pick' && <input type="datetime-local" value={pickAt} min={localInput(Date.now())} onChange={(e) => setPickAt(e.target.value)} aria-label="يوم ووقت الإرسال" />}
+          <span className={`small ${pickTooSoon ? 'bad-text' : 'muted'}`}>
+            {pickTooSoon ? 'اختار ميعاد جاي' : sendAt ? `هتوصل لـ ${to ? ctx.name(to) : 'العضو'} ${when(sendAt)}، ولحد ساعتها مش هتظهر عنده.` : 'هتوصل على طول.'}
+          </span>
+        </fieldset>
         <div className="field-row">
           <label className="field">مطلوبة قبل (اختياري)
             <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
@@ -344,8 +385,8 @@ function Composer({ initial, ctx, onClose, onSent }) {
           <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} placeholder="مثلاً: الصور اتغيرت، أو السعر الجديد" />
         </label>
         {err && <div className="alert alert-bad">{errorText(err)}</div>}
-        <button type="submit" className="btn btn-primary btn-block" disabled={busy || !to || !type.trim() || (!items.length && !note.trim())}>
-          {busy ? 'جاري الإرسال…' : 'ابعت المهمة'}
+        <button type="submit" className="btn btn-primary btn-block" disabled={busy || !to || !type.trim() || pickTooSoon || (!items.length && !note.trim())}>
+          {busy ? 'جاري الإرسال…' : sendAt ? 'جدول المهمة' : 'ابعت المهمة'}
         </button>
       </form>
     </div>
@@ -374,6 +415,7 @@ function Manage({ tasks, ctx }) {
         <Stat label="متأخرة" value={late.length} tone={late.length ? 'bad' : undefined} />
         <Stat label="في الانتظار" value={held.length} tone={held.length ? 'warn' : undefined} />
         <Stat label="مستنية مراجعة" value={review.length} />
+        <Stat label="مجدولة" value={tasks.filter(isScheduled).length} />
         <Stat label="خلصت النهارده" value={doneToday} tone={doneToday ? 'ok' : undefined} />
       </div>
       <section className="card">

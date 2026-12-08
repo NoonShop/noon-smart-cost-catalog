@@ -194,3 +194,45 @@ end $$;
 reset role;
 select set_config('request.jwt.claim.role', '', false);
 \echo 'team permission tests passed'
+
+-- =====================================================================
+-- 0044: scheduled tasks
+-- =====================================================================
+select set_config('request.jwt.claim.role', 'authenticated', false),
+       set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+do $$
+declare v bigint; t public.team_tasks;
+begin
+  perform test.expect_error($q$ select public.create_team_task('00000000-0000-0000-0000-0000000000e2', 'أخرى', '[{"sku":"S1"}]', null, false, null, now() + interval '100 days') $q$, '90 يوم');
+  perform test.expect_error($q$ select public.create_team_task('00000000-0000-0000-0000-0000000000e2', 'أخرى', '[{"sku":"S1"}]', null, false, now() + interval '1 day', now() + interval '2 days') $q$, 'بعد ميعاد الإرسال');
+  v := public.create_team_task('00000000-0000-0000-0000-0000000000e2', 'أخرى', '[{"sku":"S1"}]', null, false, null, now() + interval '1 day');
+  perform set_config('test.task3', v::text, false);
+  select * into t from public.team_tasks where id = v;
+  assert t.send_at > now(), 'scheduled';
+  assert (select body from public.team_task_events where task_id = v and kind = 'created') is not null, 'created event carries the time';
+  -- a past time just sends it
+  v := public.create_team_task('00000000-0000-0000-0000-0000000000e2', 'أخرى', '[{"sku":"S2"}]', null, false, null, now() - interval '1 hour');
+  assert (select send_at from public.team_tasks where id = v) is null, 'past time = send now';
+  perform test.expect_error(format($q$ select public.team_task_action(%s, 'send_now') $q$, v), 'اتبعتت فعلًا');
+end $$;
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e2', false);
+do $$ begin
+  perform test.expect_error(format($q$ select public.team_task_action(%s, 'start') $q$, current_setting('test.task3')), 'لسه مجدولة');
+  perform test.expect_error(format($q$ select public.team_task_action(%s, 'send_now') $q$, current_setting('test.task3')), 'لسه مجدولة');
+  perform public.team_task_action(current_setting('test.task3')::bigint, 'comment', 'تمام');   -- comments are fine
+end $$;
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+do $$
+declare v bigint := current_setting('test.task3')::bigint;
+begin
+  perform public.team_task_action(v, 'send_now');
+  assert (select send_at is null and created_at > now() - interval '1 minute' from public.team_tasks where id = v), 'sent now: clock starts now';
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e2', false);
+select public.team_task_action(current_setting('test.task3')::bigint, 'start');
+reset role;
+select set_config('request.jwt.claim.role', '', false);
+\echo 'team schedule tests passed'

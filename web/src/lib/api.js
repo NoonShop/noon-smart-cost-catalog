@@ -134,8 +134,8 @@ export async function teamTasksForSku(sku) {
 export async function teamActivity(days = 14) {
   return check(await sb.rpc('team_activity', { p_days: days }))
 }
-export async function createTeamTask({ to, type, items, note = null, urgent = false, due = null }) {
-  return check(await sb.rpc('create_team_task', { p_to: to, p_type: type, p_items: items, p_note: note, p_urgent: urgent, p_due: due }))
+export async function createTeamTask({ to, type, items, note = null, urgent = false, due = null, sendAt = null }) {
+  return check(await sb.rpc('create_team_task', { p_to: to, p_type: type, p_items: items, p_note: note, p_urgent: urgent, p_due: due, p_send_at: sendAt }))
 }
 export async function teamTaskAction(id, action, body = null, to = null) {
   return check(await sb.rpc('team_task_action', { p_id: id, p_action: action, p_body: body, p_to: to }))
