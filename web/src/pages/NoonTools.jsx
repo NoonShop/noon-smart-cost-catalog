@@ -21,7 +21,7 @@ export default function NoonTools({ tab = 'restock', profile }) {
   return (
     <>
       <header className="page-head">
-        <h1>مهام فريق نون</h1>
+        <h1>قرارات المخزون</h1>
         <span className="muted">من بيانات نون اليومية وOdoo (قراءة بس) — الأسعار بالريال السعودي</span>
       </header>
       <div className="chips tools-tabs" role="tablist">
@@ -103,7 +103,7 @@ const rowLink = (sku) => ({
 const sum = (rows, f) => rows.reduce((a, r) => a + (Number(f(r)) || 0), 0)
 // numbers with a minus sign or a range keep their left-to-right order inside Arabic text
 const ltr = (v) => <bdi dir="ltr">{v}</bdi>
-const range = (a, b) => (a === b ? count(b) : ltr(`${count(a)}–${count(b)}`))
+const range = (a, b) => (a === b ? count(b) : <bdi dir="ltr" className="range">{`${count(a)}–${count(b)}`}</bdi>)
 
 // ---------------------------------------------------------------- 1. restock
 const RATE_BASIS = {

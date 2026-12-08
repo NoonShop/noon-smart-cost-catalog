@@ -28,3 +28,7 @@
 .lc-tip { position: absolute; top: 0; transform: translateX(-50%); background: #1f2430; color: #fff; padding: .35rem .6rem;
   border-radius: 6px; font-size: .78rem; pointer-events: none; white-space: nowrap; line-height: 1.5; }
 @media (max-width: 900px) { .tools-grid { grid-template-columns: 1fr; } }
+
+/* a range stays on one line; in a stat tile it is set a little smaller so it fits */
+.range { white-space: nowrap; }
+.stat-value .range { font-size: 0.8em; }
