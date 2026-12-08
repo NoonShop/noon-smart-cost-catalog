@@ -1,20 +1,24 @@
--- Read-only facts for planning (aggregates only, no product data)
+-- Read-only aggregates of the Noon team tools (counts and totals only), as a signed-in member
 \pset pager off
-select 'orders by status' as what, item_status, count(*), min(order_placed_at)::date, max(order_placed_at)::date, bool_or(is_fbn)
-  from public.noon_orders group by 2 order by 3 desc;
-select 'orders by warehouse' as what, warehouse_code, is_fbn, count(*) from public.noon_orders group by 2, 3 order by 4 desc limit 10;
-select 'ranges' as what,
-  (select min(day) from public.noon_daily_sales) sales_from, (select max(day) from public.noon_daily_sales) sales_to,
-  (select min(day) from public.noon_daily_stock) stock_from, (select max(day) from public.noon_daily_stock) stock_to,
-  (select count(distinct day) from public.noon_daily_stock) stock_days,
-  (select min(order_placed_at)::date from public.noon_orders) orders_from;
-select 'sales cols' as what, sum(gross_units) gross, sum(shipped_units) shipped, sum(cancelled_units) cancelled
-  from public.noon_daily_sales where day > current_date - 90;
-select 'orders 90d' as what, item_status, count(*) from public.noon_orders where order_placed_at > now() - interval '90 days' group by 2 order by 3 desc;
-select 'fee types' as what, transaction_type, count(*) from public.noon_item_fees group by 2 order by 3 desc limit 12;
-select 'stock today' as what, count(*) filter (where qty > 0) skus_with_stock, sum(qty) units,
-  sum(qty * p.final_cost) filter (where p.final_cost is not null) value, sum(qty) filter (where p.final_cost is null) units_no_cost
-  from public.noon_daily_stock s left join public.products p on upper(p.sku) = upper(s.sku)
- where s.day = (select max(day) from public.noon_daily_stock);
-select 'settings' as what, key, value from public.app_settings order by key;
-select 'transfers' as what, source, direction, count(*), min(done_at)::date, max(done_at)::date from public.odoo_noon_transfers group by 2, 3;
+select set_config('request.jwt.claim.role', 'authenticated', false),
+       set_config('request.jwt.claim.sub', (select id::text from public.profiles where role = 'admin' and active limit 1), false) \gset
+set role authenticated;
+\timing on
+select 'restock' as what, status, count(*), sum(need_min) need_min, sum(need_max) need_max, sum(transfer_qty) transfer,
+       sum(buy_qty) buy, round(sum(need_value)) need_value, round(sum(buy_value)) buy_value,
+       count(*) filter (where final_cost is null) no_cost, count(*) filter (where po_packs > 0) with_po
+  from public.restock_list() group by 2;
+select 'restock all' as what, status, rate_basis, count(*) from public.restock_list(true) group by 2, 3 order by 2, 3;
+select 'restock top10 by value' as what, round(need_value) v, need_max, stock, round(daily_rate, 2) rate, transfer_qty, buy_qty, po_packs
+  from public.restock_list() order by need_value desc nulls last limit 10;
+select 'inventory' as what, j->'day' day, j->'summary' summary, jsonb_array_length(j->'daily') daily_points,
+       jsonb_array_length(j->'monthly') months from (select public.noon_inventory(90) j) x;
+select 'inventory monthly' as what, m->>'month' month, m->>'units' units, m->>'value' value
+  from (select jsonb_array_elements(public.noon_inventory(90)->'monthly') m) x;
+select 'shortage' as what, sign(gap) dir, count(*), round(sum(gap)) pieces, round(sum(gap_value)) value,
+       min(from_day), max(to_day) from public.noon_shortage() group by 2;
+select 'shortage gap size' as what, case when gap_pct <= -50 then '<= -50%' when gap_pct <= -20 then '-50..-20%'
+       when gap_pct <= -5 then '-20..-5%' when gap_pct < 0 then '-5..0%' when gap_pct < 5 then '0..5%' else '>= 5%' end b, count(*)
+  from public.noon_shortage() group by 2 order by 2;
+select 'ads' as what, grp, count(*), sum(stock) units, round(sum(stock_value)) value from public.ad_candidates() group by 2;
+reset role;
