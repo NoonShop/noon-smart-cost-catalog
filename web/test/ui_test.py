@@ -64,11 +64,11 @@ with sync_playwright() as pw:
     b = pw.chromium.launch(executable_path=os.environ.get("CHROME", "/usr/bin/google-chrome"), args=["--no-sandbox"])
     p = page_with(b)
     p.wait_for_selector("text=لوحة المتابعة"); p.wait_for_selector(".stat-value")
-    p.wait_for_selector(".overview .ov-tile")
-    assert p.locator(".overview .ov-tile").count() == 13, "5 headline tiles + 8 issue tiles"
+    p.wait_for_selector(".overview .ov-kpi")
+    assert p.locator(".overview .ov-kpi").count() == 5 and p.locator(".overview .ov-issue").count() == 8, "5 headline cards + 8 issues"
     wait_text(p, ".overview", "مهام متأخرة"); wait_text(p, ".ov-movers", "أكبر نمو")
     p.screenshot(path=f"{OUT}/01_dashboard.png", full_page=True)
-    p.click(".ov-tile:has-text('التكلفة زادت')"); p.wait_for_selector(".page-tabs button[aria-selected=true]:has-text('زيادة التكلفة')")
+    p.click(".ov-issue:has-text('التكلفة زادت')"); p.wait_for_selector(".page-tabs button[aria-selected=true]:has-text('زيادة التكلفة')")
     p.goto(URL + "#/")
     # notifications bell: tasks for me, unread count, opens the task, browser-notification offer
     p.wait_for_selector(".bell-btn .bell-n")
