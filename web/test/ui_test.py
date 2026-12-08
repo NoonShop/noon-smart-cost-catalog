@@ -153,7 +153,7 @@ with sync_playwright() as pw:
     pen(p, "الخصم"); p.fill("form.inline-edit input[type=number]", "1"); save(p); p.wait_for_selector("text=تم حفظ الخصم")
     wait_text(p, ".page-head", "تكلفة معتمدة")
     # review page with candidates
-    p.goto(URL + "#/review"); p.wait_for_selector("text=مراجعة التكلفة"); p.wait_for_selector("table tbody tr")
+    p.goto(URL + "#/review"); p.wait_for_selector("text=مراجعة البيانات"); p.wait_for_selector("table tbody tr")
     p.locator("button:has-text('التفاصيل')").first.click(); p.wait_for_selector(".details-row")
     p.screenshot(path=f"{OUT}/05_review.png", full_page=True)
     # import

@@ -29,7 +29,7 @@ export default function Review() {
   return (
     <>
       <header className="page-head">
-        <h1>مراجعة التكلفة</h1>
+        <h1>مراجعة البيانات</h1>
         {data && <span className="muted">{data.rows.length} منتج</span>}
       </header>
       <div className="chips">

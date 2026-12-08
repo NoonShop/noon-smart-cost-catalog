@@ -15,7 +15,7 @@ const NoonTools = lazy(() => import('./pages/NoonTools.jsx'))   // loaded the fi
 const NAV = [
   { path: '', label: 'لوحة المتابعة', icon: '◧' },
   { path: 'catalog', label: 'الكتالوج', icon: '▤' },
-  { path: 'review', label: 'مراجعة التكلفة', icon: '⚑' },
+  { path: 'review', label: 'مراجعة البيانات', icon: '⚑' },
   { path: 'noon-tools', label: 'مهام فريق نون', icon: '◫' },
   { path: 'import', label: 'استيراد كتالوج Noon', icon: '⇪', perm: 'import' },
   { path: 'exports', label: 'التقارير والتصدير', icon: '⇩' },
