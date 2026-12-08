@@ -24,7 +24,7 @@ export default function NoonTools({ tab = 'restock', profile }) {
         <h1>قرارات المخزون</h1>
         <span className="muted">من بيانات نون اليومية وOdoo (قراءة بس) — الأسعار بالريال السعودي</span>
       </header>
-      <div className="chips tools-tabs" role="tablist">
+      <div className="chips page-tabs tools-tabs" role="tablist">
         {TABS.map(([k, label]) => (
           <button key={k} role="tab" aria-selected={active === k} className={active === k ? 'chip active' : 'chip'}
             onClick={() => go(`noon-tools/${k}`)}>{label}</button>

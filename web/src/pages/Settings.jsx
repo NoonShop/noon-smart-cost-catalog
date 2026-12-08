@@ -13,7 +13,7 @@ export default function Settings({ profile, tab }) {
   return (
     <>
       <header className="page-head"><h1>الإعدادات</h1></header>
-      <div className="chips settings-tabs" role="tablist">
+      <div className="chips page-tabs settings-tabs" role="tablist">
         {tabs.map(([k, label]) => (
           <button key={k} role="tab" aria-selected={active === k} className={active === k ? 'chip active' : 'chip'}
             onClick={() => go(`settings/${k}`)}>{label}</button>

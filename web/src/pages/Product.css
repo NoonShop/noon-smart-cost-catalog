@@ -6,7 +6,7 @@
   display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0;
   border: 1px solid transparent; border-radius: 6px; background: transparent; color: #8a93a3; cursor: pointer;
 }
-.edit-pen:hover { background: #f3f4f6; border-color: var(--line); color: #1b5fc1; }
+.edit-pen:hover { background: #f3f4f6; border-color: var(--line); color: var(--link); }
 .kv dd.kv-editing { grid-column: 1 / -1; }
 .inline-edit {
   background: #fbfbfc; border: 1px solid var(--line); border-radius: 10px; padding: .75rem .8rem .7rem; margin: .1rem 0 .3rem;
