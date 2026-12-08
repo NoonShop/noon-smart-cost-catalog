@@ -1,0 +1,17 @@
+name: Database facts
+
+# Read-only aggregates used for planning new screens (counts and date ranges only).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  facts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: psql "$DATABASE_URL" -X -f db/diagnostics/facts.sql
