@@ -647,3 +647,96 @@ export const inviteUser = ({ email, fullName, role: r, permissions }) => {
   return delay({ ok: true, emailed: true, message: found ? `اتبعتت الدعوة تاني لـ ${email}` : `اتبعتت دعوة لـ ${email}` })
 }
 export const accessLog = () => delay(role === 'admin' ? accessLogRows : [])
+
+// ------------------------------------------------------------------ team tasks (mirrors 0042)
+const teamPeople = [
+  { id: 'u-1', name: 'Osama', role },
+  { id: 't-abd', name: 'عبدالله الوراقي', role: 'editor' },
+  { id: 't-hus', name: 'حسين شوقي', role: 'editor' },
+  { id: 't-ali', name: 'علي الزناري', role: 'viewer' },
+]
+const tName = (id) => teamPeople.find((m) => m.id === id)?.name || 'عضو'
+const hoursAgo = (h) => new Date(Date.now() - h * 3600e3).toISOString()
+let ttId = 0; let tiId = 0; let teId = 0
+const teamTaskRows = []
+const teamEvents = []
+function tItem(sku, o = {}) {
+  const p = products.find((x) => x.sku.toUpperCase() === sku.toUpperCase())
+  return { id: ++tiId, sku, qty: o.qty ?? null, price: o.price ?? null, reason: o.reason ?? null, done: !!o.done, product_name: p?.product_name ?? null, product_sku: p?.sku ?? null }
+}
+function tEvent(task_id, actor, kind, body = null, to_user = null, at = now()) {
+  teamEvents.push({ id: ++teId, task_id, actor, kind, body, to_user, created_at: at })
+}
+function seedTask(o) {
+  const t = { id: ++ttId, from_user: 'u-1', to_user: 't-abd', type: 'تخزين', note: null, urgent: false, due_at: null, status: 'new', hold_reason: null,
+    hold_at: null, held_ms: 0, returned_count: 0, created_at: hoursAgo(2), updated_at: now(), status_at: hoursAgo(2), status_by: null, done_at: null, ...o, items: o.items || [] }
+  teamTaskRows.push(t); tEvent(t.id, t.from_user, 'created', null, t.to_user, t.created_at)
+  return t
+}
+seedTask({ to_user: 'u-1', from_user: 't-abd', type: 'سحب وإعادة إضافة', urgent: true, created_at: hoursAgo(30), items: [tItem('N40292817A', { qty: '10', reason: 'السعر اتغير' }), tItem('N50011223A')] })
+seedTask({ to_user: 'u-1', from_user: 't-hus', type: 'منتج جديد', note: 'الصور في الدرايف', created_at: hoursAgo(1), items: [tItem('N81000X'), tItem('NEW-SKU-1')] })
+seedTask({ to_user: 't-abd', type: 'تخزين', status: 'doing', created_at: hoursAgo(5), items: [tItem('N81001X', { qty: '24' })] })
+seedTask({ to_user: 't-hus', type: 'تحديث بيانات', status: 'review', created_at: hoursAgo(20), items: [tItem('N60000001A')] })
+seedTask({ to_user: 't-abd', type: 'إضافة من المستودع', hold_at: hoursAgo(3), hold_reason: 'مستني المورد', created_at: hoursAgo(26), items: [tItem('N81002X')] })
+seedTask({ to_user: 't-hus', type: 'تخزين', status: 'done', done_at: hoursAgo(4), created_at: hoursAgo(28), items: [tItem('N81003X', { done: true })] })
+
+const teamJson = (t) => ({ ...t, events: teamEvents.filter((e) => e.task_id === t.id) })
+const teamFail = (m) => fail(m)
+const isTeamWriter = () => role === 'admin' || role === 'editor'
+export const teamMembers = () => delay(teamPeople.map((m) => ({ id: m.id, name: m.name, role: m.role, is_me: m.id === 'u-1' })))
+export const teamTasks = () => delay(teamTaskRows.filter((t) => t.status !== 'done' || Date.parse(t.done_at) > Date.now() - 30 * 864e5)
+  .sort((a, b) => b.created_at.localeCompare(a.created_at)).map(teamJson))
+export const teamTasksForSku = (sku) => delay(teamTaskRows.flatMap((t) => t.items.filter((i) => i.sku.toUpperCase() === sku.toUpperCase())
+  .map((i) => ({ id: t.id, type: t.type, status: t.status, urgent: t.urgent, hold_reason: t.hold_reason, from_user: t.from_user, to_user: t.to_user,
+    from_name: tName(t.from_user), to_name: tName(t.to_user), created_at: t.created_at, done_at: t.done_at, due_at: t.due_at, qty: i.qty, price: i.price, reason: i.reason, item_done: i.done }))))
+export const teamActivity = () => delay(teamEvents.slice().reverse().map((e) => ({ ...e, type: teamTaskRows.find((t) => t.id === e.task_id)?.type })))
+export const createTeamTask = ({ to, type, items, note, urgent, due }) => {
+  if (!isTeamWriter()) return teamFail('ليس لديك صلاحية لهذه العملية')
+  const m = teamPeople.find((x) => x.id === to)
+  if (!m || m.role === 'viewer') return teamFail('الشخص ده مش عضو شغّال في الفريق (لازم يكون مدير أو محرر)')
+  if (!type?.trim()) return teamFail('اكتب المطلوب')
+  if (!items.length && !note?.trim()) return teamFail('ضيف منتج واحد على الأقل أو اكتب ملاحظة')
+  const dup = items.filter((x) => teamTaskRows.some((t) => t.to_user === to && t.type === type.trim() && t.status !== 'done'
+    && t.items.some((i) => i.sku.toUpperCase() === x.sku.toUpperCase()))).map((x) => x.sku.toUpperCase())
+  if (dup.length) return teamFail(`نفس المهمة لسه مفتوحة عند ${m.name}: ${dup.join('، ')}`)
+  const t = seedTask({ from_user: 'u-1', to_user: to, type: type.trim(), note: note?.trim() || null, urgent: !!urgent, due_at: due, created_at: now(), status_at: now(),
+    items: items.map((x) => tItem(x.sku, x)) })
+  return delay(t.id)
+}
+export const teamTaskAction = (id, action, body = null, to = null) => {
+  if (!isTeamWriter()) return teamFail('ليس لديك صلاحية لهذه العملية')
+  const t = teamTaskRows.find((x) => x.id === id)
+  if (!t) return teamFail('المهمة دي مش موجودة')
+  const admin = role === 'admin'; const isTo = t.to_user === 'u-1'; const isFrom = t.from_user === 'u-1'
+  const held = t.held_ms + (t.hold_at ? Date.now() - Date.parse(t.hold_at) : 0)
+  const set = (o) => Object.assign(t, o, { updated_at: now() })
+  const st = (s, o = {}) => set({ status: s, status_at: now(), status_by: 'u-1', ...o })
+  if (action === 'comment') { if (!body?.trim()) return teamFail('اكتب التعليق'); tEvent(id, 'u-1', 'comment', body.trim()); return delay() }
+  if (action === 'delete') {
+    if (!(admin || (isFrom && t.status === 'new'))) return teamFail('المسح للي بعت المهمة وهي لسه جديدة، أو للمدير')
+    teamTaskRows.splice(teamTaskRows.indexOf(t), 1); tEvent(null, 'u-1', 'deleted', t.type, t.to_user); return delay()
+  }
+  if (['start', 'submit', 'hold', 'resume'].includes(action) && !(isTo || admin)) return teamFail('دي مش مهمتك')
+  if (['approve', 'return', 'reopen'].includes(action) && !(isFrom || admin)) return teamFail('المراجعة للي بعت المهمة أو للمدير')
+  if (action === 'start') st('doing')
+  else if (action === 'submit') st('review', { held_ms: held, hold_at: null, hold_reason: null })
+  else if (action === 'done') st('done', { done_at: now(), held_ms: held, hold_at: null, hold_reason: null })
+  else if (action === 'approve') st('done', { done_at: now() })
+  else if (action === 'return') { if (!body?.trim()) return teamFail('اكتب إيه اللي محتاج يتعدل'); st('doing', { returned_count: t.returned_count + 1 }) }
+  else if (action === 'hold') { if (!body) return teamFail('اختار سبب الانتظار'); set({ hold_at: now(), hold_reason: body }) }
+  else if (action === 'resume') { body = `${Math.round((Date.now() - Date.parse(t.hold_at)) / 60000)} دقيقة`; set({ held_ms: held, hold_at: null, hold_reason: null }) }
+  else if (action === 'reassign') {
+    const m = teamPeople.find((x) => x.id === to)
+    if (!m || m.role === 'viewer' || to === t.to_user) return teamFail('اختار حد تاني')
+    st('new', { to_user: to, held_ms: held, hold_at: null, hold_reason: null })
+  } else if (action === 'reopen') st('doing', { done_at: null })
+  else return teamFail('إجراء مش معروف')
+  tEvent(id, 'u-1', action, body, action === 'reassign' ? to : null)
+  return delay()
+}
+export const teamTaskItemDone = (itemId, done) => {
+  const t = teamTaskRows.find((x) => x.items.some((i) => i.id === itemId))
+  if (!t || !(t.to_user === 'u-1' || role === 'admin')) return teamFail('دي مش مهمتك')
+  t.items.find((i) => i.id === itemId).done = done
+  return delay()
+}

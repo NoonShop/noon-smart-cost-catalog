@@ -8,6 +8,7 @@ import { useLoad, Loading, ErrorBox, Notice, StatusBadge, Empty, can } from '../
 import Candidates from './Candidates.jsx'
 import ProductSync from './ProductSync.jsx'
 import NoonProductSync from './NoonProductSync.jsx'
+import ProductTasks from './ProductTasks.jsx'
 import NoonPanel from './NoonPanel.jsx'
 import PricingPanel from './PricingPanel.jsx'
 import MovementPanel from './MovementPanel.jsx'
@@ -145,6 +146,7 @@ export default function Product({ sku, profile }) {
       <PricingPanel key={`price-${p.sku}-${p.final_cost}-${p.quantity}-${p.noon_price}-${noonV}`} sku={p.sku} profile={profile} quantity={p.quantity} />
       <MovementPanel key={`move-${p.sku}-${noonV}`} sku={p.sku} />
       <NoonPanel key={`noon-${p.sku}-${noonV}`} sku={p.sku} productName={p.product_name} />
+      <ProductTasks key={`tasks-${p.sku}`} sku={p.sku} profile={profile} />
 
       {lastRun?.details?.candidates && (
         <section className="card">

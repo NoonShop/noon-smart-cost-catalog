@@ -1,0 +1,139 @@
+-- =====================================================================
+-- Tests for 0042: team tasks (send, work, review, hold, reassign, permissions, duplicates, product link).
+-- Users from test 10: admin a1, editor e1, viewer f1; test 13 adds editor2; c1 (new here) stays inactive.
+-- =====================================================================
+\set ON_ERROR_STOP 1
+\pset tuples_only on
+set client_min_messages = warning;
+reset role;
+insert into public.products (sku, product_name) values ('TT1', 'Team task product') on conflict do nothing;
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000c1', 'inactive-team@test');   -- stays inactive
+
+select set_config('request.jwt.claim.role', 'authenticated', false),
+       set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);  -- admin sends
+set role authenticated;
+
+do $$
+declare v_id bigint; v_editor uuid := '00000000-0000-0000-0000-0000000000e1'; j jsonb;
+begin
+  -- the team: active users only, viewer last
+  assert (select count(*) from public.team_task_members()) >= 3, 'active members listed';
+  assert not exists (select 1 from public.team_task_members() where id = '00000000-0000-0000-0000-0000000000c1'), 'inactive hidden';
+  assert (select is_me from public.team_task_members() where id = '00000000-0000-0000-0000-0000000000a1'), 'is_me';
+
+  -- can't send to a viewer / inactive, needs a type and something to do
+  perform test.expect_error($q$ select public.create_team_task('00000000-0000-0000-0000-0000000000f1', 'تخزين', '[{"sku":"TT1"}]') $q$, 'مش عضو شغّال');
+  perform test.expect_error($q$ select public.create_team_task('00000000-0000-0000-0000-0000000000c1', 'تخزين', '[{"sku":"TT1"}]') $q$, 'مش عضو شغّال');
+  perform test.expect_error($q$ select public.create_team_task('00000000-0000-0000-0000-0000000000e1', ' ', '[{"sku":"TT1"}]') $q$, 'اكتب المطلوب');
+  perform test.expect_error($q$ select public.create_team_task('00000000-0000-0000-0000-0000000000e1', 'تخزين', '[]') $q$, 'منتج واحد');
+
+  v_id := public.create_team_task(v_editor, 'تخزين', '[{"sku":"tt1","qty":"5","price":"12","reason":"وصل"},{"sku":"X-UNKNOWN"}]',
+                                  'ملاحظة', true, now() + interval '1 day');
+  perform set_config('test.task', v_id::text, false);
+  j := (select x from jsonb_array_elements(public.team_tasks_list()) x where (x->>'id')::bigint = v_id);
+  assert j->>'status' = 'new' and (j->>'urgent')::boolean, 'new urgent task';
+  assert jsonb_array_length(j->'items') = 2, 'two items';
+  assert j->'items'->0->>'product_name' = 'Team task product', 'SKU matched to the catalog (any case)';
+  assert j->'items'->1->>'product_name' is null, 'unknown SKU kept, not matched';
+  assert j->'events'->0->>'kind' = 'created', 'created event';
+
+  -- same product, same person, same job, still open → blocked; another job is fine
+  perform test.expect_error($q$ select public.create_team_task('00000000-0000-0000-0000-0000000000e1', 'تخزين', '[{"sku":"TT1"}]') $q$, 'لسه مفتوحة');
+  perform public.create_team_task(v_editor, 'تحديث بيانات', '[{"sku":"TT1"}]');
+
+  -- the product page sees both
+  assert jsonb_array_length(public.team_tasks_for_sku(' tt1 ')) = 2, 'tasks for SKU';
+end $$;
+
+-- the viewer reads, changes nothing
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000f1', false);
+do $$ begin
+  assert jsonb_array_length(public.team_tasks_list()) >= 2, 'viewer reads';
+  assert (select count(*) from public.team_tasks) >= 2, 'viewer reads the table (RLS)';
+  perform test.expect_error(format($q$ select public.team_task_action(%s, 'comment', 'x') $q$, current_setting('test.task')), 'صلاحية');
+  perform test.expect_error($q$ select public.create_team_task('00000000-0000-0000-0000-0000000000e1', 'أخرى', '[{"sku":"Z"}]') $q$, 'صلاحية');
+  perform test.expect_error($q$ insert into public.team_tasks (from_user, to_user, type) values ('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000f1', 'x') $q$, 'permission denied');
+end $$;
+
+-- another editor can't work on someone else's task
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e2', false);
+do $$ begin
+  perform test.expect_error(format($q$ select public.team_task_action(%s, 'start') $q$, current_setting('test.task')), 'مش مهمتك');
+  perform test.expect_error(format($q$ select public.team_task_action(%s, 'delete') $q$, current_setting('test.task')), 'المسح');
+  perform public.team_task_action(current_setting('test.task')::bigint, 'comment', 'أنا شايفها');   -- anyone on the team comments
+end $$;
+
+-- the assignee works on it
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e1', false);
+do $$
+declare v bigint := current_setting('test.task')::bigint; t public.team_tasks; v_item bigint;
+begin
+  perform public.team_task_action(v, 'start');
+  perform test.expect_error(format($q$ select public.team_task_action(%s, 'hold') $q$, v), 'سبب');
+  perform public.team_task_action(v, 'hold', 'مستني المورد');
+  perform test.expect_error(format($q$ select public.team_task_action(%s, 'hold', 'تاني') $q$, v), 'فعلًا');
+  perform test.expect_error(format($q$ update public.team_tasks set hold_at = now() where id = %s $q$, v), 'permission denied');
+end $$;
+
+reset role;
+update public.team_tasks set hold_at = now() - interval '2 hours' where id = current_setting('test.task')::bigint;
+set role authenticated;
+
+do $$
+declare v bigint := current_setting('test.task')::bigint; t public.team_tasks; v_item bigint;
+begin
+  perform public.team_task_action(v, 'resume');
+  select * into t from public.team_tasks where id = v;
+  assert t.hold_at is null and t.held_ms between 7100000 and 7300000, 'held time kept (≈2h)';
+  select id into v_item from public.team_task_items where task_id = v order by line_no limit 1;
+  perform public.team_task_item_done(v_item, true);
+  assert (select done from public.team_task_items where id = v_item), 'item ticked';
+  perform public.team_task_action(v, 'submit');
+  perform test.expect_error(format($q$ select public.team_task_action(%s, 'approve') $q$, v), 'المراجعة');
+end $$;
+
+-- the sender (admin) returns it, then approves
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+do $$
+declare v bigint := current_setting('test.task')::bigint; t public.team_tasks;
+begin
+  perform test.expect_error(format($q$ select public.team_task_action(%s, 'return') $q$, v), 'محتاج يتعدل');
+  perform public.team_task_action(v, 'return', 'الكمية غلط');
+  select * into t from public.team_tasks where id = v;
+  assert t.status = 'doing' and t.returned_count = 1, 'returned';
+end $$;
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e1', false);
+select public.team_task_action(current_setting('test.task')::bigint, 'submit');
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+do $$
+declare v bigint := current_setting('test.task')::bigint; t public.team_tasks; v2 bigint; ev text[];
+begin
+  perform public.team_task_action(v, 'approve');
+  select * into t from public.team_tasks where id = v;
+  assert t.status = 'done' and t.done_at is not null, 'approved → done';
+  perform test.expect_error(format($q$ select public.team_task_action(%s, 'item') $q$, v), 'مش معروف');
+  select array_agg(kind order by id) into ev from public.team_task_events where task_id = v;
+  assert ev = array['created', 'comment', 'start', 'hold', 'resume', 'submit', 'return', 'submit', 'approve'], 'event log: ' || ev::text;
+  -- done task frees the duplicate rule
+  v2 := public.create_team_task('00000000-0000-0000-0000-0000000000e1', 'تخزين', '[{"sku":"TT1"}]');
+  -- reassign to editor2, then the sender deletes it (admin)
+  perform public.team_task_action(v2, 'reassign', null, '00000000-0000-0000-0000-0000000000e2'::uuid);
+  assert (select to_user from public.team_tasks where id = v2) = '00000000-0000-0000-0000-0000000000e2'::uuid, 'reassigned';
+  perform public.team_task_action(v2, 'delete');
+  assert not exists (select 1 from public.team_tasks where id = v2), 'deleted';
+  assert exists (select 1 from public.team_task_events where kind = 'deleted' and task_id is null), 'deletion logged';
+  assert jsonb_array_length(public.team_activity()) >= 10, 'activity log';
+end $$;
+
+-- inactive user sees nothing
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c1', false);
+do $$ begin
+  assert (select count(*) from public.team_tasks) = 0, 'inactive: no rows';
+  perform test.expect_error($q$ select public.team_tasks_list() $q$, 'صلاحية');
+end $$;
+
+reset role;
+select set_config('request.jwt.claim.role', '', false);
+\echo 'team tasks tests passed'

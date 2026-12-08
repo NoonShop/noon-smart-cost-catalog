@@ -433,6 +433,11 @@ with sync_playwright() as pw:
     pe.wait_for_selector(".pricing-panel .price-value")
     assert pe.locator("button:has-text('تعديل الفئة / الحجم / الضريبة')").count() == 0, "editor without «edit details»"
     pe.goto(URL + "#/settings/access"); pe.wait_for_selector("h2:has-text('صلاحياتك')"); wait_text(pe, "main", "تعديل عدد القطع والخصم")
+    # team tasks: a viewer follows everything but changes nothing
+    pv.goto(URL + "#/team/all"); pv.wait_for_selector(".task-card")
+    pv.locator(".task-card >> nth=0").locator(".task-head").click()
+    assert pv.locator(".task-actions").count() == 0 and pv.locator(".comment-form").count() == 0, "viewer: read only"
+    assert pv.locator("button:has-text('+ مهمة جديدة')").count() == 0
     # Noon team tools: an editor can read the lists but not change the settings
     pe.goto(URL + "#/noon-tools/restock"); pe.wait_for_selector("table tbody tr")
     assert pe.locator(".tool-settings button:has-text('تعديل')").count() == 0, "editor can't change restock settings"
@@ -468,6 +473,61 @@ with sync_playwright() as pw:
     p.click(".chips button:has-text('راكد')"); p.wait_for_timeout(200)
     assert all("ركود" in t for t in p.locator("table tbody tr td:nth-child(3)").all_inner_texts()), "stagnant group"
     p.locator("table tbody tr >> nth=0").click(); p.wait_for_selector(".product-sync")   # row opens the product
+    # Team tasks (admin): today, send a task, work it, review, hold, product link
+    p.goto(URL + "#/team"); p.wait_for_selector(".task-card")
+    wait_text(p, ".page-tabs", "شغلي النهارده")
+    assert p.locator(".task-section").count() == 2, "review + mine sections"
+    late_card = p.locator(".task-card:has-text('سحب وإعادة إضافة')")
+    assert late_card.locator(".badge:has-text('متأخرة')").count() == 1, "30h-old task is late"
+    late_card.locator("button:has-text('ابدأ')").click(); late_card.locator(".badge:has-text('شغال عليه')").wait_for()
+    late_card.locator("button:has-text('انتظار')").click(); late_card.locator(".task-form button:has-text('حطها في الانتظار')").click()
+    late_card.locator(".badge:has-text('انتظار: مستني المورد')").wait_for()
+    assert late_card.locator(".badge:has-text('متأخرة')").count() == 0, "on hold is not late"
+    late_card.locator("button:has-text('كمّل الشغل')").click(); late_card.locator("text=رجّعها للشغل بعد انتظار").wait_for()
+    late_card.locator("input[aria-label='تعليق']").fill("خلصت نص الكمية"); late_card.locator("button:has-text('علّق')").click()
+    late_card.locator(".ev-comment:has-text('خلصت نص الكمية')").wait_for()
+    late_card.locator("input[type=checkbox] >> nth=0").click(); late_card.locator("tr.item-done").wait_for()
+    late_card.locator("button:has-text('سلّم للمراجعة')").click()
+    p.wait_for_function("!document.querySelector('.task-section:last-of-type')?.innerText.includes('سحب وإعادة إضافة')")
+    # the review waiting for me: return it with a reason, then approve
+    rv = p.locator(".task-card:has-text('تحديث بيانات')")
+    rv.locator("button:has-text('رجّعها للتعديل')").click()
+    assert rv.locator(".task-form button:has-text('رجّعها للتعديل')").is_disabled(), "return needs a reason"
+    rv.locator(".task-form textarea").fill("الصور ناقصة"); rv.locator(".task-form button:has-text('رجّعها للتعديل')").click()
+    p.wait_for_function("document.querySelectorAll('.task-section')[0]?.innerText.includes('تحديث بيانات') === false || document.querySelectorAll('.task-section').length === 1")
+    p.screenshot(path=f"{OUT}/40_team_today.png", full_page=True)
+    # send a new task: duplicates are refused, then it shows under «اللي بعتّه»
+    p.click("button:has-text('+ مهمة جديدة')"); p.wait_for_selector(".composer")
+    assert p.locator(".composer button[type=submit]").is_disabled()
+    p.select_option(".composer select", label="عبدالله الوراقي"); p.fill(".composer input[list=task-types]", "تخزين")
+    p.fill(".composer textarea >> nth=0", "N81001X | 5\nN81009X | 12 | 30 | وصل جديد")
+    wait_text(p, ".composer", "2 منتج")
+    p.click(".composer button[type=submit]"); wait_text(p, ".composer .alert-bad", "لسه مفتوحة")
+    p.fill(".composer textarea >> nth=0", "N81009X | 12 | 30 | وصل جديد"); p.check(".composer .composer-urgent input")
+    p.screenshot(path=f"{OUT}/41_team_composer.png")
+    p.click(".composer button[type=submit]"); p.wait_for_selector(".composer", state="detached")
+    p.wait_for_selector(".page-tabs button[aria-selected=true]:has-text('اللي بعتّه')")
+    sent = p.locator(".task-card:has-text('N81009X')"); sent.wait_for()
+    assert sent.locator(".badge:has-text('عاجل')").count() == 1
+    assert "منتج تجريبي رقم 10" in sent.inner_text(), "SKU matched to the catalog name"
+    # manager view + log
+    p.click(".page-tabs button:has-text('المتابعة')"); p.wait_for_selector("text=حِمل كل واحد")
+    assert p.locator("table tbody tr").count() == 3, "workers only (viewer excluded)"
+    p.screenshot(path=f"{OUT}/42_team_manage.png", full_page=True)
+    p.click(".page-tabs button:has-text('السجل')"); p.wait_for_selector(".timeline.log li")
+    wait_text(p, ".timeline.log", "خلصت نص الكمية")
+    # all tasks: filters and search
+    p.click(".page-tabs button:has-text('كل المهام')"); p.wait_for_selector(".task-card")
+    p.click(".chips button:has-text('خلصت')"); p.wait_for_timeout(150)
+    assert p.locator(".task-card").count() == 1
+    p.click(".chips button:has-text('الكل')"); p.fill(".toolbar input[type=search]", "N81009X"); p.wait_for_timeout(150)
+    assert p.locator(".task-card").count() == 1, "search by SKU"
+    # product page lists the task and links to a prefilled composer
+    p.goto(URL + "#/product/N81009X"); p.wait_for_selector("text=مهام الفريق على المنتج ده")
+    wait_text(p, ".sku-tasks", "تخزين")
+    p.click("a:has-text('+ مهمة على المنتج ده')"); p.wait_for_selector(".composer")
+    assert p.input_value(".composer textarea >> nth=0").startswith("N81009X"), "composer prefilled with the SKU"
+    p.click(".composer button[aria-label='اقفل']")
     # opened from an invitation email → choose a password first
     pi = page_with(b, {"mockInvite": "1"}); pi.wait_for_selector("text=أهلًا بيك")
     pi.screenshot(path=f"{OUT}/14_invite_welcome.png")

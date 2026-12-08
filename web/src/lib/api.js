@@ -121,6 +121,29 @@ export async function setNoonToolSettings(key, value) {
   return check(await sb.rpc('set_noon_tool_settings', { p_key: key, p_value: value }))
 }
 
+// ------------------------------------------------------------------ team tasks (0042)
+export async function teamMembers() {
+  return check(await sb.rpc('team_task_members'))
+}
+export async function teamTasks(days = 30) {
+  return check(await sb.rpc('team_tasks_list', { p_days: days }))
+}
+export async function teamTasksForSku(sku) {
+  return check(await sb.rpc('team_tasks_for_sku', { p_sku: sku }))
+}
+export async function teamActivity(days = 14) {
+  return check(await sb.rpc('team_activity', { p_days: days }))
+}
+export async function createTeamTask({ to, type, items, note = null, urgent = false, due = null }) {
+  return check(await sb.rpc('create_team_task', { p_to: to, p_type: type, p_items: items, p_note: note, p_urgent: urgent, p_due: due }))
+}
+export async function teamTaskAction(id, action, body = null, to = null) {
+  return check(await sb.rpc('team_task_action', { p_id: id, p_action: action, p_body: body, p_to: to }))
+}
+export async function teamTaskItemDone(itemId, done) {
+  return check(await sb.rpc('team_task_item_done', { p_item_id: itemId, p_done: done }))
+}
+
 // ------------------------------------------------------------------ database backup (admins)
 export async function backupStatus() {
   const { data, error } = await sb.from('db_backups').select('*').order('id', { ascending: false }).limit(1)
