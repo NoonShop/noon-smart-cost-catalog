@@ -138,7 +138,7 @@ def _match(rec: dict, domain: list) -> bool:
                 return False
             if value is not False and v == value:
                 return False
-        if op == "=" and v != value:
+        if op in ("=", "child_of") and v != value:   # child_of: the fake has no sub-locations
             return False
         if op == "in" and v not in value:
             return False
