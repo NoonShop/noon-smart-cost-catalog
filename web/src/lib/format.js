@@ -36,15 +36,18 @@ export const PROBLEM = {
   cost_at_or_above_price: 'التكلفة ≥ سعر البيع',
 }
 
-// Editor permissions (same keys as the database, migration 0015), in display order
+// Editor permissions (same keys as the database, migrations 0015 / 0043), in display order, by group
 export const PERMISSIONS = [
-  ['import', 'استيراد كتالوج Noon'],
-  ['sync_catalog', 'مزامنة الكتالوج كله من Odoo'],
-  ['sync_product', 'مزامنة منتج واحد'],
-  ['edit_details', 'تعديل بيانات المنتج (الاسم، الباركود، …)'],
-  ['edit_quantity_discount', 'تعديل عدد القطع والخصم'],
-  ['manual_cost', 'التكلفة اليدوية'],
-  ['noon_price', 'تعديل سعر Noon'],
+  ['import', 'استيراد كتالوج Noon', 'الكتالوج'],
+  ['sync_catalog', 'مزامنة الكتالوج كله من Odoo', 'الكتالوج'],
+  ['sync_product', 'مزامنة منتج واحد', 'الكتالوج'],
+  ['edit_details', 'تعديل بيانات المنتج (الاسم، الباركود، …)', 'الكتالوج'],
+  ['edit_quantity_discount', 'تعديل عدد القطع والخصم', 'الكتالوج'],
+  ['manual_cost', 'التكلفة اليدوية', 'الكتالوج'],
+  ['noon_price', 'تعديل سعر Noon', 'الكتالوج'],
+  ['team_send', 'يبعت مهام للفريق', 'مهام الفريق'],
+  ['team_work', 'يستلم مهام ويشتغل عليها', 'مهام الفريق'],
+  ['team_manage', 'يتابع ويدير كل مهام الفريق', 'مهام الفريق'],
 ]
 export const ALL_PERMISSIONS = PERMISSIONS.map(([k]) => k)
 

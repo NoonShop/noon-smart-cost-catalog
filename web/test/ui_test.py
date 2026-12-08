@@ -225,7 +225,8 @@ with sync_playwright() as pw:
     p.click(".settings-tabs button:has-text('المستخدمون')"); p.wait_for_selector(".invite-form")
     p.fill(".invite-form input[type=email]", "Ali@Example.com"); p.fill(".invite-form label:has-text('الاسم') input", "علي")
     p.select_option("select[aria-label='صلاحية المدعو']", "editor")
-    assert p.locator(".invite-form .perm-item").count() == 7
+    assert p.locator(".invite-form .perm-item").count() == 10
+    assert p.locator(".invite-form .perm-group").all_inner_texts() == ["الكتالوج", "مهام الفريق"]
     p.click(".invite-form button:has-text('إلغاء الكل')")
     assert p.locator(".invite-form button:has-text('إرسال الدعوة')").is_disabled(), "editor needs a permission"
     p.click(".invite-form .perm-item:has-text('تعديل عدد القطع والخصم')"); p.click(".invite-form .perm-item:has-text('تعديل سعر Noon')")
@@ -438,6 +439,11 @@ with sync_playwright() as pw:
     pv.locator(".task-card >> nth=0").locator(".task-head").click()
     assert pv.locator(".task-actions").count() == 0 and pv.locator(".comment-form").count() == 0, "viewer: read only"
     assert pv.locator("button:has-text('+ مهمة جديدة')").count() == 0
+    assert pv.locator(".page-tabs button:has-text('المتابعة')").count() == 1, "the follower sees the manager view"
+    # team tasks: an editor without team permissions follows their own work only
+    pe.goto(URL + "#/team/all"); pe.wait_for_selector(".task-card")
+    assert pe.locator("button:has-text('+ مهمة جديدة')").count() == 0, "no team_send"
+    assert pe.locator(".page-tabs button:has-text('المتابعة')").count() == 0, "no team_manage"
     # Noon team tools: an editor can read the lists but not change the settings
     pe.goto(URL + "#/noon-tools/restock"); pe.wait_for_selector("table tbody tr")
     assert pe.locator(".tool-settings button:has-text('تعديل')").count() == 0, "editor can't change restock settings"

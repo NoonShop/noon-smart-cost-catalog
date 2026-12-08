@@ -1,5 +1,5 @@
 import { teamTasksForSku } from '@api'
-import { useLoad, ErrorBox, Empty, canEdit } from '../ui.jsx'
+import { useLoad, ErrorBox, Empty, can } from '../ui.jsx'
 import { TASK_STATUS, ago } from '../lib/team.js'
 import './TeamTasks.css'
 
@@ -10,7 +10,7 @@ export default function ProductTasks({ sku, profile }) {
     <section className="card">
       <div className="section-head">
         <h2>مهام الفريق على المنتج ده</h2>
-        {canEdit(profile) && <a className="btn btn-sm" href={`#/team/all?new=${encodeURIComponent(sku)}`}>+ مهمة على المنتج ده</a>}
+        {can(profile, 'team_send') && <a className="btn btn-sm" href={`#/team/all?new=${encodeURIComponent(sku)}`}>+ مهمة على المنتج ده</a>}
       </div>
       {list.error && <ErrorBox error={list.error} onRetry={list.reload} />}
       {list.data && (list.data.length === 0 ? <Empty>مفيش مهام على المنتج ده.</Empty> : (

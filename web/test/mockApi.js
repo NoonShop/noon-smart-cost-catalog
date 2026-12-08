@@ -6,7 +6,7 @@ const role = ls.getItem('mockRole') || 'admin'
 const delay = (v) => new Promise((r) => setTimeout(() => r(structuredClone(v)), 40))
 const now = () => new Date().toISOString()
 
-const ALL_PERMS = ['import', 'sync_catalog', 'sync_product', 'edit_details', 'edit_quantity_discount', 'manual_cost', 'noon_price']
+const ALL_PERMS = ['import', 'sync_catalog', 'sync_product', 'edit_details', 'edit_quantity_discount', 'manual_cost', 'noon_price', 'team_send', 'team_work', 'team_manage']
 const myPerms = ls.getItem('mockPerms') !== null ? JSON.parse(ls.getItem('mockPerms')) : ALL_PERMS
 const me = { id: 'u-1', email: 'osama@example.com', full_name: 'Osama', role, active: ls.getItem('mockInactive') !== '1', created_at: '2026-11-20T10:00:00Z', permissions: role === 'editor' ? myPerms : ALL_PERMS, accepted: true, last_sign_in_at: '2026-11-29T08:00:00Z' }
 const users = [me, { id: 'u-2', email: 'new.member@example.com', full_name: 'عضو جديد', role: 'viewer', active: false, created_at: '2026-11-25T10:00:00Z', permissions: [], accepted: true, last_sign_in_at: null }]
@@ -649,11 +649,12 @@ export const inviteUser = ({ email, fullName, role: r, permissions }) => {
 export const accessLog = () => delay(role === 'admin' ? accessLogRows : [])
 
 // ------------------------------------------------------------------ team tasks (mirrors 0042)
+const myTeam = (perm) => role === 'admin' || (role === 'editor' && me.permissions.includes(perm))
 const teamPeople = [
-  { id: 'u-1', name: 'Osama', role },
-  { id: 't-abd', name: 'عبدالله الوراقي', role: 'editor' },
-  { id: 't-hus', name: 'حسين شوقي', role: 'editor' },
-  { id: 't-ali', name: 'علي الزناري', role: 'viewer' },
+  { id: 'u-1', name: 'Osama', role, can_send: myTeam('team_send'), can_work: myTeam('team_work'), can_manage: myTeam('team_manage') },
+  { id: 't-abd', name: 'عبدالله الوراقي', role: 'editor', can_send: true, can_work: true, can_manage: false },
+  { id: 't-hus', name: 'حسين شوقي', role: 'editor', can_send: true, can_work: true, can_manage: false },
+  { id: 't-ali', name: 'علي الزناري', role: 'viewer', can_send: false, can_work: false, can_manage: false },
 ]
 const tName = (id) => teamPeople.find((m) => m.id === id)?.name || 'عضو'
 const hoursAgo = (h) => new Date(Date.now() - h * 3600e3).toISOString()
@@ -683,7 +684,7 @@ seedTask({ to_user: 't-hus', type: 'تخزين', status: 'done', done_at: hoursA
 const teamJson = (t) => ({ ...t, events: teamEvents.filter((e) => e.task_id === t.id) })
 const teamFail = (m) => fail(m)
 const isTeamWriter = () => role === 'admin' || role === 'editor'
-export const teamMembers = () => delay(teamPeople.map((m) => ({ id: m.id, name: m.name, role: m.role, is_me: m.id === 'u-1' })))
+export const teamMembers = () => delay(teamPeople.map((m) => ({ ...m, is_me: m.id === 'u-1' })))
 export const teamTasks = () => delay(teamTaskRows.filter((t) => t.status !== 'done' || Date.parse(t.done_at) > Date.now() - 30 * 864e5)
   .sort((a, b) => b.created_at.localeCompare(a.created_at)).map(teamJson))
 export const teamTasksForSku = (sku) => delay(teamTaskRows.flatMap((t) => t.items.filter((i) => i.sku.toUpperCase() === sku.toUpperCase())
@@ -691,9 +692,9 @@ export const teamTasksForSku = (sku) => delay(teamTaskRows.flatMap((t) => t.item
     from_name: tName(t.from_user), to_name: tName(t.to_user), created_at: t.created_at, done_at: t.done_at, due_at: t.due_at, qty: i.qty, price: i.price, reason: i.reason, item_done: i.done }))))
 export const teamActivity = () => delay(teamEvents.slice().reverse().map((e) => ({ ...e, type: teamTaskRows.find((t) => t.id === e.task_id)?.type })))
 export const createTeamTask = ({ to, type, items, note, urgent, due }) => {
-  if (!isTeamWriter()) return teamFail('ليس لديك صلاحية لهذه العملية')
+  if (!myTeam('team_send')) return teamFail('ليس لديك صلاحية: يبعت مهام للفريق')
   const m = teamPeople.find((x) => x.id === to)
-  if (!m || m.role === 'viewer') return teamFail('الشخص ده مش عضو شغّال في الفريق (لازم يكون مدير أو محرر)')
+  if (!m || !m.can_work) return teamFail('الشخص ده مش معاه صلاحية يستلم مهام')
   if (!type?.trim()) return teamFail('اكتب المطلوب')
   if (!items.length && !note?.trim()) return teamFail('ضيف منتج واحد على الأقل أو اكتب ملاحظة')
   const dup = items.filter((x) => teamTaskRows.some((t) => t.to_user === to && t.type === type.trim() && t.status !== 'done'
@@ -707,7 +708,7 @@ export const teamTaskAction = (id, action, body = null, to = null) => {
   if (!isTeamWriter()) return teamFail('ليس لديك صلاحية لهذه العملية')
   const t = teamTaskRows.find((x) => x.id === id)
   if (!t) return teamFail('المهمة دي مش موجودة')
-  const admin = role === 'admin'; const isTo = t.to_user === 'u-1'; const isFrom = t.from_user === 'u-1'
+  const admin = myTeam('team_manage'); const isTo = t.to_user === 'u-1'; const isFrom = t.from_user === 'u-1'
   const held = t.held_ms + (t.hold_at ? Date.now() - Date.parse(t.hold_at) : 0)
   const set = (o) => Object.assign(t, o, { updated_at: now() })
   const st = (s, o = {}) => set({ status: s, status_at: now(), status_by: 'u-1', ...o })
@@ -727,7 +728,7 @@ export const teamTaskAction = (id, action, body = null, to = null) => {
   else if (action === 'resume') { body = `${Math.round((Date.now() - Date.parse(t.hold_at)) / 60000)} دقيقة`; set({ held_ms: held, hold_at: null, hold_reason: null }) }
   else if (action === 'reassign') {
     const m = teamPeople.find((x) => x.id === to)
-    if (!m || m.role === 'viewer' || to === t.to_user) return teamFail('اختار حد تاني')
+    if (!m || !m.can_work || to === t.to_user) return teamFail('اختار حد تاني')
     st('new', { to_user: to, held_ms: held, hold_at: null, hold_reason: null })
   } else if (action === 'reopen') st('doing', { done_at: null })
   else return teamFail('إجراء مش معروف')
@@ -736,7 +737,7 @@ export const teamTaskAction = (id, action, body = null, to = null) => {
 }
 export const teamTaskItemDone = (itemId, done) => {
   const t = teamTaskRows.find((x) => x.items.some((i) => i.id === itemId))
-  if (!t || !(t.to_user === 'u-1' || role === 'admin')) return teamFail('دي مش مهمتك')
+  if (!t || !(t.to_user === 'u-1' || myTeam('team_manage'))) return teamFail('دي مش مهمتك')
   t.items.find((i) => i.id === itemId).done = done
   return delay()
 }

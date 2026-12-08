@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { buyers, addBuyer, updateBuyer, listUsers, setUserAccess, inviteUser, accessLog } from '@api'
 import { ROLE, PERMISSIONS, ALL_PERMISSIONS, dateTime } from '../lib/format.js'
 import { useLoad, Loading, ErrorBox, Notice, Empty, go } from '../ui.jsx'
@@ -96,10 +96,13 @@ function PermissionPicker({ value, onChange, disabled }) {
   const toggle = (k) => onChange(value.includes(k) ? value.filter((x) => x !== k) : [...value, k])
   return (
     <div className="perm-picker">
-      {PERMISSIONS.map(([k, label]) => (
-        <label key={k} className="perm-item">
-          <input type="checkbox" checked={value.includes(k)} onChange={() => toggle(k)} disabled={disabled} /> {label}
-        </label>
+      {PERMISSIONS.map(([k, label, group], i) => (
+        <Fragment key={k}>
+          {group !== PERMISSIONS[i - 1]?.[2] && <div className="perm-group">{group}</div>}
+          <label className="perm-item">
+            <input type="checkbox" checked={value.includes(k)} onChange={() => toggle(k)} disabled={disabled} /> {label}
+          </label>
+        </Fragment>
       ))}
       <div className="row-gap">
         <button type="button" className="btn btn-link btn-sm" disabled={disabled} onClick={() => onChange([...ALL_PERMISSIONS])}>تحديد الكل</button>

@@ -1,20 +1,24 @@
 import { useMemo, useState } from 'react'
 import { teamMembers, teamTasks, teamActivity, createTeamTask, teamTaskAction, teamTaskItemDone } from '@api'
-import { useLoad, Loading, ErrorBox, Empty, Stat, go, canEdit } from '../ui.jsx'
+import { useLoad, Loading, ErrorBox, Empty, Stat, go, canEdit, can } from '../ui.jsx'
 import { dateTime, day, errorText } from '../lib/format.js'
 import {
   TASK_TYPES, TASK_STATUS, HOLD_REASONS, deadlineOf, isLate, isOpen, heldMs, ago, duration, parseItems, eventText,
 } from '../lib/team.js'
 import './TeamTasks.css'
 
-const TABS = [['today', 'شغلي النهارده'], ['all', 'كل المهام'], ['sent', 'اللي بعتّه'], ['manage', 'المتابعة'], ['log', 'السجل']]
+const ALL_TABS = [['today', 'شغلي النهارده'], ['all', 'كل المهام'], ['sent', 'اللي بعتّه'], ['manage', 'المتابعة', true], ['log', 'السجل', true]]
 
 export default function TeamTasks({ tab, query, profile }) {
+  const manage = can(profile, 'team_manage')
+  const follows = manage || profile.role === 'viewer'   // the manager view and the log: admins, team managers, followers
+  const TABS = ALL_TABS.filter(([, , m]) => !m || follows)
   const active = TABS.some(([k]) => k === tab) ? tab : 'today'
   const params = new URLSearchParams(query || '')
   const members = useLoad(() => teamMembers(), [])
   const tasks = useLoad(() => teamTasks(30), [])
-  const [composer, setComposer] = useState(params.get('new') !== null ? { sku: params.get('new') } : null)
+  const canSend = can(profile, 'team_send')
+  const [composer, setComposer] = useState(canSend && params.get('new') !== null ? { sku: params.get('new') } : null)
   const [flash, setFlash] = useState(null)
   const writer = canEdit(profile)
   const me = profile.id
@@ -22,8 +26,8 @@ export default function TeamTasks({ tab, query, profile }) {
   const ctx = useMemo(() => {
     const list = members.data || []
     const name = (id) => list.find((m) => m.id === id)?.name || 'عضو'
-    return { me, admin: profile.role === 'admin', writer, name, members: list, reload: tasks.reload, flash }
-  }, [members.data, me, profile.role, writer, tasks.reload, flash])
+    return { me, manage, writer, name, members: list, reload: tasks.reload, flash }
+  }, [members.data, me, manage, writer, tasks.reload, flash])
 
   const all = tasks.data || []
   const mineOpen = all.filter((t) => t.to_user === me && t.status !== 'done' && t.status !== 'review').length
@@ -36,7 +40,7 @@ export default function TeamTasks({ tab, query, profile }) {
           <h1>مهام الفريق</h1>
           <span className="muted">مهام بالـ SKU بين أعضاء الفريق، ومتابعة المتأخر والانتظار</span>
         </div>
-        {writer && <button type="button" className="btn btn-primary" onClick={() => setComposer({})}>+ مهمة جديدة</button>}
+        {canSend && <button type="button" className="btn btn-primary" onClick={() => setComposer({})}>+ مهمة جديدة</button>}
       </header>
       <div className="chips page-tabs" role="tablist">
         {TABS.map(([k, label]) => (
@@ -143,8 +147,8 @@ function TaskCard({ t, ctx, startOpen }) {
   const [comment, setComment] = useState('')
   const late = isLate(t)
   const isTo = t.to_user === ctx.me; const isFrom = t.from_user === ctx.me
-  const worker = ctx.writer && (isTo || ctx.admin)
-  const reviewer = ctx.writer && (isFrom || ctx.admin)
+  const worker = ctx.writer && (isTo || ctx.manage)
+  const reviewer = ctx.writer && (isFrom || ctx.manage)
   const doneItems = t.items.filter((i) => i.done).length
   const tone = t.status === 'done' ? 'done' : late ? 'late' : t.hold_at ? 'hold' : t.status === 'review' ? 'review' : t.urgent ? 'urgent' : t.status
 
@@ -217,8 +221,8 @@ function TaskCard({ t, ctx, startOpen }) {
               {reviewer && t.status === 'review' && <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => act('approve')}>اعتمد</button>}
               {reviewer && t.status === 'review' && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setForm('return'); setText('') }}>رجّعها للتعديل</button>}
               {reviewer && t.status === 'done' && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => act('reopen')}>افتحها تاني</button>}
-              {(isTo || isFrom || ctx.admin) && t.status !== 'done' && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setForm('reassign'); setText('') }}>حوّل لحد تاني</button>}
-              {(ctx.admin || (isFrom && t.status === 'new')) && <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => setForm('delete')}>امسح</button>}
+              {(isTo || isFrom || ctx.manage) && t.status !== 'done' && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setForm('reassign'); setText('') }}>حوّل لحد تاني</button>}
+              {(ctx.manage || (isFrom && t.status === 'new')) && <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => setForm('delete')}>امسح</button>}
             </div>
           )}
 
@@ -249,7 +253,7 @@ function TaskCard({ t, ctx, startOpen }) {
               <label className="field">حوّلها لمين؟
                 <select value={text} onChange={(e) => setText(e.target.value)}>
                   <option value="">اختار</option>
-                  {ctx.members.filter((m) => m.role !== 'viewer' && m.id !== t.to_user).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                  {ctx.members.filter((m) => m.can_work && m.id !== t.to_user).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                 </select>
               </label>
               <div className="row-gap"><button type="button" className="btn btn-primary btn-sm" disabled={busy || !text} onClick={() => act('reassign', null, text)}>حوّلها</button>
@@ -289,7 +293,7 @@ function TaskCard({ t, ctx, startOpen }) {
 
 // ---------------------------------------------------------------- new task
 function Composer({ initial, ctx, onClose, onSent }) {
-  const workers = ctx.members.filter((m) => m.role !== 'viewer')
+  const workers = ctx.members.filter((m) => m.can_work)
   const [to, setTo] = useState('')
   const [type, setType] = useState('')
   const [itemsText, setItemsText] = useState(initial.sku ? `${initial.sku} | ` : '')
@@ -357,7 +361,7 @@ function Manage({ tasks, ctx }) {
   const today0 = new Date(); today0.setHours(0, 0, 0, 0)
   const doneToday = tasks.filter((t) => t.status === 'done' && Date.parse(t.done_at) >= today0.getTime()).length
   const week = Date.now() - 7 * 864e5
-  const people = ctx.members.filter((m) => m.role !== 'viewer').map((m) => {
+  const people = ctx.members.filter((m) => m.can_work).map((m) => {
     const mine = tasks.filter((t) => t.to_user === m.id)
     return { m, open: mine.filter(isOpen).length, late: mine.filter(isLate).length, held: mine.filter((t) => isOpen(t) && t.hold_at).length,
       review: mine.filter((t) => t.status === 'review').length, done7: mine.filter((t) => t.status === 'done' && Date.parse(t.done_at) >= week).length,

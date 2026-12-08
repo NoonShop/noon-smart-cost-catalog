@@ -8,6 +8,8 @@ set client_min_messages = warning;
 reset role;
 insert into public.products (sku, product_name) values ('TT1', 'Team task product') on conflict do nothing;
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000c1', 'inactive-team@test');   -- stays inactive
+-- test 13 left editor2 with quantity/discount only; here editor2 is on the team
+update public.profiles set permissions = permissions || array['team_send', 'team_work'] where email = 'editor2@test';
 
 select set_config('request.jwt.claim.role', 'authenticated', false),
        set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);  -- admin sends
@@ -22,8 +24,8 @@ begin
   assert (select is_me from public.team_task_members() where id = '00000000-0000-0000-0000-0000000000a1'), 'is_me';
 
   -- can't send to a viewer / inactive, needs a type and something to do
-  perform test.expect_error($q$ select public.create_team_task('00000000-0000-0000-0000-0000000000f1', 'تخزين', '[{"sku":"TT1"}]') $q$, 'مش عضو شغّال');
-  perform test.expect_error($q$ select public.create_team_task('00000000-0000-0000-0000-0000000000c1', 'تخزين', '[{"sku":"TT1"}]') $q$, 'مش عضو شغّال');
+  perform test.expect_error($q$ select public.create_team_task('00000000-0000-0000-0000-0000000000f1', 'تخزين', '[{"sku":"TT1"}]') $q$, 'يستلم مهام');
+  perform test.expect_error($q$ select public.create_team_task('00000000-0000-0000-0000-0000000000c1', 'تخزين', '[{"sku":"TT1"}]') $q$, 'يستلم مهام');
   perform test.expect_error($q$ select public.create_team_task('00000000-0000-0000-0000-0000000000e1', ' ', '[{"sku":"TT1"}]') $q$, 'اكتب المطلوب');
   perform test.expect_error($q$ select public.create_team_task('00000000-0000-0000-0000-0000000000e1', 'تخزين', '[]') $q$, 'منتج واحد');
 
@@ -137,3 +139,58 @@ end $$;
 reset role;
 select set_config('request.jwt.claim.role', '', false);
 \echo 'team tasks tests passed'
+
+-- =====================================================================
+-- 0043: team permissions
+-- =====================================================================
+select set_config('request.jwt.claim.role', 'authenticated', false),
+       set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+do $$
+declare v bigint;
+begin
+  -- editor2: may work, may not send, may not manage
+  perform public.set_user_access('00000000-0000-0000-0000-0000000000e2', 'editor', true, array['team_work']);
+  -- editor e1: sends, doesn't receive
+  perform public.set_user_access('00000000-0000-0000-0000-0000000000e1', 'editor', true, array['team_send']);
+  assert (select can_work and not can_send and not can_manage from public.team_task_members() where id = '00000000-0000-0000-0000-0000000000e2'), 'flags e2';
+  assert (select can_send and can_work and can_manage from public.team_task_members() where id = '00000000-0000-0000-0000-0000000000a1'), 'admin: all';
+  assert (select not (can_send or can_work or can_manage) from public.team_task_members() where id = '00000000-0000-0000-0000-0000000000f1'), 'viewer: none';
+  perform test.expect_error($q$ select public.create_team_task('00000000-0000-0000-0000-0000000000e1', 'تخزين', '[{"sku":"P1"}]') $q$, 'صلاحية يستلم');
+  perform test.expect_error($q$ select public.set_user_access('00000000-0000-0000-0000-0000000000e2', 'editor', true, array['team_boss']) $q$, 'غير معروفة');
+end $$;
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e2', false);
+do $$ begin
+  perform test.expect_error($q$ select public.create_team_task('00000000-0000-0000-0000-0000000000a1', 'تخزين', '[{"sku":"P1"}]') $q$, 'يبعت مهام');
+end $$;
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e1', false);
+do $$
+declare v bigint;
+begin
+  v := public.create_team_task('00000000-0000-0000-0000-0000000000e2', 'تخزين', '[{"sku":"P1"}]');
+  perform set_config('test.task2', v::text, false);
+end $$;
+
+-- editor2 works it and submits; a third editor with team_manage can approve, without manage they can't
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e2', false);
+select public.team_task_action(current_setting('test.task2')::bigint, 'submit');
+reset role;
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000e3', 'manager-editor@test');
+update public.profiles set role = 'editor', active = true, permissions = array['team_manage'] where email = 'manager-editor@test';
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e3', false);
+do $$ begin
+  perform public.team_task_action(current_setting('test.task2')::bigint, 'approve');
+  assert (select status from public.team_tasks where id = current_setting('test.task2')::bigint) = 'done', 'team_manage approves';
+end $$;
+reset role;
+update public.profiles set permissions = '{}' where email = 'manager-editor@test';
+set role authenticated;
+do $$ begin
+  perform test.expect_error(format($q$ select public.team_task_action(%s, 'reopen') $q$, current_setting('test.task2')), 'لمتابع الفريق');
+end $$;
+reset role;
+select set_config('request.jwt.claim.role', '', false);
+\echo 'team permission tests passed'

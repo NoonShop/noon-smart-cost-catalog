@@ -23,3 +23,6 @@
 .grid-2-tables { display: grid; grid-template-columns: 3fr 2fr; gap: 1rem; margin-top: .6rem; align-items: start; }
 @media (max-width: 800px) { .grid-2-tables { grid-template-columns: 1fr; } }
 
+
+.perm-group { font-weight: 700; font-size: .82rem; color: var(--muted); margin-top: .35rem; grid-column: 1 / -1; }
+.perm-group:first-child { margin-top: 0; }
