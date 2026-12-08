@@ -772,3 +772,83 @@ export const teamTaskItemDone = (itemId, done) => {
   t.items.find((i) => i.id === itemId).done = done
   return delay()
 }
+
+// ------------------------------------------------------------------ commerce tools (mirrors 0047, simplified formula)
+const fee = (price) => price * 0.25 + price * 0.06            // contract + ads/storage/returns allowance, close enough for the UI
+const profitAt = (cost, price) => (cost == null || !(price > 0) ? null : +(price - fee(price) - cost).toFixed(2))
+const priceFor = (cost, pct) => (cost == null ? null : Math.ceil(((cost) / (1 - 0.31 - pct / 100)) * 20) / 20)
+const display = (v) => (v == null ? null : Math.floor(v) + (v - Math.floor(v) <= 0.45 ? 0.45 : 0.95))
+const cost = (p, i) => (p.final_cost ?? (i % 7 === 3 ? null : 10 + (i % 9) * 4))
+const priced = products.slice(0, 40).map((p, i) => ({ p, i, c: cost(p, i), price: p.noon_price ?? 25 + (i % 11) * 6 }))
+export const campaignCheck = (rows) => {
+  if (!Array.isArray(rows) || !rows.length) return fail('القايمة فاضية')
+  return delay(rows.map((r, k) => {
+    const hit = priced.find((x) => x.p.sku.toUpperCase() === String(r.sku || '').trim().toUpperCase())
+    const price = Number(String(r.price ?? '').replace(/[^0-9.]/g, '')) || null
+    const base = { line: k + 1, sku: r.sku, product_id: hit?.p.id ?? null, product_name: hit?.p.product_name ?? null, cost: hit?.c ?? null,
+      current_price: hit?.price ?? null, margin_now: hit && hit.c != null ? +((profitAt(hit.c, hit.price) / hit.price) * 100).toFixed(1) : null, campaign_price: price }
+    if (!r.sku) return { ...base, verdict: 'bad_line', note: '' }
+    if (!hit) return { ...base, verdict: 'no_product', note: 'الـ SKU مش في الكتالوج' }
+    if (hit.c == null) return { ...base, verdict: 'no_cost', note: 'المنتج من غير تكلفة' }
+    if (!price) return { ...base, verdict: 'bad_price', note: 'السعر مش رقم' }
+    const pr = profitAt(hit.c, price); const m = +((pr / price) * 100).toFixed(1)
+    const verdict = pr < 0 ? 'loss' : m < 15 ? 'low' : 'ok'
+    return { ...base, profit: pr, margin: m, breakeven: priceFor(hit.c, 0), target_price: display(priceFor(hit.c, 15)), verdict,
+      note: verdict === 'loss' ? `هتخسر ${(-pr).toFixed(2)} ريال في كل قطعة` : verdict === 'low' ? 'مكسب أقل من الهدف (15%)' : 'تمام' }
+  }))
+}
+export const liquidationList = () => delay(priced.filter(({ i }) => i % 3 === 0).map(({ p, i, c, price }) => {
+  const stock = 5 + (i % 6) * 9; const be = display(priceFor(c, 0)); const clr = display(priceFor(c, 5)); const m = c == null ? null : +((profitAt(c, price) / price) * 100).toFixed(1)
+  const live = i % 12 !== 6
+  const code = !live ? 'fix' : c == null ? 'cost' : m < 0 ? 'pull' : price > clr * 1.03 ? 'discount' : 'ads'
+  const action = { fix: 'المنتج مش Live على نون: صلّح الليستنج الأول', cost: 'المنتج من غير تكلفة: كمّل التكلفة عشان نحسب سعر التصفية',
+    pull: `بيخسر بالسعر الحالي: اسحبه من نون أو بيعه بسعر التعادل ${be}`, discount: `خصم: نزّل السعر لـ ${clr} (مكسب 5%) ومعاه إعلان`,
+    ads: 'السعر قريب من التعادل: إعلان أو عرض كمية (2 بسعر أقل)' }[code]
+  return { product_id: p.id, sku: p.sku, product_name: p.product_name, category: p.category, live, stag_status: i % 2 ? 'medium' : 'high',
+    stag_label: i % 2 ? 'ركود متوسط' : 'ركود عالي', stock, final_cost: c, locked_value: c == null ? null : +(stock * c).toFixed(2), units_30: i % 4, days_no_sale: 40 + i * 3,
+    days_since_in: 90 + i, current_price: price, margin_now: m, profit_now: profitAt(c, price), breakeven: be, clearance_price: clr,
+    clearance_margin: clr ? 5.1 : null, action, action_code: code }
+}).sort((a, b) => (b.locked_value || 0) - (a.locked_value || 0)))
+export const newProductsFollowup = (days = 14) => delay(priced.filter(({ i }) => i % 5 === 1).map(({ p, i, c, price }) => {
+  const age = 15 + i * 2; const code = ['not_live', 'buy_box', 'price', 'no_visits', 'no_conversion'][i % 5]
+  return { product_id: p.id, sku: p.sku, product_name: p.product_name, category: p.category, first_in_day: new Date(Date.now() - age * 864e5).toISOString().slice(0, 10),
+    days_since_in: age, stock: 6 + i, live: code !== 'not_live', issues: code === 'not_live' ? 'INVALID_BRAND' : null, buy_box_pct: code === 'buy_box' ? 30 : 100,
+    visitors_30: code === 'no_visits' ? 0 : 40 + i, current_price: price, display_price: display(priceFor(c, 15)), margin_now: 18,
+    reason: { not_live: 'مش Live على نون: INVALID_BRAND', buy_box: 'مش كسبان الـ Buy Box (30%)', price: 'السعر أعلى من المقترح بأكتر من 15%',
+      no_visits: 'مفيش زيارات: محتاج إعلان أو تحسين العنوان والصور', no_conversion: 'فيه زيارات ومفيش بيع: راجع الصور والسعر والوصف' }[code], reason_code: code }
+}).filter((x) => x.days_since_in >= days))
+export const productProfit = (days = 30) => delay(priced.filter(({ c }) => c != null).map(({ p, i, c, price }) => {
+  const units = Math.round((3 + (i % 8) * 5) * days / 30); const avg = +(price * (0.92 + (i % 4) * 0.03)).toFixed(2); const ppu = profitAt(c, avg)
+  return { product_id: p.id, sku: p.sku, product_name: p.product_name, category: p.category, units, cancelled: i % 3, revenue: +(units * avg).toFixed(2), avg_price: avg,
+    final_cost: c, profit_per_unit: ppu, profit: +(ppu * units).toFixed(2), margin: +((ppu / avg) * 100).toFixed(1), current_price: price, margin_now: +((profitAt(c, price) / price) * 100).toFixed(1) }
+}).sort((a, b) => b.profit - a.profit))
+export const returnsReport = () => delay(priced.slice(0, 30).map(({ p, i }) => {
+  const d = 20 + i * 3; const u = i % 9 === 4 ? 9 : i % 4; const c = i % 3
+  return { product_id: p.id, sku: p.sku, product_name: p.product_name, category: p.category, delivered: d, undeliverable: u, cancelled: c,
+    return_rate: +((u * 100) / (d + u)).toFixed(1), cancel_rate: +((c * 100) / (d + u + c)).toFixed(1), unusual: u >= 3 && u / (d + u) > 0.1, store_rate: 3 }
+}).filter((x) => x.undeliverable || x.cancelled).sort((a, b) => b.undeliverable - a.undeliverable))
+export const costAlerts = () => delay(priced.filter(({ i, c }) => c != null && i % 6 === 2).map(({ p, i, c, price }) => ({
+  product_id: p.id, sku: p.sku, product_name: p.product_name, changed_at: new Date(Date.now() - (i + 2) * 864e5).toISOString(),
+  old_cost: +(c * 0.8).toFixed(2), new_cost: c, increase_pct: 25, source_po: `P${13000 + i}`, buyer_name: 'أحمد', current_price: price,
+  margin_now: +((profitAt(c, price) / price) * 100 - 9).toFixed(1), target_pct: 15, display_price: display(priceFor(c, 15)), price_changed_after: i % 4 === 0,
+})))
+const expiryRows = [
+  { id: 1, product_id: products[2].id, sku: products[2].sku, product_name: products[2].product_name, expiry_date: new Date(Date.now() + 12 * 864e5).toISOString().slice(0, 10), qty: 14, location: 'noon', note: null },
+  { id: 2, product_id: products[5].id, sku: products[5].sku, product_name: products[5].product_name, expiry_date: new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10), qty: 3, location: 'showroom', note: 'دفعة قديمة' },
+  { id: 3, product_id: products[9].id, sku: products[9].sku, product_name: products[9].product_name, expiry_date: new Date(Date.now() + 140 * 864e5).toISOString().slice(0, 10), qty: 40, location: 'noon', note: null },
+]
+let expiryId = 3
+const expiryOut = (e) => ({ ...e, days_left: Math.round((Date.parse(e.expiry_date) - Date.parse(new Date().toISOString().slice(0, 10))) / 864e5), final_cost: 12, value: (e.qty || 0) * 12, noon_stock: 20, created_at: now(), created_by_name: 'Osama' })
+export const expiryList = (days = 3650) => delay(expiryRows.map(expiryOut).filter((e) => e.days_left <= days).sort((a, b) => a.expiry_date.localeCompare(b.expiry_date)))
+export const addProductExpiry = (rows) => {
+  if (!editor()) return fail('ليس لديك صلاحية لهذه العملية')
+  if (rows.some((r) => !/^\d{4}-\d{2}-\d{2}$/.test(r.expiry_date || ''))) return fail('في صف تاريخه أو كميته أو مكانه مش مظبوط (التاريخ YYYY-MM-DD)')
+  const missing = []; let added = 0
+  for (const r of rows) {
+    const p = products.find((x) => x.sku.toUpperCase() === String(r.sku).trim().toUpperCase() || x.barcode === String(r.sku).trim())
+    if (!p) { missing.push(r.sku); continue }
+    expiryRows.push({ id: ++expiryId, product_id: p.id, sku: p.sku, product_name: p.product_name, expiry_date: r.expiry_date, qty: r.qty ? Number(r.qty) : null, location: r.location || 'noon', note: r.note || null }); added++
+  }
+  return delay({ added, missing: [...new Set(missing)] })
+}
+export const deleteProductExpiry = (id) => { if (!editor()) return fail('ليس لديك صلاحية لهذه العملية'); expiryRows.splice(expiryRows.findIndex((e) => e.id === id), 1); return delay() }

@@ -121,6 +121,35 @@ export async function setNoonToolSettings(key, value) {
   return check(await sb.rpc('set_noon_tool_settings', { p_key: key, p_value: value }))
 }
 
+// ------------------------------------------------------------------ commerce tools (0047)
+export async function campaignCheck(rows) {
+  return check(await sb.rpc('campaign_check', { p_rows: rows }))
+}
+export async function liquidationList() {
+  return check(await sb.rpc('liquidation_list'))
+}
+export async function newProductsFollowup(days = 14) {
+  return check(await sb.rpc('new_products_followup', { p_days: days }))
+}
+export async function productProfit(days = 30) {
+  return check(await sb.rpc('product_profit', { p_days: days }))
+}
+export async function returnsReport(days = 90) {
+  return check(await sb.rpc('returns_report', { p_days: days }))
+}
+export async function costAlerts(days = 90) {
+  return check(await sb.rpc('cost_alerts', { p_days: days }))
+}
+export async function expiryList(days = 3650) {
+  return check(await sb.rpc('expiry_list', { p_days: days }))
+}
+export async function addProductExpiry(rows) {
+  return check(await sb.rpc('add_product_expiry', { p_rows: rows }))
+}
+export async function deleteProductExpiry(id) {
+  return check(await sb.rpc('delete_product_expiry', { p_id: id }))
+}
+
 // ------------------------------------------------------------------ team tasks (0042)
 export async function teamMembers() {
   return check(await sb.rpc('team_task_members'))

@@ -32,3 +32,18 @@
 .stat-value .range { font-size: 0.8em; }
 
 .row-picked td { background: var(--accent-soft); }
+
+/* tool tables: row tones, actions, inputs */
+.row-bad td { background: #fdf1ef; }
+.row-warn td { background: #fff8e6; }
+.warn-text { color: #a86b00; }
+.action-pull { color: var(--bad); font-weight: 600; }
+.action-discount { color: var(--ink); }
+.action-fix, .action-cost { color: #a86b00; }
+.file-btn { cursor: pointer; }
+.campaign-input { display: flex; flex-direction: column; gap: .6rem; }
+.campaign-input textarea { width: 100%; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .9rem; padding: .55rem .7rem;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-sm); resize: vertical; }
+.expiry-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .4rem .7rem; }
+.expiry-form .field { margin: 0; flex: 1 1 140px; }
+.expiry-form .btn { margin-bottom: 2px; }

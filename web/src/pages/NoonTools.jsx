@@ -6,6 +6,7 @@ import { plain, count, pct, day, money, BUY_BOX } from '../lib/format.js'
 import { download, n, t, d } from '../lib/exporter.js'
 import { useLoad, Loading, ErrorBox, Empty, Stat, go, can } from '../ui.jsx'
 import { saveTeamDraft } from '../lib/team.js'
+import { Liquidation, NewProducts, Expiry } from './StockTools.jsx'
 import './NoonTools.css'
 
 const TABS = [
@@ -13,6 +14,9 @@ const TABS = [
   ['stock', 'المخزون في نون'],
   ['shortage', 'العجز'],
   ['ads', 'طلب إعلانات'],
+  ['liquidation', 'التصفية'],
+  ['new', 'منتجات جديدة واقفة'],
+  ['expiry', 'الصلاحية'],
 ]
 
 /** Tools for the Noon team: restock list, Noon stock value, shortage, ads list (database 0039–0041). */
@@ -35,6 +39,9 @@ export default function NoonTools({ tab = 'restock', profile }) {
       {active === 'stock' && <Stock />}
       {active === 'shortage' && <Shortage profile={profile} settings={settings} />}
       {active === 'ads' && <Ads />}
+      {active === 'liquidation' && <Liquidation profile={profile} />}
+      {active === 'new' && <NewProducts profile={profile} />}
+      {active === 'expiry' && <Expiry profile={profile} />}
     </>
   )
 }

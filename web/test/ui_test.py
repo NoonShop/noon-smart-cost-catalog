@@ -491,6 +491,51 @@ with sync_playwright() as pw:
     p.click(".chips button:has-text('راكد')"); p.wait_for_timeout(200)
     assert all("ركود" in t for t in p.locator("table tbody tr td:nth-child(3)").all_inner_texts()), "stagnant group"
     p.locator("table tbody tr >> nth=0").click(); p.wait_for_selector(".product-sync")   # row opens the product
+    # liquidation: by locked value, filter, send picked rows as one task
+    p.goto(URL + "#/noon-tools/liquidation"); p.wait_for_selector("table tbody tr")
+    vals = [float(x.replace(",", "")) for x in p.locator("table tbody tr td:nth-child(5)").all_inner_texts() if x.strip()[:1].isdigit()]
+    assert vals == sorted(vals, reverse=True), "ordered by locked value"
+    p.click(".chips button:has-text('مش Live')"); p.wait_for_timeout(150)
+    assert all("صلّح الليستنج" in x for x in p.locator("table tbody tr td:last-child").all_inner_texts())
+    p.click(".chips button:has-text('خصم')"); p.locator("table tbody tr input[type=checkbox] >> nth=0").check()
+    p.click(".toolbar button:has-text('ابعتها مهمة (1)')"); p.wait_for_selector(".composer")
+    assert p.input_value(".composer .combo input") == "تصفية مخزون" and "نزّل السعر" in p.input_value(".composer textarea >> nth=0")
+    p.click(".composer button[aria-label='اقفل']")
+    # new products not selling: reasons, days
+    p.goto(URL + "#/noon-tools/new"); p.wait_for_selector("table tbody tr")
+    n14 = p.locator("table tbody tr").count(); p.select_option(".toolbar select", "60"); p.wait_for_timeout(300)
+    assert p.locator("table tbody tr").count() < n14, "60 days → fewer"
+    # expiry: add by hand, import a file, delete
+    p.goto(URL + "#/noon-tools/expiry"); p.wait_for_selector(".expiry-form")
+    p.fill(".expiry-form input >> nth=0", "N81005X"); p.fill(".expiry-form input[type=date]", "2030-01-15"); p.fill(".expiry-form input[type=number]", "9")
+    p.click(".expiry-form button:has-text('سجّل')"); wait_text(p, ".alert-ok", "اتضاف 1 صف")
+    p.click(".chips button:has-text('الكل')"); p.wait_for_selector("tr:has-text('N81005X')")
+    import tempfile, os
+    xp = os.path.join(tempfile.mkdtemp(), "exp.csv")
+    with open(xp, "w", encoding="utf-8") as fh:
+        fh.write("SKU,Expiry date,Qty\nN81006X,20/03/2031,4\nGHOST-1,2031-01-01,2\n")
+    p.set_input_files(".expiry-form input[type=file]", xp); wait_text(p, ".alert-ok", "مش لاقي في الكتالوج: GHOST-1")
+    p.wait_for_selector("tr:has-text('N81006X')"); assert "2031" in p.inner_text("tr:has-text('N81006X')"), "dd/mm/yyyy read as 2031-03-20"
+    p.locator("tr:has-text('N81005X') button:has-text('امسح')").click(); p.wait_for_selector("tr:has-text('N81005X')", state="detached")
+    p.screenshot(path=f"{OUT}/33_tools_expiry.png", full_page=True)
+    # profit & prices: campaign check from pasted lines
+    p.goto(URL + "#/profit"); p.wait_for_selector(".campaign-input")
+    p.fill(".campaign-input textarea", "N40292817A | 49.95\nN40292817B | 30\nNOPE | 10")
+    p.click("button:has-text('افحص 3 منتج')"); p.wait_for_selector("table tbody tr")
+    assert p.locator("tr.row-bad").count() == 1 and "هتخسر" in p.inner_text("tr.row-bad"), "loss flagged"
+    assert "مش في الكتالوج" in p.inner_text("table"), "unknown SKU"
+    with p.expect_download() as dl:
+        p.click(".export-btns button:has-text('Excel')")
+    assert dl.value.suggested_filename.startswith("campaign-check")
+    p.click(".page-tabs button:has-text('الربح الحقيقي')"); p.wait_for_selector("table tbody tr")
+    p.click(".chips button:has-text('90 يوم')"); p.wait_for_timeout(300); assert p.locator("table tbody tr").count() > 5
+    p.click(".page-tabs button:has-text('المرتجعات')"); p.wait_for_selector("table tbody tr")
+    p.check(".toolbar input[type=checkbox]"); p.wait_for_timeout(150)
+    assert p.locator("table tbody tr").count() >= 1 and p.locator("table tbody tr:not(.row-bad)").count() == 0, "unusual only"
+    p.click(".page-tabs button:has-text('زيادة التكلفة')"); p.wait_for_selector("table tbody tr")
+    p.locator("table tbody tr input[type=checkbox] >> nth=0").check(); p.click(".toolbar button:has-text('ابعتها مهمة تحديث سعر (1)')")
+    p.wait_for_selector(".composer"); assert p.input_value(".composer .combo input") == "تحديث سعر"
+    p.click(".composer button[aria-label='اقفل']")
     # Team tasks (admin): today, send a task, work it, review, hold, product link
     p.goto(URL + "#/team"); p.wait_for_selector(".task-card")
     wait_text(p, ".page-tabs", "شغلي النهارده")
