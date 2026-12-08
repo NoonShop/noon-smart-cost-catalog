@@ -70,17 +70,30 @@ with sync_playwright() as pw:
     p.screenshot(path=f"{OUT}/01_dashboard.png", full_page=True)
     p.click(".ov-issue:has-text('التكلفة زادت')"); p.wait_for_selector(".page-tabs button[aria-selected=true]:has-text('زيادة التكلفة')")
     p.goto(URL + "#/")
-    # notifications bell: tasks for me, unread count, opens the task, browser-notification offer
+    # notifications bell: what the database keeps for me — unread count, opens the thing, closed ones faded
     p.wait_for_selector(".bell-btn .bell-n")
     n_unread = int(p.inner_text(".bell-btn .bell-n").replace("+", ""))
-    assert n_unread >= 2, n_unread
+    assert n_unread >= 3, n_unread
     p.click(".bell-btn"); p.wait_for_selector(".bell-panel li")
-    assert "بعتلك مهمة" in p.inner_text(".bell-panel") and "سلّم مهمة للمراجعة" in p.inner_text(".bell-panel")
+    panel = p.inner_text(".bell-panel")
+    assert "بعتلك مهمة" in panel and "للمراجعة" in panel and "بيخسر" in panel and "اتحلت" in panel, panel
+    assert p.locator(".bell-item.closed").count() >= 1 and p.locator(".bell-item.t-bad").count() >= 1
     p.screenshot(path=f"{OUT}/01b_bell.png")
     p.click(".bell-item:has-text('بعتلك مهمة') >> nth=0"); p.wait_for_selector(".task-card .task-body")
     assert "/team/tasks" in p.url and "open=" in p.url
-    sticky = p.locator(".bell-btn .bell-n").count() and int(p.inner_text(".bell-btn .bell-n").replace("+", "") or 0)
-    assert sticky <= 2, "after opening only the late task and the review queue stay counted"
+    p.wait_for_function(f"Number((document.querySelector('.bell-btn .bell-n')?.innerText || '0').replace('+', '')) === {n_unread - 1}")
+    p.click(".bell-btn"); p.click(".bell-panel button:has-text('علّم الكل مقروء')")
+    p.wait_for_selector(".bell-btn .bell-n", state="detached")
+    p.click(".bell-panel button:has-text('إعدادات الإشعارات')")
+    p.wait_for_selector(".notify-table")
+    assert p.locator(".notify-group").count() == 3 and p.locator(".notify-table tbody tr").count() == 19
+    p.select_option(".notify-table tr:has-text('بنود جديدة اتبعتتلك') select", "instant"); wait_text(p, ".alert-ok", "فوري")
+    assert p.locator(".notify-table tr:has-text('مزامنة نون أو Odoo') input[aria-label^='تشغيل']").is_disabled(), "locked can't be off"
+    row = p.locator(".notify-table tr:has-text('منتج بيبيع وبقى بيخسر')")
+    row.locator(".param-form input").fill("20")
+    row.locator(".param-form button:has-text('احفظ')").click(); wait_text(p, ".alert-ok", "اتحفظت")
+    p.locator(".notify-table tr:has-text('موظف قال') input[aria-label^='يوصلني']").click(); wait_text(p, ".alert-ok", "اتكتم عندك")
+    p.screenshot(path=f"{OUT}/53_notify_settings.png", full_page=True)
     p.goto(URL + "#/")
     # sync from Odoo button: request → running → finished, then the dashboard refreshes
     p.click("button:has-text('مزامنة الآن')"); p.wait_for_selector("text=بدأت المزامنة")
@@ -231,7 +244,7 @@ with sync_playwright() as pw:
     p.screenshot(path=f"{OUT}/08_exports.png")
     # settings
     p.goto(URL + "#/settings"); p.wait_for_selector(".pricing-settings")   # opens on the pricing tab
-    assert p.locator(".settings-tabs button").all_inner_texts() == ["التسعير", "مشترو فريق Noon", "أقسام الفريق", "المستخدمون والصلاحيات"]
+    assert p.locator(".settings-tabs button").all_inner_texts() == ["التسعير", "مشترو فريق Noon", "أقسام الفريق", "الإشعارات", "المستخدمون والصلاحيات"]
     assert p.locator("h2:has-text('مشترو')").count() == 0 and p.locator("h2:has-text('المستخدمون')").count() == 0, "one section per tab"
     p.click(".settings-tabs button:has-text('المستخدمون')"); p.wait_for_selector("h2:has-text('المستخدمون والصلاحيات')")
     p.click("tr:has-text('new.member') button:has-text('تفعيل')"); p.wait_for_selector("text=تم تحديث")

@@ -183,6 +183,22 @@ export async function teamActivityRange(from, to) {
 export async function setTeamCapacity(userId, capacity) {
   return check(await sb.rpc('set_team_capacity', { p_user: userId, p_capacity: capacity }))
 }
+// ------------------------------------------------------------------ notifications (0051)
+export async function notifyList() {
+  return check(await sb.rpc('notify_list'))
+}
+export async function notifySeen(ids = null) {
+  return check(await sb.rpc('notify_seen', { p_ids: ids }))
+}
+export async function notifySettings() {
+  return check(await sb.rpc('notify_settings'))
+}
+export async function notifyTypeSave(code, { timing = null, email = null, active = null, params = null }) {
+  return check(await sb.rpc('notify_type_save', { p_code: code, p_timing: timing, p_email: email, p_active: active, p_params: params }))
+}
+export async function notifyMute(code, mute) {
+  return check(await sb.rpc('notify_mute', { p_code: code, p_mute: mute }))
+}
 // ------------------------------------------------------------------ work items by section (0050)
 export async function teamSectionsInfo() {
   return check(await sb.rpc('team_sections_info'))

@@ -102,3 +102,15 @@
 .section-card-body .field-row .field { flex: 1; }
 .section-card-body textarea { font: inherit; padding: .5rem .65rem; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }
 .sub-h { margin: 1.6rem 0 .7rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+
+/* settings: notifications */
+.notify-settings { display: flex; flex-direction: column; gap: .8rem; }
+.notify-group { padding: .9rem 1rem; }
+.notify-group h3 { margin: 0 0 .5rem; }
+.notify-table th[scope=row] { font-weight: 600; min-width: 14rem; }
+.notify-table th[scope=row] .badge { margin-inline-start: .4rem; }
+.notify-table tr.off { opacity: .55; }
+.notify-table select { min-width: 9rem; }
+.param-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .4rem; }
+.param-form label { display: flex; flex-direction: column; gap: .15rem; }
+.param-form input { width: 6rem; }

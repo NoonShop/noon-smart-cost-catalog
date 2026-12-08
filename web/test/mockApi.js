@@ -1131,3 +1131,62 @@ export const teamItemsReport = (from, to) => {
     rules: all ? rules.map((r) => ({ id: r.id, name: r.name, assigned: workItems.filter((w) => w.rule_id === r.id).length, confirmed: 0, returned: 0 })) : [],
     reasons: [{ reason: 'المشكلة لسه موجودة على نون', n: back.length }].filter((x) => x.n) })
 }
+
+// ------------------------------------------------------------------ notifications (mirrors 0051)
+const NOTIFY_SEED = [
+  ['item_urgent', 'بند عاجل اتبعتلك', 'employee', 'instant', true, true, {}], ['item_new', 'بنود جديدة اتبعتتلك', 'employee', 'digest', true, false, {}],
+  ['item_returned', 'بند رجعلك من فحص الليل', 'employee', 'digest', true, false, {}], ['item_returned_review', 'بند رجّعه المراجع', 'employee', 'instant', true, false, {}],
+  ['item_due_soon', 'بند فاضل على مهلته ساعة', 'employee', 'instant', false, false, { minutes: 60 }], ['item_late', 'بند عدّى المهلة', 'employee', 'digest', true, false, {}],
+  ['comment', 'تعليق على بند أو مهمة ليك', 'employee', 'instant', false, false, {}], ['task_new', 'مهمة عامة جديدة', 'employee', 'instant', true, false, {}],
+  ['task_returned', 'مهمة رجعتلك للتعديل', 'employee', 'instant', true, false, {}], ['task_review', 'مهمة مستنية مراجعتك', 'employee', 'digest', true, false, {}],
+  ['item_escalated', 'بند رجع للمرة التالتة ومحتاج قرارك', 'supervisor', 'instant', true, true, {}], ['item_notmine', 'موظف قال «مش قسمي»', 'supervisor', 'instant', false, false, {}],
+  ['queue_stale', 'بنود في الطابور من غير توزيع', 'supervisor', 'twice', true, false, { hours: 4 }], ['review_stale', 'بنود مستنية مراجعتك', 'supervisor', 'twice', true, false, { hours: 4 }],
+  ['biz_not_live', 'منتج مهم وقف Live أو اترفض وعليه مخزون', 'manager', 'instant', true, false, { top: 50, min_value: 500 }],
+  ['biz_buybox', 'منتج من الأعلى مبيعًا خسر الـ Buy Box', 'manager', 'instant', true, false, { top: 50 }],
+  ['biz_losing', 'منتج بيبيع وبقى بيخسر', 'manager', 'instant', true, false, { top: 50 }], ['sync_failed', 'مزامنة نون أو Odoo وقفت', 'manager', 'instant', true, true, { hours: 30 }],
+  ['weekly_team', 'تقرير الفريق الأسبوعي', 'manager', 'weekly', true, false, {}],
+]
+const notifyTypes = NOTIFY_SEED.map(([code, label, audience, timing, email, locked, params], i) => ({ code, label, audience, timing, email, active: true, locked, params, sort: i }))
+const mutes = new Set()
+let notifs = null; let nId = 0
+function seedNotifs() {
+  notifs = []
+  const push = (code, title, body, link, at, extra = {}) => notifs.push({ id: ++nId, code, title, body, link, n: 1, at, seen: false, open: true, ...extra })
+  const forMe = teamTaskRows.filter((t) => t.to_user === 'u-1' && t.status === 'new' && !(t.send_at && t.send_at > now()))
+  forMe.forEach((t) => push('task_new', `${tName(t.from_user)} بعتلك مهمة: ${t.type}`, t.note, `team/tasks?view=inbox&open=${t.id}`, t.created_at))
+  teamTaskRows.filter((t) => t.from_user === 'u-1' && t.status === 'review').forEach((t) => push('task_review', `${tName(t.to_user)} سلّم «${t.type}» للمراجعة`, null, `team/tasks?view=sent&open=${t.id}`, t.status_at || t.created_at))
+  push('item_urgent', 'بند عاجل في «تعديل السعر»: N40292817A', 'بيخسر 4.20 ريال في القطعة', 'team/mine', hoursAgo(1))
+  push('biz_losing', 'N81005X بيخسر 3.10 ريال في القطعة', 'منتج تجريبي رقم 6 — رقم 4 في المبيعات، السعر 49.95', 'product/N81005X', hoursAgo(2))
+  push('item_returned', 'رجعلك N50011223A في «تعديل السعر»', 'السعر على نون ماتغيرش (لسه 59.95)', 'team/mine', hoursAgo(3), { seen: true })
+  push('item_late', 'N81040X عدّى المهلة في «تعديل المحتوى»', null, 'team/mine', hoursAgo(30), { open: false, seen: true })
+}
+const typeOf = (c) => notifyTypes.find((t) => t.code === c)
+export const notifyList = () => {
+  if (!notifs) seedNotifs()
+  return delay(notifs.filter((x) => typeOf(x.code).active && (typeOf(x.code).locked || !mutes.has(x.code)))
+    .map((x) => ({ ...x, urgent: typeOf(x.code).locked || typeOf(x.code).audience === 'manager', timing: typeOf(x.code).timing }))
+    .sort((a, b) => (b.open - a.open) || b.at.localeCompare(a.at)))
+}
+export const notifySeen = (ids = null) => {
+  if (!notifs) seedNotifs()
+  let n = 0
+  notifs.forEach((x) => { if (!x.seen && (!ids || ids.includes(x.id))) { x.seen = true; n++ } })
+  return delay(n)
+}
+const notifyManager = () => role === 'admin'
+export const notifySettings = () => delay({ types: notifyTypes.map((t) => ({ ...t, muted: mutes.has(t.code) })), manager: notifyManager(), email: 'osama@shop.test' })
+export const notifyTypeSave = (code, { timing = null, email = null, active = null, params = null }) => {
+  if (!notifyManager()) return fail('مش معاك صلاحية')
+  const t = typeOf(code)
+  const allowed = code === 'weekly_team' ? ['weekly'] : ['queue_stale', 'review_stale'].includes(code) ? ['twice', 'page'] : ['instant', 'digest', 'page']
+  if (timing && !allowed.includes(timing)) return fail('التوقيت ده مش متاح للإشعار ده')
+  if (t.locked && active === false) return fail('الإشعار ده مايتقفلش')
+  if (params) for (const [k, v] of Object.entries(params)) if (!(k in t.params) || !/^[0-9]+$/.test(String(v))) return fail(`القيمة «${k}» لازم تكون رقم صحيح`)
+  Object.assign(t, { timing: timing ?? t.timing, email: email ?? t.email, active: active ?? t.active, params: params ? { ...t.params, ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, Number(v)])) } : t.params })
+  return delay()
+}
+export const notifyMute = (code, mute) => {
+  if (typeOf(code).locked) return fail('الإشعار ده مايتكتمش')
+  if (mute) mutes.add(code); else mutes.delete(code)
+  return delay()
+}
