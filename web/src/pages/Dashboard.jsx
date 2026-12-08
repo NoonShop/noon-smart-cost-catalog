@@ -6,6 +6,7 @@ import Overview from './Overview.jsx'
 import BackupPanel from './BackupPanel.jsx'
 import { GROWTH, STAG } from '../lib/movement.js'
 import './Movement.css'
+import './Overview.css'
 
 const RUN_STATUS = { running: 'جاري', completed: 'تم', failed: 'فشل' }
 
@@ -28,19 +29,12 @@ export default function Dashboard({ profile }) {
 
       <Overview profile={profile} />
 
-      <SyncPanel profile={profile} onFinished={reload} />
-      <BackupPanel profile={profile} />
-
+      <h2 className="dash-h">الكتالوج والتكلفة</h2>
       <section className="stats">
         <Stat label="إجمالي المنتجات" value={stats.total_products} onClick={() => go('catalog')} />
         <Stat label="منتجات لها تكلفة" value={stats.with_cost} tone="ok" />
         <Stat label="منتجات بدون تكلفة" value={stats.without_cost} tone="warn" onClick={() => go('catalog?no_cost')} />
         <Stat label="تحتاج مراجعة" value={stats.needing_review} tone="bad" onClick={() => go('review')} />
-      </section>
-      <section className="stats stats-small">
-        <Stat label="آخر استيراد" value={dateTime(stats.last_import_at)} />
-        <Stat label="آخر تحديث تكلفة" value={dateTime(stats.last_cost_update_at)} />
-        <Stat label="آخر تشغيل للتحديث" value={dateTime(stats.last_cost_run_at)} />
       </section>
 
       {movement && <MovementSummary m={movement} />}
@@ -64,6 +58,7 @@ export default function Dashboard({ profile }) {
 
         <section className="card">
           <h2>آخر تحديثات التكلفة</h2>
+          <p className="muted small">آخر تحديث تكلفة: {dateTime(stats.last_cost_update_at)} · آخر تشغيل: {dateTime(stats.last_cost_run_at)}</p>
           {runs.length === 0 ? <Empty>لم يتم تشغيل أي تحديث بعد. التحديث يعمل تلقائيًا كل يوم الصبح بعد مزامنة نون.</Empty> : (
             <table className="table table-compact">
               <thead><tr><th>#</th><th>التاريخ</th><th>النوع</th><th>الحالة</th><th>محدَّث</th><th>مراجعة</th></tr></thead>
@@ -83,6 +78,7 @@ export default function Dashboard({ profile }) {
             </table>
           )}
           <h2 className="mt">آخر عمليات الاستيراد</h2>
+          <p className="muted small">آخر استيراد: {dateTime(stats.last_import_at)}</p>
           {imports.length === 0 ? <Empty>لا توجد عمليات استيراد بعد.</Empty> : (
             <table className="table table-compact">
               <thead><tr><th>#</th><th>الملف</th><th>التاريخ</th><th>جديد</th><th>محدَّث</th><th>أخطاء</th></tr></thead>
@@ -97,6 +93,12 @@ export default function Dashboard({ profile }) {
             </table>
           )}
         </section>
+      </div>
+
+      <h2 className="dash-h">المزامنة والنسخ الاحتياطية</h2>
+      <div className="grid-2 dash-sys">
+        <SyncPanel profile={profile} onFinished={reload} />
+        <BackupPanel profile={profile} />
       </div>
     </>
   )

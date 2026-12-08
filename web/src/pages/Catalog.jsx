@@ -228,6 +228,9 @@ function NoonSelect({ label, value, options, onChange }) {
 const discountTag = (p) => (p.discount_value !== null && p.discount_value !== undefined && Number(p.discount_value) > 0
   ? <div><span className="tag tag-discount" title="فيه خصم على التكلفة">خصم {p.discount_type === 'percent' ? `${Number(p.discount_value)}%` : plain(p.discount_value)}</span></div>
   : null)
+const pinTag = (p) => (p.cost_locked
+  ? <div><span className="tag tag-pin" title={`التكلفة يدوية ومثبتة${p.cost_updated_at ? ` من ${new Date(p.cost_updated_at).toLocaleDateString('ar-EG')}` : ''} — Odoo مش بيغيّرها`}>📌 مثبتة</span></div>
+  : null)
 const onNoon = (p) => p.noon_listed !== null && p.noon_listed !== undefined
 
 function ProfitCell({ p }) {
@@ -302,7 +305,7 @@ export const COLUMNS = [
   { key: 'discount', label: 'الخصم', on: false, Cell: ({ p }) => (
     <td className="num">{p.discount_value === null ? '—' : p.discount_type === 'percent' ? `${Number(p.discount_value)}%` : plain(p.discount_value)}</td>) },
   { key: 'discount_type', label: 'نوع الخصم', on: false, Cell: ({ p }) => <td>{p.discount_type ? DISCOUNT_TYPE[p.discount_type] : '—'}</td> },
-  { key: 'final_cost', label: 'التكلفة النهائية', on: true, Cell: ({ p }) => <td className="num strong">{plain(p.final_cost)}{discountTag(p)}</td> },
+  { key: 'final_cost', label: 'التكلفة النهائية', on: true, Cell: ({ p }) => <td className="num strong">{plain(p.final_cost)}{pinTag(p)}{discountTag(p)}</td> },
   { key: 'noon_price', label: 'سعر Noon', on: true, Cell: ({ p }) => <td className="num">{plain(p.price_current ?? p.noon_price)}</td> },
   { key: 'price_base', label: 'أقل سعر للهدف', on: false, Cell: ({ p }) => (
     <td className="num" title={p.price_display ? `للعرض: ${plain(p.price_display)}` : ''}>{plain(p.price_base)}</td>) },

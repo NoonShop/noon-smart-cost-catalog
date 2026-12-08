@@ -58,6 +58,7 @@ export default function Product({ sku, profile }) {
         <StatusBadge status={p.match_status} />
       </header>
 
+      {p.cost_locked && <PinNotice p={p} lastRun={lastRun} />}
       {p.review_reason && p.match_status !== 'matched_outside_team' && <Notice tone="warn">{p.review_reason}</Notice>}
       {flash && <Notice>{flash}</Notice>}
       {can(profile, 'sync_product') && <ProductSync key={`sync-${p.sku}`} p={p} onFinished={reload} />}
@@ -112,7 +113,7 @@ export default function Product({ sku, profile }) {
           </dl>
         </section>
 
-        <section className="card">
+        <section className="card" id="cost-source">
           <h2>مصدر التكلفة</h2>
           {p.cost_locked ? (
             <dl className="kv">
@@ -349,3 +350,24 @@ function ManualCostForm({ p, ...row }) {
     </InlineForm>
   )
 }
+
+// a pinned cost is easy to forget: say since when, and what Odoo's latest purchase order says now
+function PinNotice({ p, lastRun }) {
+  const odoo = lastRun?.result === 'skipped_locked' ? Number(lastRun.details?.odoo_unit_price) : null
+  const mine = Number(p.unit_price)
+  const diff = odoo && mine ? Math.round(((odoo - mine) / mine) * 1000) / 10 : null
+  const days = p.cost_updated_at ? Math.floor((Date.now() - Date.parse(p.cost_updated_at)) / 864e5) : null
+  return (
+    <div className={`alert ${diff !== null && Math.abs(diff) >= 5 ? 'alert-warn' : 'alert-muted'} pin-notice`} role="status">
+      <b>📌 التكلفة دي مثبتة يدوي</b>
+      {days !== null && <span>من {days === 0 ? 'النهارده' : `${days} يوم`}</span>}
+      <span>— المزامنة مع Odoo مش بتغيّرها.</span>
+      {odoo ? (
+        <span>آخر طلب شراء في Odoo{lastRun.details?.odoo_po ? ` (${lastRun.details.odoo_po})` : ''}: <b>{odoo}</b>
+          {diff !== null && diff !== 0 && <> — {diff > 0 ? 'أغلى' : 'أرخص'} من المثبتة بـ {Math.abs(diff)}%</>}{diff === 0 && ' — نفس المثبتة'}</span>
+      ) : null}
+      <a href="#cost-source" className="btn-link small">ألغِ التثبيت من «مصدر التكلفة»</a>
+    </div>
+  )
+}
+

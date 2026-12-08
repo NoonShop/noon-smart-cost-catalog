@@ -183,6 +183,16 @@ export async function teamActivityRange(from, to) {
 export async function setTeamCapacity(userId, capacity) {
   return check(await sb.rpc('set_team_capacity', { p_user: userId, p_capacity: capacity }))
 }
+// ------------------------------------------------------------------ sales for any period, pinned costs (0052)
+export async function noonProductSales(sku, from, to) {
+  return check(await sb.rpc('noon_product_sales', { p_sku: sku, p_from: from, p_to: to }))
+}
+export async function storeDaily(days = 60) {
+  return check(await sb.rpc('store_daily', { p_days: days }))
+}
+export async function pinnedCosts() {
+  return check(await sb.rpc('pinned_costs'))
+}
 // ------------------------------------------------------------------ notifications (0051)
 export async function notifyList() {
   return check(await sb.rpc('notify_list'))

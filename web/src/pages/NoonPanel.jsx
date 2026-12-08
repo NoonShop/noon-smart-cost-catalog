@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { noonProduct } from '@api'
+import { noonProduct, noonProductSales } from '@api'
 import {
   money, count, pct, day, change, noonValue, BUY_BOX, BUY_BOX_TONE, NOON_FIELD, NOON_FIELD_GROUPS,
 } from '../lib/format.js'
@@ -8,7 +8,7 @@ import { useLoad, Loading, ErrorBox, Empty } from '../ui.jsx'
 
 const SHOW = 60
 
-/** Everything about one product on Noon: offer, last 30 days, Buy Box, FBN stock, 90 days chart, history. */
+/** Everything about one product on Noon: offer, last 30 days, Buy Box, FBN stock, the sales chart for any period, history. */
 export default function NoonPanel({ sku, productName }) {
   const { data, error, loading, reload } = useLoad(() => noonProduct(sku), [sku])
   if (loading && !data) return <section className="card"><h2>على نون</h2><Loading /></section>
@@ -79,7 +79,7 @@ export default function NoonPanel({ sku, productName }) {
           </dl>
         </div>
 
-        <DailyChart daily={daily} />
+        <SalesChart sku={sku} daily={daily} lastDay={s.sales_last_day} />
       </section>
 
       <NoonHistory sku={sku} productName={productName} changes={changes} />
@@ -134,47 +134,98 @@ function Metric({ label, value, sub, tone }) {
   )
 }
 
-/** Last 90 days: units sold a day (bars), Buy Box that day (strip), FBN stock (line). */
-function DailyChart({ daily }) {
+// the periods to pick; «days» counts back from the last day Noon reported
+const RANGES = [['1', 'امبارح'], ['7', '7 أيام'], ['30', '30 يوم'], ['90', '90 يوم'], ['365', 'سنة'], ['custom', 'فترة تختارها']]
+const iso = (d) => d.toISOString().slice(0, 10)
+const back = (dayStr, n) => { const d = new Date(`${dayStr}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - n); return iso(d) }
+
+/** Sales for a period: units (bars), Buy Box (strip), FBN stock (line), with the period's totals against the one before. */
+function SalesChart({ sku, daily, lastDay }) {
+  const last = lastDay || daily[daily.length - 1]?.day || iso(new Date())
+  const [range, setRange] = useState('90')
+  const [from, setFrom] = useState(back(last, 29))
+  const [to, setTo] = useState(last)
+  const span = range === 'custom' ? [from, to] : [back(last, Number(range) - 1), last]
+  const key = `${span[0]}|${span[1]}`
+  const r = useLoad(() => (span[0] && span[1] && span[1] >= span[0] ? noonProductSales(sku, span[0], span[1]) : Promise.resolve(null)), [sku, key])
+  const d = r.data
+  const ch = d ? change(d.total.units, d.prev.units) : null
+  const label = range === 'custom' ? `${day(span[0])} ← ${day(span[1])}` : RANGES.find(([k]) => k === range)[1]
+  return (
+    <div className="noon-chart">
+      <div className="range-bar">
+        <div className="chips" role="tablist" aria-label="الفترة">
+          {RANGES.map(([k, l]) => (
+            <button key={k} type="button" role="tab" aria-selected={range === k} className={range === k ? 'chip active' : 'chip'} onClick={() => setRange(k)}>{l}</button>
+          ))}
+        </div>
+        {range === 'custom' && (
+          <div className="range-custom">
+            <label>من <input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></label>
+            <label>لـ <input type="date" value={to} min={from} max={last} onChange={(e) => setTo(e.target.value)} /></label>
+          </div>
+        )}
+      </div>
+      {r.error && <ErrorBox error={r.error} onRetry={r.reload} />}
+      {!d && !r.error && <Loading />}
+      {d && (
+        <>
+          <div className="range-sum">
+            <div><span className="stat-label">اتباع</span><b>{count(d.total.units)}</b>
+              <small className={`trend-${ch.tone}`}>{ch.text} <span className="muted">عن الفترة اللي قبلها ({count(d.prev.units)})</span></small></div>
+            <div><span className="stat-label">الإيراد</span><b>{money(d.total.revenue)}</b></div>
+            <div><span className="stat-label">أيام فيها بيع</span><b>{count(d.total.days_sold)}</b><small className="muted">من {count(d.days)} يوم</small></div>
+            <div><span className="stat-label">متوسط في اليوم</span><b>{(Number(d.total.units) / d.days).toFixed(1)}</b></div>
+            <div><span className="stat-label">التحويل</span><b>{d.total.conversion === null || d.total.conversion === undefined ? '—' : `${d.total.conversion}%`}</b><small className="muted">{count(d.total.visitors)} زيارة</small></div>
+            <div><span className="stat-label">الـ Buy Box</span><b>{d.total.buy_box_pct === null || d.total.buy_box_pct === undefined ? '—' : `${Number(d.total.buy_box_pct)}%`}</b><small className="muted">متوسط الفترة</small></div>
+          </div>
+          <Bars rows={d.rows} weekly={d.bucket === 'week'} label={label} best={d.total.best_day} />
+          <div className="muted small">لحد {day(d.last_day)} (آخر يوم وصل من نون){d.bucket === 'week' ? '. الفترة أطول من 120 يوم، فكل عمود = أسبوع.' : ''}</div>
+        </>
+      )}
+    </div>
+  )
+}
+
+function Bars({ rows, weekly, label, best }) {
   const [hover, setHover] = useState(null)
-  if (!daily.length) return null
-  const W = 900, H = 150, top = 8, bar = W / daily.length
-  const maxU = Math.max(1, ...daily.map((d) => Number(d.units || 0)))
-  const stocks = daily.map((d) => (d.stock === null || d.stock === undefined ? null : Number(d.stock)))
+  if (!rows.length) return null
+  const W = 900, H = 150, top = 8, bar = W / rows.length
+  const maxU = Math.max(1, ...rows.map((x) => Number(x.units || 0)))
+  const stocks = rows.map((x) => (x.stock === null || x.stock === undefined ? null : Number(x.stock)))
   const maxS = Math.max(1, ...stocks.filter((v) => v !== null))
   const y = (u) => top + (H - top) * (1 - u / maxU)
   const ys = (v) => top + (H - top) * (1 - v / maxS)
   let path = ''
   stocks.forEach((v, i) => { if (v !== null) path += `${path && stocks[i - 1] !== null ? 'L' : 'M'}${(i + 0.5) * bar},${ys(v)} ` })
   const bbColor = (p) => (p === null || p === undefined ? '#e4e7ec' : Number(p) >= 100 ? '#157f3b' : Number(p) > 0 ? '#e0a100' : '#b42318')
-  const h = hover !== null ? daily[hover] : null
+  const h = hover !== null ? rows[hover] : null
   return (
-    <div className="noon-chart">
+    <>
       <div className="chart-head">
-        <b>آخر 90 يوم</b>
-        <span className="legend"><i className="lg-bar" /> قطع اتباعت</span>
+        <b>{label}</b>
+        <span className="legend"><i className="lg-bar" /> قطع اتباعت{weekly ? ' في الأسبوع' : ''}</span>
         <span className="legend"><i className="lg-line" /> مخزون FBN</span>
         <span className="legend"><i className="lg-bb" /> الـ Buy Box (أخضر = صاحبه، أصفر = متقاسم، رمادي = مفيش زيارات)</span>
       </div>
-      <svg viewBox={`0 0 ${W} ${H + 16}`} role="img" aria-label="المبيعات اليومية ومخزون FBN والـ Buy Box آخر 90 يوم"
-        onMouseLeave={() => setHover(null)}>
-        {daily.map((d, i) => (
-          <g key={d.day} onMouseEnter={() => setHover(i)}>
+      <svg viewBox={`0 0 ${W} ${H + 16}`} role="img" aria-label={`المبيعات ومخزون FBN والـ Buy Box — ${label}`} onMouseLeave={() => setHover(null)}>
+        {rows.map((x, i) => (
+          <g key={x.day} onMouseEnter={() => setHover(i)}>
             <rect x={i * bar} y={0} width={bar} height={H + 16} fill="transparent" />
-            {Number(d.units) > 0 && <rect x={i * bar + 1} y={y(Number(d.units))} width={Math.max(1, bar - 2)} height={H - y(Number(d.units))} fill={hover === i ? '#1b5fc1' : '#7aa7e8'} rx="1" />}
-            <rect x={i * bar} y={H + 6} width={bar} height={8} fill={bbColor(d.buy_box_pct)} />
+            {Number(x.units) > 0 && <rect x={i * bar + Math.min(1, bar * 0.1)} y={y(Number(x.units))} width={Math.max(1, bar - Math.min(2, bar * 0.2))} height={H - y(Number(x.units))} fill={hover === i ? '#1b5fc1' : '#7aa7e8'} rx="1" />}
+            <rect x={i * bar} y={H + 6} width={bar} height={8} fill={bbColor(x.buy_box_pct)} />
           </g>
         ))}
         {path && <path d={path} fill="none" stroke="#2a2f3a" strokeWidth="1.6" />}
       </svg>
-      <div className="chart-axis small muted"><span>{day(daily[0].day)}</span><span>{day(daily[daily.length - 1].day)}</span></div>
+      <div className="chart-axis small muted"><span>{day(rows[0].day)}</span><span>{day(rows[rows.length - 1].day)}</span></div>
       <div className="small chart-tip" aria-live="polite">
         {h ? <>
-          <b>{day(h.day)}</b> — اتباع {count(h.units || 0)} · زوارك {count(h.visitors)} من {count(h.total_visitors)} ·
+          <b>{weekly ? `أسبوع ${day(h.day)}` : day(h.day)}</b> — اتباع {count(h.units || 0)} · زوارك {count(h.visitors)} من {count(h.total_visitors)} ·
           Buy Box {pct(h.buy_box_pct)} · مخزون {h.stock === null || h.stock === undefined ? 'مش معروف' : count(h.stock)}
-        </> : <span className="muted">مرّر على أي يوم عشان تشوف أرقامه. أعلى مبيعات في يوم: {count(maxU)} · أعلى مخزون: {count(maxS)}</span>}
+        </> : <span className="muted">مرّر على أي {weekly ? 'أسبوع' : 'يوم'} عشان تشوف أرقامه.{best ? ` أعلى يوم: ${day(best.day)} (${count(best.units)} قطعة).` : ''}</span>}
       </div>
-    </div>
+    </>
   )
 }
 

@@ -21,6 +21,7 @@ export const QUICK = [
   { key: 'no_cost', label: 'بدون تكلفة', filters: { cost: 'without' } },
   { key: 'review', label: 'تحتاج مراجعة', filters: { problems: ['review'] } },
   { key: 'problems', label: 'بها مشكلات', filters: { has_problem: true } },
+  { key: 'pinned', label: '📌 تكلفة مثبتة', filters: { cost_source: 'manual' } },
   { key: 'recent', label: 'تكلفتها اتغيرت آخر 30 يوم', filters: { cost_updated_from: daysAgo(30) } },
   { key: 'noon_problem', label: 'فيها مشكلة على نون', filters: { noon_listing: 'not_live' } },
   { key: 'not_buy_box', label: 'مش صاحب الـ Buy Box', filters: { buy_box: 'not_winning' } },

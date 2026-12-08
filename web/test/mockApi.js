@@ -1190,3 +1190,54 @@ export const notifyMute = (code, mute) => {
   if (mute) mutes.add(code); else mutes.delete(code)
   return delay()
 }
+
+// ------------------------------------------------------------------ sales for any period, pinned costs (mirrors 0052)
+export const noonProductSales = (sku, from, to) => {
+  const a = Date.parse(from); const b = Date.parse(to)
+  if (!(b >= a)) return fail('الفترة غلط')
+  const days = Math.round((b - a) / 864e5) + 1
+  if (days > 731) return fail('أقصى فترة سنتين')
+  const unitsOf = (t) => (sku === 'N40292817A' ? Math.round(Math.abs(Math.sin(t / 864e5 / 3)) * 4) : 0)
+  const daily = []
+  for (let t = a; t <= b; t += 864e5) {
+    const u = unitsOf(t)
+    daily.push({ day: new Date(t).toISOString().slice(0, 10), units: u, revenue: u * 55, visitors: 20, total_visitors: 24, buy_box_pct: 90, stock: 12, days: 1 })
+  }
+  let rows = daily
+  if (days > 120) {
+    const wk = {}
+    for (const d of daily) {
+      const dt = new Date(d.day + 'T00:00:00Z'); dt.setUTCDate(dt.getUTCDate() - ((dt.getUTCDay() + 6) % 7))
+      const k = dt.toISOString().slice(0, 10)
+      const w = (wk[k] = wk[k] || { day: k, units: 0, revenue: 0, visitors: 0, total_visitors: 0, buy_box_pct: 90, stock: 12, days: 0 })
+      w.units += d.units; w.revenue += d.revenue; w.visitors += d.visitors; w.total_visitors += d.total_visitors; w.days++
+    }
+    rows = Object.values(wk)
+  }
+  const units = daily.reduce((s, d) => s + d.units, 0)
+  let prevUnits = 0
+  for (let t = a - days * 864e5; t < a; t += 864e5) prevUnits += unitsOf(t)
+  const best = daily.filter((d) => d.units > 0).sort((x, y) => y.units - x.units)[0]
+  return delay({ from, to, days, bucket: days > 120 ? 'week' : 'day', last_day: '2026-11-29', rows,
+    total: { units, revenue: units * 55, visitors: days * 20, days_sold: daily.filter((d) => d.units > 0).length, buy_box_pct: 90, conversion: units ? +(units * 100 / (days * 20)).toFixed(2) : null, best_day: best ? { day: best.day, units: best.units } : null },
+    prev: { from: new Date(a - days * 864e5).toISOString().slice(0, 10), to: new Date(a - 864e5).toISOString().slice(0, 10), units: prevUnits, revenue: prevUnits * 55 } })
+}
+export const pinnedCosts = () => delay(products.filter((p) => p.cost_locked).map((p, i) => ({
+  id: p.id, sku: p.sku, product_name: p.product_name, unit_price: p.unit_price, final_cost: p.final_cost,
+  pinned_at: i === 0 ? '2026-08-20T10:00:00Z' : p.cost_updated_at || hoursAgo(200), note: i === 0 ? 'سعر المورد الجديد' : null, pinned_by: 'Osama',
+  odoo_price: i === 0 ? Number(p.unit_price) * 1.12 : Number(p.unit_price), odoo_po: 'P00412', odoo_vendor: 'مورد', odoo_checked_at: hoursAgo(20),
+  diff_pct: i === 0 ? 12 : 0,
+})))
+// two generated products get a pinned (manual) cost to start with
+products.filter((p) => /^N810(5[0-1])X$/.test(p.sku))
+  .forEach((p, i) => Object.assign(p, { unit_price: 25 + i, gross_cost: 25 + i, final_cost: 25 + i, cost_locked: true, match_status: 'manual_cost', cost_updated_at: '2026-08-20T10:00:00Z' }))
+export const storeDaily = (days = 60) => {
+  const out = []
+  for (let i = days - 1; i >= 0; i--) {
+    const t = Date.UTC(2026, 11, 7) - i * 864e5
+    const units = Math.round(760 + Math.sin(i / 3) * 140 + (i % 7 === 2 ? -180 : 0) + (days - i) * 2)
+    out.push({ day: new Date(t).toISOString().slice(0, 10), units, revenue: units * 37 })
+  }
+  out[out.length - 1] = { ...out[out.length - 1], units: 812, revenue: 30210 }
+  return delay(out)
+}

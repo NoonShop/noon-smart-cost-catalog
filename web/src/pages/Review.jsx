@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { reviewProducts, lastRunResults } from '@api'
-import { STATUS, REVIEW_STATUSES, money, dateTime } from '../lib/format.js'
-import { useLoad, Loading, ErrorBox, StatusBadge, Empty, go } from '../ui.jsx'
+import { reviewProducts, lastRunResults, pinnedCosts, unlockManualCost } from '@api'
+import { STATUS, REVIEW_STATUSES, money, dateTime, errorText } from '../lib/format.js'
+import { useLoad, Loading, ErrorBox, StatusBadge, Empty, Notice, go, can } from '../ui.jsx'
 import Candidates from './Candidates.jsx'
 
 const HELP = {
@@ -15,10 +15,11 @@ const HELP = {
   odoo_error: 'حصل خطأ أثناء القراءة من Odoo — هيتعاد في التحديث الجاي.',
 }
 
-export default function Review() {
-  const [status, setStatus] = useState('')
+export default function Review({ profile }) {
+  const [status, setStatus] = useState(() => (window.location.hash.includes('pinned') ? 'pinned' : ''))
   const [open, setOpen] = useState(null)
   const { data, error, loading, reload } = useLoad(async () => {
+    if (status === 'pinned') return { rows: [], latest: {} }
     const rows = await reviewProducts(status || null)
     const runs = await lastRunResults(rows.slice(0, 300).map((r) => r.id))
     const latest = {}
@@ -30,19 +31,21 @@ export default function Review() {
     <>
       <header className="page-head">
         <h1>مراجعة التكلفة</h1>
-        {data && <span className="muted">{data.rows.length} منتج</span>}
+        {data && status !== 'pinned' && <span className="muted">{data.rows.length} منتج</span>}
       </header>
       <div className="chips">
         <button className={status === '' ? 'chip active' : 'chip'} onClick={() => setStatus('')}>الكل</button>
         {REVIEW_STATUSES.map((s) => (
           <button key={s} className={status === s ? 'chip active' : 'chip'} onClick={() => setStatus(s)}>{STATUS[s].label}</button>
         ))}
+        <button className={status === 'pinned' ? 'chip active' : 'chip'} onClick={() => setStatus('pinned')}>📌 تكلفة مثبتة</button>
       </div>
       {status && HELP[status] && <p className="muted">{HELP[status]}</p>}
 
-      {loading && <Loading />}
-      {error && <ErrorBox error={error} onRetry={reload} />}
-      {data && data.rows.length === 0 && <Empty>لا توجد منتجات تحتاج مراجعة 🎉</Empty>}
+      {status === 'pinned' && <Pinned profile={profile} />}
+      {status !== 'pinned' && loading && <Loading />}
+      {status !== 'pinned' && error && <ErrorBox error={error} onRetry={reload} />}
+      {status !== 'pinned' && data && data.rows.length === 0 && <Empty>لا توجد منتجات تحتاج مراجعة 🎉</Empty>}
       {data && data.rows.length > 0 && (
         <div className="table-wrap">
           <table className="table">
@@ -79,3 +82,55 @@ export default function Review() {
     </>
   )
 }
+
+// every product whose cost is typed in by hand and pinned: since when, and how far Odoo's latest purchase order is from it
+function Pinned({ profile }) {
+  const d = useLoad(() => pinnedCosts(), [])
+  const [msg, setMsg] = useState(null)
+  const [busy, setBusy] = useState('')
+  const old = (x) => x.pinned_at && Date.now() - Date.parse(x.pinned_at) > 60 * 864e5
+  const far = (x) => x.diff_pct !== null && x.diff_pct !== undefined && Math.abs(Number(x.diff_pct)) >= 5
+  async function unpin(x) {
+    if (!window.confirm(`تلغي تثبيت تكلفة ${x.sku}؟ التكلفة هتتحدث من Odoo في المزامنة الجاية.`)) return
+    setBusy(x.sku); setMsg(null)
+    try { await unlockManualCost(x.sku); setMsg({ ok: true, text: `اتلغى تثبيت ${x.sku}` }); d.reload() } catch (e) { setMsg({ ok: false, text: errorText(e) }) } finally { setBusy('') }
+  }
+  if (d.error) return <ErrorBox error={d.error} onRetry={d.reload} />
+  if (d.loading && !d.data) return <Loading />
+  const rows = d.data
+  return (
+    <>
+      <p className="muted">
+        المنتجات دي تكلفتها مكتوبة يدوي ومثبتة، فالمزامنة مع Odoo مش بتغيّرها. «Odoo دلوقتي» هو سعر آخر طلب شراء في Odoo، بيتسجل كل ليلة من غير ما يغيّر حاجة.
+        المعلّم بالأصفر: مثبت من أكتر من 60 يوم، أو Odoo مختلف عنه بـ 5% أو أكتر.
+      </p>
+      {msg && <Notice tone={msg.ok ? 'ok' : 'bad'}>{msg.text}</Notice>}
+      {rows.length === 0 ? <Empty>مفيش منتجات تكلفتها مثبتة.</Empty> : (
+        <div className="table-wrap">
+          <table className="table pinned-table">
+            <thead><tr><th>SKU</th><th>اسم المنتج</th><th>التكلفة المثبتة</th><th>مثبتة من</th><th>مين</th><th>ملاحظة</th><th>Odoo دلوقتي</th><th>الفرق</th><th></th></tr></thead>
+            <tbody>
+              {rows.map((x) => (
+                <tr key={x.id} className={old(x) || far(x) ? 'row-warn' : ''}>
+                  <td className="mono" dir="ltr"><a href={`#/product/${encodeURIComponent(x.sku)}`}>{x.sku}</a></td>
+                  <td className="name-cell">{x.product_name || '—'}</td>
+                  <td className="num strong">{money(x.unit_price)}</td>
+                  <td className={old(x) ? 'warn-text' : ''}>{dateTime(x.pinned_at)}</td>
+                  <td>{x.pinned_by || '—'}</td>
+                  <td className="small">{x.note || '—'}</td>
+                  <td className="num">{x.odoo_price ? money(x.odoo_price) : '—'}{x.odoo_po && <div className="muted small" dir="ltr">{x.odoo_po}</div>}</td>
+                  <td className={`num ${far(x) ? 'warn-text strong' : ''}`}>{x.diff_pct === null || x.diff_pct === undefined ? '—' : `${Number(x.diff_pct) > 0 ? '+' : ''}${Number(x.diff_pct)}%`}</td>
+                  <td className="row-gap">
+                    <button className="btn btn-sm btn-ghost" onClick={() => go(`product/${encodeURIComponent(x.sku)}`)}>فتح</button>
+                    {can(profile, 'manual_cost') && <button className="btn btn-sm" disabled={busy === x.sku} onClick={() => unpin(x)}>ألغِ التثبيت</button>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  )
+}
+

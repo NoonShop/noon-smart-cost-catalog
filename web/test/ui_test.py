@@ -64,11 +64,16 @@ with sync_playwright() as pw:
     b = pw.chromium.launch(executable_path=os.environ.get("CHROME", "/usr/bin/google-chrome"), args=["--no-sandbox"])
     p = page_with(b)
     p.wait_for_selector("text=لوحة المتابعة"); p.wait_for_selector(".stat-value")
-    p.wait_for_selector(".overview .ov-kpi")
-    assert p.locator(".overview .ov-kpi").count() == 5 and p.locator(".overview .ov-issue").count() == 8, "5 headline cards + 8 issues"
-    wait_text(p, ".overview", "مهام متأخرة"); wait_text(p, ".ov-movers", "أكبر نمو")
+    p.wait_for_selector(".ov-hero .ov-big"); p.wait_for_selector(".ov-chart svg .bar-last")
+    assert "30,210" in p.inner_text(".ov-big") and p.locator(".ov-chart svg g").count() == 30
+    p.wait_for_function("document.querySelectorAll('.ov-rows .ov-row').length + document.querySelectorAll('.ov-clear .btn-link').length === 9")
+    assert p.locator(".ov-rows .ov-row").first.get_attribute("class").endswith("t-bad"), "the worst first"
+    wait_text(p, ".overview", "مهام متأخرة"); wait_text(p, ".ov-movers", "أكبر نمو"); wait_text(p, ".ov-decisions", "تكلفة مثبتة")
+    p.hover(".ov-chart svg g:nth-of-type(10)"); wait_text(p, ".ov-chart-foot", "قطعة")
+    p.mouse.move(0, 0)
     p.screenshot(path=f"{OUT}/01_dashboard.png", full_page=True)
-    p.click(".ov-issue:has-text('التكلفة زادت')"); p.wait_for_selector(".page-tabs button[aria-selected=true]:has-text('زيادة التكلفة')")
+    p.set_viewport_size({"width": 820, "height": 1000}); p.screenshot(path=f"{OUT}/01c_dashboard_narrow.png", full_page=True); p.set_viewport_size({"width": 1440, "height": 900})
+    p.click(".ov-row:has-text('التكلفة زادت')"); p.wait_for_selector(".page-tabs button[aria-selected=true]:has-text('زيادة التكلفة')")
     p.goto(URL + "#/")
     # notifications bell: what the database keeps for me — unread count, opens the thing, closed ones faded
     p.wait_for_selector(".bell-btn .bell-n")
@@ -210,7 +215,7 @@ with sync_playwright() as pw:
     p.click("button:has-text('بها مشكلات')"); p.wait_for_selector(".filter-summary")
     p.click("button:has-text('فلاتر متقدمة')"); p.wait_for_selector(".filters-panel")
     p.click(".filters-panel label:has-text('بدون تكلفة') input")
-    today = time.strftime("%Y-%m-%d")
+    today = time.strftime("%Y-%m-%d", time.gmtime())   # the mock stamps rows in UTC
     p.fill(".filters-panel label:has-text('أُضيف من') input", today)
     # added today from the uploaded file → no cost yet
     p.wait_for_function("document.querySelectorAll('table tbody tr').length >= 1 && !document.querySelector('.table-wrap.dim') && [...document.querySelectorAll('table tbody tr')].every((r) => r.innerText.includes('بدون تكلفة')) && document.querySelector('.filter-summary').innerText.includes('تاريخ الإضافة')")
@@ -309,8 +314,27 @@ with sync_playwright() as pw:
     fh = f"{OUT}/noon_history_product.xlsx"; dl.value.save_as(fh)
     hd = list(openpyxl.load_workbook(fh)["Data"].values)
     assert list(hd[0]) == ["SKU", "Product Name", "Day", "Item", "From", "To"] and len(hd) == 4 and hd[1][0] == "N40292817A", hd
+    p.wait_for_selector(".noon-chart svg g:nth-of-type(85)")
     p.hover(".noon-chart svg g:nth-of-type(85)"); wait_text(p, ".chart-tip", "اتباع")
+    assert "عن الفترة اللي قبلها" in p.inner_text(".range-sum")
+    # any period: a year goes weekly, a custom range follows the dates
+    p.click(".range-bar button:has-text('سنة')"); wait_text(p, ".noon-chart", "كل عمود = أسبوع")
+    assert p.locator(".noon-chart svg g").count() in (53, 54)
+    p.click(".range-bar button:has-text('امبارح')"); p.wait_for_function("document.querySelectorAll('.noon-chart svg g').length === 1")
+    p.click(".range-bar button:has-text('فترة تختارها')"); p.fill(".range-custom label:has-text('من') input", "2026-11-01"); p.fill(".range-custom label:has-text('لـ') input", "2026-11-10")
+    p.wait_for_function("document.querySelectorAll('.noon-chart svg g').length === 10")
     p.screenshot(path=f"{OUT}/15_product_noon.png", full_page=True)
+    p.goto(URL + "#/catalog"); p.click(".chips button:has-text('تكلفة مثبتة')"); p.wait_for_selector(".tag-pin")
+    assert p.locator("table tbody tr").count() == p.locator(".tag-pin").count() >= 2
+    p.goto(URL + "#/review"); p.click(".chips button:has-text('تكلفة مثبتة')"); p.wait_for_selector(".pinned-table tbody tr")
+    assert p.locator(".pinned-table tr.row-warn").count() >= 1 and "+12%" in p.inner_text(".pinned-table")
+    p.screenshot(path=f"{OUT}/16b_pinned.png", full_page=True)
+    first = p.inner_text(".pinned-table tbody tr >> nth=0 >> td >> nth=0").strip()
+    p.goto(URL + f"#/product/{first}"); wait_text(p, ".pin-notice", "التكلفة دي مثبتة يدوي")
+    p.goto(URL + "#/review"); p.click(".chips button:has-text('تكلفة مثبتة')"); p.wait_for_selector(".pinned-table tbody tr")
+    n_pin = p.locator(".pinned-table tbody tr").count()
+    p.once("dialog", lambda d: d.accept()); p.locator(".pinned-table tbody tr >> nth=0 >> button:has-text('ألغِ التثبيت')").click()
+    p.wait_for_function(f"document.querySelectorAll('.pinned-table tbody tr').length === {n_pin - 1}")
     p.goto(URL + "#/product/N70000003A"); wait_text(p, ".page-head", "N70000003A"); wait_text(p, "[aria-label='على نون']", "لسه ما اتفحصش على نون")
     p.goto(URL + "#/product/N60000001A"); wait_text(p, "[aria-label='على نون']", "اختفى من كتالوج نون")
     # ---------------- Noon: not live + Noon's reasons, for products outside the live catalog too
