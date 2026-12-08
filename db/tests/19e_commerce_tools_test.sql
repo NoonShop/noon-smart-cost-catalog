@@ -118,3 +118,27 @@ do $$ begin perform test.expect_error($q$ select public.manager_overview() $q$, 
 reset role;
 select set_config('request.jwt.claim.role', '', false);
 \echo 'manager overview tests passed'
+
+-- 0049: the overview keeps the restock counts until the data changes
+select set_config('request.jwt.claim.role', 'authenticated', false),
+       set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000f1', false);
+set role authenticated;
+select public.manager_overview() is not null;
+reset role;
+do $$ begin
+  assert (select count(*) from app_private.overview_cache where k = 'restock') = 1, 'restock counts kept';
+  update app_private.overview_cache set v = '{"out": 999, "soon": 0, "value": 0}' where k = 'restock';
+end $$;
+set role authenticated;
+do $$ begin
+  assert (public.manager_overview()->'restock'->>'out')::int = 999, 'second call reads the kept counts';
+end $$;
+reset role;
+update public.product_movement set computed_at = now() where product_id = (select id from public.products where sku = 'CT1');
+set role authenticated;
+do $$ begin
+  assert (public.manager_overview()->'restock'->>'out')::int <> 999, 'a newer refresh recomputes';
+end $$;
+reset role;
+select set_config('request.jwt.claim.role', '', false);
+\echo 'overview cache tests passed'
