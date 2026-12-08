@@ -5,7 +5,8 @@ import { plain, count, money, day, errorText } from '../lib/format.js'
 import { n, t, d } from '../lib/exporter.js'
 import { readTable } from '../lib/importer.js'
 import { parseItems } from '../lib/team.js'
-import { ExportButtons, useExport, rowLink, ltr, sum, usePicker, sendAsTask, PickCell, PickAll } from './toolkit.jsx'
+import { ExportButtons, useExport, rowLink, ltr, sum, usePicker, PickCell, PickAll } from './toolkit.jsx'
+import { useSendToTeam } from './SendToTeam.jsx'
 import './NoonTools.css'
 
 const TABS = [['campaign', 'فحص أسعار الحملات'], ['profit', 'الربح الحقيقي'], ['returns', 'المرتجعات'], ['costs', 'زيادة التكلفة']]
@@ -261,10 +262,11 @@ function Costs({ profile }) {
   const picker = usePicker()
   const canSend = can(profile, 'team_send')
   const rows = list.data || []
+  const team = useSendToTeam()
   function send() {
     const chosen = rows.filter((x) => picker.picked.has(x.product_id))
-    sendAsTask({ type: 'تحديث سعر', note: `التكلفة زادت والسعر على نون بقى أقل من الهدف: ${chosen.length} منتج. السعر المقترح مكتوب قصاد كل منتج.`,
-      items: chosen.map((x) => ({ sku: x.sku, qty: null, price: String(x.display_price ?? ''), reason: `التكلفة ${x.old_cost} ← ${x.new_cost} (+${x.increase_pct}%)، الربح دلوقتي ${x.margin_now}%` })) })
+    team.open(chosen.map((x) => ({ product_id: x.product_id, sku: x.sku, target: x.display_price ? { price: String(x.display_price) } : {},
+      reason: `التكلفة ${x.old_cost} ← ${x.new_cost} (+${x.increase_pct}%)، الربح دلوقتي ${x.margin_now}%` })), 'cost_alerts')
   }
   function exportAs(format) {
     ex.run(format, { fileName: 'cost-increases', title: 'زيادة التكلفة ومحتاج تسعير جديد', rows, filters: [['الفترة', `آخر ${days} يوم`]],
@@ -275,11 +277,12 @@ function Costs({ profile }) {
   }
   return (
     <>
+      {team.element}
       <p className="muted small">المنتجات اللي آخر طلب شراء في Odoo جه أغلى من اللي قبله، والسعر الحالي على نون بقى بيكسب أقل من الهدف. «السعر المقترح» = أقل سعر بالهدف، آخره .45 أو .95.</p>
       <div className="toolbar">
         <div className="chips">{PERIODS.slice(1).map(([v, l]) => <button key={v} type="button" className={days === v ? 'chip active' : 'chip'} onClick={() => setDays(v)}>{l}</button>)}</div>
         <ExportButtons onExport={exportAs} busy={ex.busy} disabled={!rows.length} />
-        {canSend && <button type="button" className="btn btn-primary" disabled={!picker.picked.size} onClick={send}>ابعتها مهمة تحديث سعر{picker.picked.size ? ` (${picker.picked.size})` : ''}</button>}
+        {canSend && <button type="button" className="btn btn-primary" disabled={!picker.picked.size} onClick={send}>ابعت لمهام الفريق{picker.picked.size ? ` (${picker.picked.size})` : ''}</button>}
       </div>
       {list.error && <ErrorBox error={list.error} onRetry={list.reload} />}
       <ErrorBox error={ex.error} />

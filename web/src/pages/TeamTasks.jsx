@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { teamMembers, teamTasks, teamTasksBetween, createTeamTask, teamTaskAction, teamTaskItemDone } from '@api'
+import { teamMembers, teamTasks, teamTasksBetween, createTeamTask, teamTaskAction, teamTaskItemDone, teamSectionsInfo, teamItems } from '@api'
 import { useLoad, Loading, ErrorBox, Empty, Stat, go, canEdit, can } from '../ui.jsx'
 import { dateTime, errorText } from '../lib/format.js'
 import { download, t as txt, n as num, d as dt } from '../lib/exporter.js'
@@ -9,21 +9,29 @@ import {
 } from '../lib/team.js'
 import { TeamReports, TeamLog } from './TeamReports.jsx'
 import NoonStockImport from './NoonStockImport.jsx'
+import { workCtx, Mine, Distribute, SectionBoard, Rules, WorkReports } from './TeamWork.jsx'
 import './TeamTasks.css'
 
-// [key, label, followers only]
-const ALL_TABS = [['today', 'شغلي النهارده'], ['work', 'المهام'], ['manage', 'المتابعة', true], ['reports', 'التقارير', true], ['log', 'سجل النشاط', true]]
-const OLD_TABS = { all: 'work', sent: 'work' }   // links from before the tasks page got its own views
+// [key, label, who sees it]
+const ALL_TABS = [['mine', 'شغلي'], ['tasks', 'مهام عامة'], ['distribute', 'التوزيع والمراجعة', 'sup'], ['monitor', 'المتابعة', 'follow'],
+  ['rules', 'التوزيع الآلي', 'follow'], ['reports', 'التقارير', 'follow'], ['log', 'سجل النشاط', 'follow']]
+const OLD_TABS = { all: 'tasks', sent: 'tasks', work: 'tasks', today: 'mine', manage: 'monitor' }   // links from before the sections
+const REPORT_DAYS = [['7', '7 أيام'], ['30', '30 يوم'], ['90', '90 يوم']]
 
 export default function TeamTasks({ tab, query, profile }) {
   const manage = can(profile, 'team_manage')
-  const follows = manage || profile.role === 'viewer'   // manager view, reports and the log: admins, team managers, followers
-  const TABS = ALL_TABS.filter(([, , m]) => !m || follows)
-  const wanted = OLD_TABS[tab] || tab
-  const active = TABS.some(([k]) => k === wanted) ? wanted : 'today'
-  const params = new URLSearchParams(query || '')
   const members = useLoad(() => teamMembers(), [])
   const tasks = useLoad(() => teamTasks(30), [])
+  const info = useLoad(() => teamSectionsInfo(), [])
+  const items = useLoad(() => teamItems(14), [])
+  const supervisor = (info.data?.me?.supervises || []).length > 0
+  const follows = manage || profile.role === 'viewer' || supervisor   // the board, rules, reports and the log
+  const TABS = ALL_TABS.filter(([, , m]) => !m || (m === 'sup' ? supervisor : follows))
+  const wanted = OLD_TABS[tab] || tab
+  const active = TABS.some(([k]) => k === wanted) ? wanted : 'mine'
+  const params = new URLSearchParams(query || '')
+  const [reportDays, setReportDays] = useState('30')
+  const reportRange = useMemo(() => [new Date(Date.now() - Number(reportDays) * 864e5).toISOString(), new Date(Date.now() + 60e3).toISOString()], [reportDays])
   const canSend = can(profile, 'team_send')
   const [composer, setComposer] = useState(() => {
     if (!canSend) return null
@@ -41,69 +49,82 @@ export default function TeamTasks({ tab, query, profile }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [members.data, me, manage, writer, canSend, flash])
 
+  const wctx = useMemo(() => workCtx({ me, info: info.data, items: items.data, writer, reload: () => { items.reload(); info.reload() } }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [info.data, items.data, me, writer])
   const all = tasks.data || []
   const mineOpen = all.filter((t) => t.to_user === me && isOpen(t)).length
   const toReview = all.filter((t) => t.from_user === me && t.status === 'review').length
+  const workList = items.data || []
+  const myItems = workList.filter((i) => i.assignee === me && ['todo', 'doing', 'hold'].includes(i.status)).length
+  const reviewItems = workList.filter((i) => ['queue', 'review'].includes(i.status) && wctx.sup(i.section_id)).length
+  const counts = { mine: myItems, tasks: mineOpen + toReview, distribute: reviewItems }
 
   return (
     <>
       <header className="page-head">
         <div>
           <h1>مهام الفريق</h1>
-          <span className="muted">مهام بالـ SKU بين أعضاء الفريق، ومتابعة المتأخر والانتظار</span>
+          <span className="muted">كل منتج في قسم بند لوحده: يتوزّع، يتسلّم، والموقع يتأكد إن المشكلة اتحلت</span>
         </div>
-        {canSend && <button type="button" className="btn btn-primary" onClick={() => setComposer({})}>+ مهمة جديدة</button>}
+        {canSend && <button type="button" className="btn btn-primary" onClick={() => setComposer({})}>+ مهمة عامة</button>}
       </header>
       <div className="chips page-tabs" role="tablist">
         {TABS.map(([k, label]) => (
           <button key={k} role="tab" aria-selected={active === k} className={active === k ? 'chip active' : 'chip'} onClick={() => go(`team/${k}`)}>
             {label}
-            {k === 'today' && mineOpen + toReview > 0 && <span className="tab-count">{mineOpen + toReview}</span>}
+            {counts[k] > 0 && <span className="tab-count">{counts[k]}</span>}
           </button>
         ))}
       </div>
-      {(members.error || tasks.error) && <ErrorBox error={members.error || tasks.error} onRetry={() => { members.reload(); tasks.reload() }} />}
-      {(tasks.loading && !tasks.data) || (members.loading && !members.data) ? <Loading /> : tasks.data && members.data && (
+      {(members.error || tasks.error || info.error || items.error) && (
+        <ErrorBox error={members.error || tasks.error || info.error || items.error} onRetry={() => { members.reload(); tasks.reload(); info.reload(); items.reload() }} />
+      )}
+      {(tasks.loading && !tasks.data) || (members.loading && !members.data) || (info.loading && !info.data) || (items.loading && !items.data) ? <Loading /> : tasks.data && members.data && info.data && items.data && (
         <>
-          {active === 'today' && <Today tasks={all} ctx={ctx} />}
-          {active === 'work' && <Work tasks={all} ctx={ctx} initialView={tab === 'sent' ? 'sent' : params.get('view')} initialSt={params.get('st')} onCompose={setComposer} />}
-          {active === 'manage' && <Manage tasks={all} ctx={ctx} />}
-          {active === 'reports' && <TeamReports openTasks={all} ctx={ctx} />}
+          {active === 'mine' && (
+            <>
+              {mineOpen + toReview > 0 && (
+                <div className="alert alert-muted row-gap">
+                  <span>عندك {mineOpen} مهمة عامة مفتوحة{toReview ? ` و${toReview} مستنية مراجعتك` : ''}.</span>
+                  <button type="button" className="btn btn-sm" onClick={() => go('team/tasks?view=inbox')}>افتحها</button>
+                </div>
+              )}
+              <Mine ctx={wctx} />
+            </>
+          )}
+          {active === 'tasks' && (
+            <>
+              <p className="muted small">مهام مش على منتج بعينه (زي «رتّب المخزن»)، والمهام القديمة قبل الأقسام.</p>
+              <Work tasks={all} ctx={ctx} initialView={tab === 'sent' ? 'sent' : params.get('view')} initialSt={params.get('st')} onCompose={setComposer} />
+            </>
+          )}
+          {active === 'distribute' && <Distribute ctx={wctx} />}
+          {active === 'monitor' && (
+            <>
+              <SectionBoard ctx={wctx} />
+              <h2 className="sub-h">المهام العامة</h2>
+              <Manage tasks={all} ctx={ctx} />
+            </>
+          )}
+          {active === 'rules' && <Rules ctx={wctx} />}
+          {active === 'reports' && (
+            <>
+              <div className="chips">
+                {REPORT_DAYS.map(([k, l]) => <button key={k} type="button" className={reportDays === k ? 'chip active' : 'chip'} onClick={() => setReportDays(k)}>{l}</button>)}
+              </div>
+              <WorkReports ctx={wctx} from={reportRange[0]} to={reportRange[1]} />
+              <h2 className="sub-h">المهام العامة</h2>
+              <TeamReports openTasks={all} ctx={ctx} />
+            </>
+          )}
           {active === 'log' && <TeamLog ctx={ctx} />}
         </>
       )}
       {composer && (
         <Composer initial={composer} ctx={ctx} onClose={() => setComposer(null)}
-          onSent={(id, later) => { setComposer(null); setFlash(id); tasks.reload(); go(`team/work?view=sent&open=${id}${later ? '&st=scheduled' : ''}`) }} />
+          onSent={(id, later) => { setComposer(null); setFlash(id); tasks.reload(); go(`team/tasks?view=sent&open=${id}${later ? '&st=scheduled' : ''}`) }} />
       )}
-    </>
-  )
-}
-
-// ---------------------------------------------------------------- my day
-function Today({ tasks, ctx }) {
-  const review = tasks.filter((t) => t.from_user === ctx.me && t.status === 'review')
-  const mine = tasks.filter((t) => t.to_user === ctx.me && isOpen(t))
-    .sort((a, b) => (isLate(b) - isLate(a)) || (b.urgent - a.urgent) || (!!a.hold_at - !!b.hold_at) || (deadlineOf(a) - deadlineOf(b)))
-  const late = mine.filter(isLate).length
-  return (
-    <>
-      <div className="stats stats-small">
-        <Stat label="عندك مفتوحة" value={mine.length} />
-        <Stat label="متأخرة" value={late} tone={late ? 'bad' : undefined} />
-        <Stat label="في الانتظار" value={mine.filter((t) => t.hold_at).length} />
-        <Stat label="مستنية مراجعتك" value={review.length} tone={review.length ? 'warn' : undefined} />
-      </div>
-      {review.length > 0 && (
-        <section className="task-section">
-          <h2>مستنية مراجعتك</h2>
-          <TaskList tasks={review} ctx={ctx} open />
-        </section>
-      )}
-      <section className="task-section">
-        <h2>المهام اللي عندك</h2>
-        <TaskList tasks={mine} ctx={ctx} open empty="مفيش مهام مفتوحة عندك. أي مهمة تتبعتلك هتظهر هنا." />
-      </section>
     </>
   )
 }

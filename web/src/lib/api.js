@@ -183,6 +183,55 @@ export async function teamActivityRange(from, to) {
 export async function setTeamCapacity(userId, capacity) {
   return check(await sb.rpc('set_team_capacity', { p_user: userId, p_capacity: capacity }))
 }
+// ------------------------------------------------------------------ work items by section (0050)
+export async function teamSectionsInfo() {
+  return check(await sb.rpc('team_sections_info'))
+}
+export async function teamItems(days = 14) {
+  return check(await sb.rpc('team_items_list', { p_days: days }))
+}
+export async function teamItemDetail(id) {
+  return check(await sb.rpc('team_item_detail', { p_id: id }))
+}
+export async function teamItemsForSku(sku) {
+  return check(await sb.rpc('team_items_for_sku', { p_sku: sku }))
+}
+export async function teamItemsSend({ section, rows, to = null, urgent = false, due = null, note = null, source = null }) {
+  return check(await sb.rpc('team_items_send', { p_section: section, p_rows: rows, p_to: to, p_urgent: urgent, p_due: due, p_note: note, p_source: source }))
+}
+export async function teamItemAction(ids, action, body = null, to = null, data = null) {
+  return check(await sb.rpc('team_item_action', { p_ids: ids, p_action: action, p_body: body, p_to: to, p_data: data }))
+}
+export async function teamSectionSave({ id = null, name, sla, active, auto, steps = null, reasons = null }) {
+  return check(await sb.rpc('team_section_save', { p_id: id, p_name: name, p_sla: sla, p_active: active, p_auto: auto, p_steps: steps, p_reasons: reasons }))
+}
+export async function teamSectionMember(section, user, role) {
+  return check(await sb.rpc('team_section_member', { p_section: section, p_user: user, p_role: role }))
+}
+export async function teamSetAway(user, away, release = false) {
+  return check(await sb.rpc('team_set_away', { p_user: user, p_away: away, p_release: release }))
+}
+export async function teamSettingsSave(opts) {
+  return check(await sb.rpc('team_settings_save', { p_opts: opts }))
+}
+export async function teamRules() {
+  return check(await sb.rpc('team_rules_list'))
+}
+export async function teamRuleSave(rule) {
+  return check(await sb.rpc('team_rule_save', { p_rule: rule }))
+}
+export async function teamRuleAction(id, action) {
+  return check(await sb.rpc('team_rule_action', { p_id: id, p_action: action }))
+}
+export async function teamRulesDryRun(rule = null) {
+  return check(await sb.rpc('team_rules_dry_run', { p_rule: rule }))
+}
+export async function teamRulesRun() {
+  return check(await sb.rpc('team_rules_run'))
+}
+export async function teamItemsReport(from, to) {
+  return check(await sb.rpc('team_items_report', { p_from: from, p_to: to }))
+}
 export async function teamTaskItemDone(itemId, done) {
   return check(await sb.rpc('team_task_item_done', { p_item_id: itemId, p_done: done }))
 }

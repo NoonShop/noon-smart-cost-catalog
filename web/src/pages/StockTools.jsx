@@ -4,7 +4,8 @@ import { useLoad, Loading, ErrorBox, Empty, Stat, can, canEdit } from '../ui.jsx
 import { plain, count, money, day, errorText } from '../lib/format.js'
 import { n, t, d } from '../lib/exporter.js'
 import { readTable } from '../lib/importer.js'
-import { ExportButtons, useExport, rowLink, ltr, sum, usePicker, sendAsTask, PickCell, PickAll } from './toolkit.jsx'
+import { ExportButtons, useExport, rowLink, ltr, sum, usePicker, PickCell, PickAll } from './toolkit.jsx'
+import { useSendToTeam } from './SendToTeam.jsx'
 
 const pctTxt = (v) => (v === null || v === undefined ? '—' : ltr(`${Number(v).toFixed(1)}%`))
 
@@ -22,13 +23,15 @@ export function Liquidation({ profile }) {
     return (list.data || []).filter((x) => (f === 'all' || x.action_code === f) && (!s || [x.sku, x.product_name].some((v) => String(v || '').toLowerCase().includes(s))))
   }, [list.data, f, q])
   const all = list.data || []
+  const team = useSendToTeam()
   function send() {
     const chosen = all.filter((x) => picker.picked.has(x.product_id))
-    sendAsTask({
-      type: 'تصفية مخزون',
-      note: `تصفية من «قايمة التصفية»: ${chosen.length} منتج، مخزون محبوس ${money(Math.round(sum(chosen, (x) => x.locked_value)))}. نفّذ الإجراء المكتوب قصاد كل منتج.`,
-      items: chosen.map((x) => ({ sku: x.sku, qty: String(x.stock), price: x.action_code === 'discount' ? String(x.clearance_price) : x.action_code === 'pull' ? String(x.breakeven ?? '') : null, reason: x.action })),
-    })
+    team.open(chosen.map((x) => ({
+      product_id: x.product_id, sku: x.sku,
+      reason: `${x.action} — مخزون محبوس ${money(Math.round(x.locked_value || 0))}`,
+      target: x.action_code === 'discount' ? { price: String(x.clearance_price) } : x.action_code === 'pull' ? { qty: String(x.stock) } : {},
+      section: { fix: 'rejection', cost: 'cost', ads: 'ads' }[x.action_code] || 'liquidation',
+    })), 'liquidation')
   }
   function exportAs(format) {
     ex.run(format, {
@@ -44,6 +47,7 @@ export function Liquidation({ profile }) {
   if (list.loading && !list.data) return <Loading />
   return (
     <>
+      {team.element}
       <p className="muted small">المنتجات اللي عندها ركود عالي أو متوسط وعليها مخزون في نون، مترتبة بقيمة المخزون المحبوس فيها (بالتكلفة).
         «سعر التعادل» = أقل سعر مابيخسرش بعد كل رسوم نون، و«سعر التصفية» = أقل سعر بمكسب 5%، الاتنين بنفس حاسبة التسعير.</p>
       <div className="stats">
@@ -56,7 +60,7 @@ export function Liquidation({ profile }) {
       <div className="toolbar">
         <input className="search" type="search" placeholder="ابحث بالـ SKU أو الاسم…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="بحث" />
         <ExportButtons onExport={exportAs} busy={ex.busy} disabled={!rows.length} />
-        {canSend && <button type="button" className="btn btn-primary" disabled={!picker.picked.size} onClick={send}>ابعتها مهمة{picker.picked.size ? ` (${picker.picked.size})` : ''}</button>}
+        {canSend && <button type="button" className="btn btn-primary" disabled={!picker.picked.size} onClick={send}>ابعت لمهام الفريق{picker.picked.size ? ` (${picker.picked.size})` : ''}</button>}
       </div>
       <div className="chips">{LIQ_FILTERS.map(([k, l]) => <button key={k} type="button" className={f === k ? 'chip active' : 'chip'} onClick={() => setF(k)}>{l}</button>)}</div>
       <ErrorBox error={ex.error} />
@@ -104,10 +108,14 @@ export function NewProducts({ profile }) {
   const canSend = can(profile, 'team_send')
   const all = list.data || []
   const rows = all.filter((x) => f === 'all' || x.reason_code === f)
+  const team = useSendToTeam()
   function send() {
     const chosen = all.filter((x) => picker.picked.has(x.product_id))
-    sendAsTask({ type: 'متابعة منتج جديد', note: `منتجات اتحوّلت لنون من ${days}+ يوم ولسه ماباعتش: ${chosen.length} منتج. السبب المحتمل مكتوب قصاد كل منتج.`,
-      items: chosen.map((x) => ({ sku: x.sku, qty: String(x.stock), price: null, reason: x.reason })) })
+    team.open(chosen.map((x) => ({
+      product_id: x.product_id, sku: x.sku, reason: x.reason,
+      target: x.reason_code === 'price' && x.display_price ? { price: String(x.display_price) } : {},
+      section: { not_live: 'rejection', buy_box: 'buybox', price: 'price', no_visits: 'ads', no_conversion: 'conversion' }[x.reason_code],
+    })), `new_${chosen[0]?.reason_code || 'not_live'}`)
   }
   function exportAs(format) {
     ex.run(format, { fileName: 'noon-new-not-selling', title: 'منتجات جديدة ماباعتش', rows, filters: [['من غير بيع من', `${days} يوم`], ['السبب', REASONS.find(([k]) => k === f)[1]]],
@@ -117,6 +125,7 @@ export function NewProducts({ profile }) {
   }
   return (
     <>
+      {team.element}
       <p className="muted small">منتجات اتحوّلت لمستودع نون وعليها مخزون، وعمرها ما باعت، وعدّى على أول تحويل ليها {days} يوم أو أكتر. السبب المحتمل بالترتيب:
         مش Live، ثم الـ Buy Box، ثم السعر، ثم الزيارات.</p>
       <div className="toolbar">
@@ -124,7 +133,7 @@ export function NewProducts({ profile }) {
           <select value={days} onChange={(e) => setDays(Number(e.target.value))}>{[7, 14, 30, 60].map((v) => <option key={v} value={v}>{v} يوم</option>)}</select>
         </label>
         <ExportButtons onExport={exportAs} busy={ex.busy} disabled={!rows.length} />
-        {canSend && <button type="button" className="btn btn-primary" disabled={!picker.picked.size} onClick={send}>ابعتها مهمة{picker.picked.size ? ` (${picker.picked.size})` : ''}</button>}
+        {canSend && <button type="button" className="btn btn-primary" disabled={!picker.picked.size} onClick={send}>ابعت لمهام الفريق{picker.picked.size ? ` (${picker.picked.size})` : ''}</button>}
       </div>
       <div className="chips">{REASONS.map(([k, l]) => <button key={k} type="button" className={f === k ? 'chip active' : 'chip'} onClick={() => setF(k)}>
         {l} <span className="chip-n">{k === 'all' ? all.length : all.filter((x) => x.reason_code === k).length}</span></button>)}</div>

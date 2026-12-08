@@ -863,3 +863,271 @@ export const managerOverview = () => delay({
     down: [{ sku: 'N81003X', product_name: 'منتج تجريبي رقم 4', units_30: 20, units_prev_30: 95, growth_pct: -78.9 }],
   },
 })
+
+// ------------------------------------------------------------------ work items by section (mirrors 0050)
+const SECTION_SEED = [
+  ['rejection', 'رفض نون ومش Live', 'listing', 8], ['content', 'تعديل المحتوى', 'content', 16], ['images', 'تعديل الصور', 'images', 16],
+  ['price', 'تعديل السعر', 'price', 8], ['buybox', 'الـ Buy Box', 'buybox', 8], ['restock', 'التوريد والتخزين', 'restock', 24],
+  ['liquidation', 'التصفية', 'liquidation', 16], ['cost', 'التكلفة والبيانات', 'cost', 16], ['listing', 'منتج جديد وإعادة إضافة', 'listing', 16],
+  ['ads', 'الإعلانات', 'human', 24], ['conversion', 'مراجعة التحويل', 'human', 16],
+]
+const AUTO_CODES = ['rejection', 'content', 'images', 'price', 'buybox', 'cost']
+const sections = SECTION_SEED.map(([code, name, check_kind, sla_hours], i) => ({
+  id: i + 1, code, name, check_kind, sla_hours, active: true, auto_create: false, sort: i + 1,
+  steps: code === 'price' ? ['السعر الجديد مش أقل من سعر التعادل', 'غيّرت السعر على نون'] : ['صلّحت المطلوب', 'رفعت التعديل على نون'],
+  reasons: code === 'price' ? ['السعر أقل من سعر التعادل', 'السعر ماتغيرش على نون'] : ['المشكلة لسه موجودة على نون', 'التعديل مش كامل'],
+}))
+const sectionMembers = [{ section_id: 4, user_id: 't-abd', role: 'supervisor' }]
+let teamOpts = { grace_days: 2, self_take: true, buybox_days: 3 }
+const awayOf = {}
+const workItems = []; const workEvents = []; const workBatches = []
+let wiId = 0; let weId = 0; let wbId = 0
+const secOf = (id) => sections.find((s) => s.id === id)
+const isManager = () => myTeam('team_manage')
+const worksIn = (u, sid) => {
+  const p = teamPeople.find((x) => x.id === u); if (!p || !p.can_work) return false
+  const mem = sectionMembers.filter((m) => m.section_id === sid)
+  return mem.some((m) => m.user_id === u) || !mem.some((m) => m.role === 'employee')
+}
+const supervises = (u, sid) => (u === 'u-1' ? isManager() : false) || sectionMembers.some((m) => m.user_id === u && m.section_id === sid && m.role === 'supervisor')
+function wEvent(item, actor, kind, body = null, to_user = null, data = null, at = now()) {
+  workEvents.push({ id: ++weId, item_id: item.id, actor, kind, body, to_user, attempt: item.attempt, data, created_at: at })
+}
+function addWork(sid, sku, o = {}) {
+  const p = products.find((x) => x.sku.toUpperCase() === sku.toUpperCase() || (x.partner_sku || '').toUpperCase() === sku.toUpperCase())
+  if (!p) return { missing: true }
+  const open = workItems.find((w) => w.section_id === sid && w.product_id === p.id && !['confirmed', 'closed'].includes(w.status))
+  if (open) return { skipped: open }
+  const at = o.created_at || now()
+  const w = { id: ++wiId, batch_id: o.batch_id ?? null, section_id: sid, product_id: p.id, sku: p.sku, product_name: p.product_name, partner_sku: p.partner_sku || null,
+    reason: o.reason ?? null, target: o.target || {}, before: { price: p.noon_price, margin: -3.2, live: true, stock: 12, value: 480 + p.id * 10, at },
+    status: o.to ? 'todo' : 'queue', assignee: o.to || null, rule_id: null, urgent: !!o.urgent, due_at: o.due || null, attempt: 1, returns: 0, returned: false,
+    escalated: false, result: null, hold_reason: null, hold_at: null, held_ms: 0, cycle_start: o.to ? at : null, assigned_at: o.to ? at : null, started_at: null,
+    submitted_at: null, checked_at: null, confirmed_at: null, closed_at: null, quality: null, created_by: o.by === undefined ? 'u-1' : o.by, created_at: at, note: o.note || null, ...o.extra }
+  workItems.push(w); wEvent(w, w.created_by, 'created', w.reason, w.assignee, null, at)
+  return { item: w }
+}
+// seed: a morning's worth of work
+;[
+  [4, 'N40292817A', { to: 'u-1', reason: 'بيخسر 4.20 ريال في القطعة', target: { price: '109.95' }, urgent: true }],
+  [4, 'N50011223A', { to: 'u-1', reason: 'التكلفة زادت 12%', target: { price: '64.45' } }],
+  [2, 'N60000001A', { to: 'u-1', reason: 'خانة ناقصة: brand | خانة قيمتها غلط: size' }],
+  [1, 'N60000009A', { to: 't-hus', reason: 'INVALID_BRAND' }],
+  [2, 'N81000X', { reason: 'خانة ناقصة: model_number' }],
+  [3, 'N81001X', { reason: 'صورة 1: LOW_RESOLUTION' }],
+  [7, 'N81002X', { reason: 'راكد 90 يوم — 1,240 ريال محبوسة', target: { price: '39.95' } }],
+  [10, 'N81003X', { to: 't-abd', reason: 'منتج جديد واقف 21 يوم' }],
+].forEach(([sid, sku, o]) => addWork(sid, sku, o))
+{
+  const back = workItems.find((w) => w.sku === 'N50011223A')
+  Object.assign(back, { attempt: 2, returns: 1, returned: true, result: 'السعر على نون ماتغيرش (لسه 59.95)' })
+  wEvent(back, 'u-1', 'submit', 'غيّرت السعر', null, { ms: 1800e3 }, hoursAgo(50)); wEvent(back, null, 'return', back.result, 'u-1', null, hoursAgo(3))
+  const rev = workItems.find((w) => w.sku === 'N81003X')
+  Object.assign(rev, { status: 'review', submitted_at: hoursAgo(2) }); wEvent(rev, 't-abd', 'submit', 'الحملة شغالة', null, { ms: 3600e3 }, hoursAgo(2))
+  const chk = workItems.find((w) => w.sku === 'N60000009A')
+  Object.assign(chk, { status: 'checking', submitted_at: hoursAgo(10), result: 'INVALID_BRAND' }); wEvent(chk, 't-hus', 'submit', null, null, { ms: 2400e3 }, hoursAgo(10))
+}
+// history: confirmed / returned over the last 3 weeks for the reports
+for (let i = 0; i < 18; i++) {
+  const r = addWork([4, 2, 1, 10][i % 4], `N810${String(30 + i).padStart(2, '0')}X`, { to: ['t-abd', 't-hus', 'u-1'][i % 3], created_at: hoursAgo(30 + i * 24) })
+  if (!r.item) continue
+  const w = r.item; const sub = hoursAgo(28 + i * 24)
+  wEvent(w, w.assignee, 'submit', null, null, { ms: (1 + (i % 4)) * 1800e3 }, sub)
+  if (i % 5 === 0) { w.returns = 1; w.attempt = 2; wEvent(w, null, 'return', 'المشكلة لسه موجودة على نون', w.assignee, null, hoursAgo(26 + i * 24)) }
+  Object.assign(w, { status: 'confirmed', submitted_at: sub, confirmed_at: hoursAgo(20 + i * 24), result: 'اتأكد', quality: w.section_id === 10 ? 4 : null })
+  wEvent(w, null, 'confirmed', 'اتأكد', null, null, w.confirmed_at)
+}
+const rules = [{ id: 1, name: 'الرواكد لعبدالله', section_id: 7, trigger: 'instant', filters: { stag: ['high', 'medium'] }, mode: 'single',
+  targets: [{ user: 't-abd', share: 1 }], threshold: null, over_targets: [], daily_cap: 40, open_cap: null, sort: 1, active: true }]
+let ruleId = 1
+
+function applyRules(ids, trigger, dry = false, only = null) {
+  const out = []; const given = {}
+  const openOf = (u) => workItems.filter((w) => w.assignee === u && ['todo', 'doing', 'hold'].includes(w.status)).length + out.filter((o) => o.user === u).length
+  for (const r of rules.filter((x) => (only ? x.id === only : x.active && (trigger === 'daily' || x.trigger === 'instant'))).sort((a, b) => a.sort - b.sort)) {
+    const items = workItems.filter((w) => w.status === 'queue' && (!ids || ids.includes(w.id)) && !out.some((o) => o.item_id === w.id) && (!r.section_id || w.section_id === r.section_id)
+      && (!r.filters?.text || (w.reason || '').includes(r.filters.text)))
+    if (!items.length) continue
+    let targets = r.mode === 'threshold' && r.threshold && items.length >= r.threshold ? r.over_targets : r.targets
+    if (r.mode === 'single') targets = targets.slice(0, 1)
+    for (const w of items) {
+      let pick = null; let best = null
+      for (const t of targets) {
+        if (awayOf[t.user] || !worksIn(t.user, w.section_id)) continue
+        if (r.open_cap && openOf(t.user) >= r.open_cap) continue
+        const share = ['ratio', 'threshold'].includes(r.mode) ? Math.max(Number(t.share) || 1, 0.01) : 1
+        const score = r.mode === 'capacity' ? openOf(t.user) / (teamPeople.find((p) => p.id === t.user)?.capacity || 8) : ((given[t.user] || 0) + 1) / share
+        if (best === null || score < best) { best = score; pick = t.user }
+      }
+      if (!pick) continue
+      out.push({ item_id: w.id, user: pick, rule_id: r.id }); given[pick] = (given[pick] || 0) + 1
+    }
+  }
+  if (!dry) out.forEach((o) => { const w = workItems.find((x) => x.id === o.item_id); Object.assign(w, { assignee: o.user, status: 'todo', assigned_at: now(), cycle_start: now(), rule_id: o.rule_id }); wEvent(w, null, 'auto_assign', rules.find((r) => r.id === o.rule_id)?.name, o.user) })
+  return out
+}
+
+export const teamSectionsInfo = () => delay({
+  sections: sections.map((s) => ({ ...s, members: sectionMembers.filter((m) => m.section_id === s.id).map((m) => ({ user: m.user_id, role: m.role })),
+    open: workItems.filter((w) => w.section_id === s.id && !['confirmed', 'closed'].includes(w.status)).length, queue: workItems.filter((w) => w.section_id === s.id && w.status === 'queue').length })),
+  team: teamPeople.filter((p) => p.role !== 'viewer').map((p) => ({ id: p.id, name: p.name, away: !!awayOf[p.id], capacity: p.capacity, can_work: p.can_work, manager: p.id === 'u-1' ? isManager() : p.can_manage })),
+  opts: teamOpts,
+  me: { manager: isManager(), viewer: role === 'viewer', send: myTeam('team_send'), supervises: sections.filter((s) => supervises('u-1', s.id)).map((s) => s.id), works_in: sections.filter((s) => s.active && worksIn('u-1', s.id)).map((s) => s.id) },
+})
+export const teamItems = () => {
+  const all = isManager() || role === 'viewer'
+  return delay(workItems.filter((w) => (!['confirmed', 'closed'].includes(w.status) || Date.parse(w.confirmed_at || w.closed_at) > Date.now() - 14 * 864e5)
+    && (all || w.assignee === 'u-1' || supervises('u-1', w.section_id) || (w.status === 'queue' && worksIn('u-1', w.section_id))))
+    .sort((a, b) => (b.urgent - a.urgent) || b.created_at.localeCompare(a.created_at)))
+}
+export const teamItemDetail = (id) => {
+  const w = workItems.find((x) => x.id === id)
+  return delay({ ...w, now: { ...w.before, price: w.status === 'confirmed' ? (w.before.price || 0) + 5 : w.before.price, at: now() }, events: workEvents.filter((e) => e.item_id === id) })
+}
+export const teamItemsForSku = (sku) => delay(workItems.filter((w) => w.sku.toUpperCase() === sku.toUpperCase()).map((w) => ({ ...w, section_name: secOf(w.section_id).name, events: workEvents.filter((e) => e.item_id === w.id).length })))
+export const teamItemsSend = ({ section, rows, to = null, urgent = false, due = null, note = null }) => {
+  if (!myTeam('team_send')) return fail('مش معاك صلاحية تبعت لمهام الفريق')
+  const s = secOf(section); if (!s || !s.active) return fail('اختار قسم شغّال')
+  if (!rows?.length) return fail('اختار منتج واحد على الأقل')
+  if (to && !worksIn(to, section)) return fail('الشخص ده مش في القسم ده أو مش معاه صلاحية يستلم')
+  const batch = ++wbId; workBatches.push({ id: batch, section_id: section, note })
+  const ids = []; const skipped = []; const missing = []
+  for (const r of rows) {
+    const p = r.product_id ? products.find((x) => x.id === r.product_id) : null
+    const res = addWork(section, p?.sku || r.sku || '', { to, urgent, due, note, reason: r.reason, target: r.target, batch_id: batch })
+    if (res.missing) missing.push(r.sku || String(r.product_id))
+    else if (res.skipped) skipped.push({ sku: res.skipped.sku, status: res.skipped.status, assignee: res.skipped.assignee, who: res.skipped.assignee ? tName(res.skipped.assignee) : null })
+    else ids.push(res.item.id)
+  }
+  const ruled = !to && ids.length ? applyRules(ids, 'instant').length : 0
+  return delay({ batch: ids.length ? batch : null, created: ids.length, by_rules: ruled, skipped, missing })
+}
+export const teamItemAction = (ids, action, body = null, to = null, data = null) => {
+  if (!isTeamWriter()) return fail('ليس لديك صلاحية لهذه العملية')
+  const b = body?.trim() || null
+  if (['hold', 'notmine', 'return', 'close'].includes(action) && !b) return fail('اكتب السبب')
+  if (action === 'approve' && b && !/^[1-5]$/.test(b)) return fail('التقييم من 1 لـ 5')
+  if (action === 'assign' && !to) return fail('اختار الشخص')
+  let n = 0
+  for (const w of workItems.filter((x) => ids.includes(x.id))) {
+    const sup = supervises('u-1', w.section_id); const human = secOf(w.section_id).check_kind === 'human'
+    const ok = {
+      take: w.status === 'queue' && worksIn('u-1', w.section_id) && (sup || teamOpts.self_take),
+      assign: sup && !['confirmed', 'closed', 'checking'].includes(w.status) && w.assignee !== to,
+      unassign: sup && ['todo', 'doing', 'hold', 'review'].includes(w.status),
+      start: w.assignee === 'u-1' && w.status === 'todo',
+      hold: (w.assignee === 'u-1' || sup) && ['todo', 'doing'].includes(w.status),
+      resume: (w.assignee === 'u-1' || sup) && w.status === 'hold',
+      submit: w.assignee === 'u-1' && ['todo', 'doing'].includes(w.status),
+      notmine: w.assignee === 'u-1' && ['todo', 'doing', 'hold'].includes(w.status),
+      approve: sup && ['review', 'checking'].includes(w.status),
+      return: sup && ['review', 'checking', 'confirmed'].includes(w.status),
+      close: sup && !['confirmed', 'closed'].includes(w.status),
+      reopen: sup && w.status === 'closed',
+      comment: true,
+    }[action]
+    if (!ok) continue
+    n++
+    if (action === 'take') Object.assign(w, { assignee: 'u-1', status: 'todo', assigned_at: now(), cycle_start: now() })
+    if (action === 'assign') { if (to && !worksIn(to, w.section_id)) return fail(`الشخص ده مش في قسم «${secOf(w.section_id).name}»`); Object.assign(w, { assignee: to, status: ['queue', 'review', 'hold'].includes(w.status) ? 'todo' : w.status, escalated: false, assigned_at: now(), cycle_start: now(), hold_at: null, hold_reason: null }) }
+    if (action === 'unassign' || action === 'notmine') Object.assign(w, { assignee: null, status: 'queue', hold_at: null, hold_reason: null })
+    if (action === 'start') Object.assign(w, { status: 'doing', started_at: w.started_at || now() })
+    if (action === 'hold') Object.assign(w, { hold_prev: w.status, status: 'hold', hold_at: now(), hold_reason: b })
+    if (action === 'resume') Object.assign(w, { status: w.hold_prev || 'todo', held_ms: w.held_ms + (Date.now() - Date.parse(w.hold_at)), hold_at: null, hold_reason: null })
+    if (action === 'submit') Object.assign(w, { status: human ? 'review' : 'checking', submitted_at: now() })
+    if (action === 'approve') Object.assign(w, { status: 'confirmed', confirmed_at: now(), quality: b ? Number(b) : w.quality, result: 'اعتمده Osama', escalated: false })
+    if (action === 'return') Object.assign(w, { status: (to || w.assignee) ? 'todo' : 'queue', assignee: to || w.assignee, returned: true, returns: w.returns + 1, attempt: w.attempt + 1, result: b, escalated: false, confirmed_at: null, cycle_start: now() })
+    if (action === 'close') Object.assign(w, { status: 'closed', closed_at: now(), result: b })
+    if (action === 'reopen') Object.assign(w, { status: w.assignee ? 'todo' : 'queue', closed_at: null })
+    wEvent(w, 'u-1', action, b, action === 'assign' ? to : null, action === 'submit' ? { ms: 1200e3, ...(data?.steps ? { steps: data.steps } : {}) } : null)
+  }
+  if (!n) return fail('الإجراء ده مش متاح على البنود اللي اخترتها')
+  return delay(n)
+}
+const needManager = () => (isManager() ? null : fail('مش معاك صلاحية تدير مهام الفريق'))
+export const teamSectionSave = ({ id, name, sla, active, auto, steps, reasons }) => {
+  const e = needManager(); if (e) return e
+  if (!name || name.trim().length < 2) return fail('اكتب اسم القسم')
+  if (!id) { const s = { id: sections.length + 1, code: null, name: name.trim(), check_kind: 'human', sla_hours: sla || 16, active: active ?? true, auto_create: false, sort: sections.length + 1, steps: steps || [], reasons: reasons || [] }; sections.push(s); return delay(s.id) }
+  const s = secOf(id); Object.assign(s, { name: name.trim(), sla_hours: sla ?? s.sla_hours, active: active ?? s.active, auto_create: AUTO_CODES.includes(s.code) ? (auto ?? s.auto_create) : false })
+  if (steps) s.steps = steps.filter((x) => x.trim()); if (reasons) s.reasons = reasons.filter((x) => x.trim())
+  return delay(id)
+}
+export const teamSectionMember = (section, user, r) => {
+  const e = needManager(); if (e) return e
+  const i = sectionMembers.findIndex((m) => m.section_id === section && m.user_id === user)
+  if (i >= 0) sectionMembers.splice(i, 1)
+  if (r) sectionMembers.push({ section_id: section, user_id: user, role: r })
+  return delay()
+}
+export const teamSetAway = (user, away, release = false) => {
+  if (user !== 'u-1' && !isManager()) return fail('مش معاك صلاحية')
+  awayOf[user] = !!away; let n = 0
+  if (away && release) workItems.filter((w) => w.assignee === user && ['todo', 'hold'].includes(w.status)).forEach((w) => { Object.assign(w, { assignee: null, status: 'queue' }); n++ })
+  return delay(n)
+}
+export const teamSettingsSave = (o) => {
+  const e = needManager(); if (e) return e
+  if (o.grace_days !== undefined && !(o.grace_days >= 1 && o.grace_days <= 14)) return fail('مهلة نون من 1 لـ 14 يوم')
+  teamOpts = { ...teamOpts, ...o }; return delay(teamOpts)
+}
+export const teamRules = () => delay(rules.slice().sort((a, b) => a.sort - b.sort).map((r) => ({ ...r, assigned: workItems.filter((w) => w.rule_id === r.id).length, confirmed: 0, returned: 0 })))
+export const teamRuleSave = (r) => {
+  const e = needManager(); if (e) return e
+  if (!r.name || r.name.trim().length < 2) return fail('اكتب اسم القاعدة')
+  const targets = (r.targets || []).filter((t) => t.user); const over = (r.over_targets || []).filter((t) => t.user)
+  if (!targets.length) return fail('اختار مين ياخد البنود')
+  if (r.mode === 'threshold' && (!r.threshold || !over.length)) return fail('اكتب العدد ومين ياخد لما البنود توصله')
+  const row = { trigger: 'instant', filters: {}, mode: 'single', threshold: null, daily_cap: null, open_cap: null, active: true, ...r, targets, over_targets: over, section_id: r.section_id || null }
+  if (r.id) Object.assign(rules.find((x) => x.id === r.id), row)
+  else rules.push({ ...row, id: ++ruleId, sort: Math.max(0, ...rules.map((x) => x.sort)) + 1 })
+  return delay(r.id || ruleId)
+}
+export const teamRuleAction = (id, action) => {
+  const e = needManager(); if (e) return e
+  const i = rules.findIndex((r) => r.id === id); const r = rules[i]
+  if (action === 'delete') rules.splice(i, 1)
+  if (action === 'on' || action === 'off') r.active = action === 'on'
+  if (action === 'up' || action === 'down') {
+    const sorted = rules.slice().sort((a, b) => a.sort - b.sort); const k = sorted.indexOf(r); const o = sorted[action === 'up' ? k - 1 : k + 1]
+    if (o) { const t = r.sort; r.sort = o.sort; o.sort = t }
+  }
+  return delay()
+}
+export const teamRulesDryRun = (rule = null) => delay(applyRules(null, 'daily', true, rule).map((o) => {
+  const w = workItems.find((x) => x.id === o.item_id); return { item_id: o.item_id, user: o.user, rule_id: o.rule_id, sku: w.sku, section_id: w.section_id, reason: w.reason }
+}))
+export const teamRulesRun = () => { const e = needManager(); if (e) return e; return delay(applyRules(null, 'daily').length) }
+export const teamItemsReport = (from, to) => {
+  const inR = (v) => v && v >= from && v < to
+  const ev = workEvents.filter((e) => inR(e.created_at))
+  const conf = workItems.filter((w) => inR(w.confirmed_at))
+  const subm = ev.filter((e) => e.kind === 'submit'); const back = ev.filter((e) => ['return', 'escalated'].includes(e.kind))
+  const ownerOf = (e) => workItems.find((w) => w.id === e.item_id)
+  const avg = (a) => (a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null)
+  const all = isManager() || role === 'viewer'
+  const people = teamPeople.filter((p) => p.role !== 'viewer' && (all || p.id === 'u-1')).map((p) => ({
+    u: p.id, name: p.name, submitted: subm.filter((e) => e.actor === p.id).length, confirmed: conf.filter((w) => w.assignee === p.id).length,
+    first_ok: conf.filter((w) => w.assignee === p.id && !w.returns).length, returned: back.filter((e) => ownerOf(e)?.assignee === p.id).length,
+    avg_ms: avg(subm.filter((e) => e.actor === p.id).map((e) => e.data?.ms || 0)), recurred: 0,
+    quality: (() => { const q = conf.filter((w) => w.assignee === p.id && w.quality).map((w) => w.quality); return q.length ? q.reduce((a, b) => a + b, 0) / q.length : null })(),
+    open_now: workItems.filter((w) => w.assignee === p.id && !['confirmed', 'closed'].includes(w.status)).length, late: 0 }))
+  const secs = !all ? [] : sections.map((s) => ({ id: s.id, name: s.name, check_kind: s.check_kind,
+    created: workItems.filter((w) => w.section_id === s.id && inR(w.created_at)).length,
+    submitted: subm.filter((e) => ownerOf(e)?.section_id === s.id).length, confirmed: conf.filter((w) => w.section_id === s.id).length,
+    first_ok: conf.filter((w) => w.section_id === s.id && !w.returns).length, returned: back.filter((e) => ownerOf(e)?.section_id === s.id).length,
+    avg_ms: avg(subm.filter((e) => ownerOf(e)?.section_id === s.id).map((e) => e.data?.ms || 0)), recurred: 0,
+    open_now: workItems.filter((w) => w.section_id === s.id && !['confirmed', 'closed'].includes(w.status)).length,
+    queue_now: workItems.filter((w) => w.section_id === s.id && w.status === 'queue').length,
+    oldest_open: workItems.filter((w) => w.section_id === s.id && !['confirmed', 'closed'].includes(w.status)).map((w) => w.created_at).sort()[0] || null,
+    impact_n: s.check_kind === 'human' ? conf.filter((w) => w.section_id === s.id).length : 0, impact_sold: s.check_kind === 'human' ? Math.floor(conf.filter((w) => w.section_id === s.id).length / 2) : 0,
+    quality: null, lift_n: s.code === 'price' ? 4 : 0, units_before: s.code === 'price' ? 12 : null, units_after: s.code === 'price' ? 31 : null }))
+  const weeks = []
+  for (let t = Date.parse(from); t < Date.parse(to); t += 7 * 864e5) {
+    const a = new Date(t).toISOString(); const z = new Date(t + 7 * 864e5).toISOString()
+    weeks.push({ week: a.slice(0, 10), created: workItems.filter((w) => w.created_at >= a && w.created_at < z).length, confirmed: workItems.filter((w) => w.confirmed_at && w.confirmed_at >= a && w.confirmed_at < z).length })
+  }
+  return delay({ work_days: Math.max(1, Math.round((Date.parse(to) - Date.parse(from)) / 864e5 * 6 / 7)), people, sections: secs, weekly: all ? weeks : [],
+    rules: all ? rules.map((r) => ({ id: r.id, name: r.name, assigned: workItems.filter((w) => w.rule_id === r.id).length, confirmed: 0, returned: 0 })) : [],
+    reasons: [{ reason: 'المشكلة لسه موجودة على نون', n: back.length }].filter((x) => x.n) })
+}

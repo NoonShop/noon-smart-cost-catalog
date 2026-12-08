@@ -5,7 +5,7 @@ import {
 import { plain, count, pct, day, money, BUY_BOX } from '../lib/format.js'
 import { download, n, t, d } from '../lib/exporter.js'
 import { useLoad, Loading, ErrorBox, Empty, Stat, go, can } from '../ui.jsx'
-import { saveTeamDraft } from '../lib/team.js'
+import { useSendToTeam } from './SendToTeam.jsx'
 import { Liquidation, NewProducts, Expiry } from './StockTools.jsx'
 import './NoonTools.css'
 
@@ -153,16 +153,12 @@ function Restock({ profile, settings }) {
   const pick = (id) => { const s = new Set(picked); if (s.has(id)) s.delete(id); else s.add(id); setPicked(s) }
   const shown = rows.filter((x) => x.transfer_qty > 0 || x.buy_qty > 0)
   const allShown = shown.length > 0 && shown.every((x) => picked.has(x.product_id))
-  // the picked products become a «توريد لنون» task (the task closes by itself once the goods reach the Noon store)
+  // the picked products become items in «التوريد والتخزين» (each is confirmed by itself once the goods reach the Noon store in Odoo)
+  const team = useSendToTeam()
   function sendToStorage() {
     const chosen = (list.data || []).filter((x) => picked.has(x.product_id) && (x.transfer_qty > 0 || x.buy_qty > 0))
-    saveTeamDraft({
-      type: 'توريد لنون',
-      note: `توريد لنون من قرارات المخزون: ${chosen.length} منتج. التغطية ${st ? `${st.cover_min}–${st.cover_max}` : '…'} يوم. المهمة بتتقفل لوحدها لما الكميات توصل مستودع نون.`,
-      items: chosen.map((x) => ({ sku: x.sku, qty: String((x.transfer_qty || 0) + (x.buy_qty || 0)), price: null,
-        reason: [x.transfer_qty ? `يتحوّل ${x.transfer_qty} من صالة العرض` : '', x.buy_qty ? `يتشتري ${x.buy_qty}` : ''].filter(Boolean).join(' + ') })),
-    })
-    go('team/work?draft=1')
+    team.open(chosen.map((x) => ({ product_id: x.product_id, sku: x.sku, target: { qty: String((x.transfer_qty || 0) + (x.buy_qty || 0)) },
+      reason: [x.transfer_qty ? `يتحوّل ${x.transfer_qty} من صالة العرض` : '', x.buy_qty ? `يتشتري ${x.buy_qty}` : ''].filter(Boolean).join(' + ') })), 'restock')
   }
 
   function exportAs(format) {
@@ -186,6 +182,7 @@ function Restock({ profile, settings }) {
 
   return (
     <>
+      {team.element}
       <SettingsEditor group="restock" settings={settings} profile={profile}
         fields={[['lead_days', 'مدة التوريد (يوم)'], ['booking_days', 'انتظار موعد التخزين (يوم)'], ['cover_min', 'أقل تغطية (يوم)'],
           ['cover_max', 'أكبر تغطية (يوم)'], ['transit_days', 'التحويل يوصل نون خلال (يوم)']]}>
@@ -217,7 +214,7 @@ function Restock({ profile, settings }) {
             <label className="inline-check"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> اعرض كمان اللي مخزونها كافي</label>
             <ExportButtons onExport={exportAs} busy={ex.busy} />
             {canSend && <button type="button" className="btn btn-primary" disabled={!picked.size} onClick={sendToStorage}
-              title="المنتجات اللي علّمت عليها تبقى مهمة «توريد لنون»">ابعت للتخزين{picked.size ? ` (${picked.size})` : ''}</button>}
+              title="المنتجات اللي علّمت عليها تبقى بنود في «التوريد والتخزين»">ابعت للتخزين{picked.size ? ` (${picked.size})` : ''}</button>}
           </div>
           <div className="chips">
             {RESTOCK_FILTERS.map(([k, label]) => (

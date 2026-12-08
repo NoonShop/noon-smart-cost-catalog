@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { teamTasks, teamMembers } from '@api'
+import { teamTasks, teamMembers, teamItems, teamSectionsInfo } from '@api'
 import { go } from '../ui.jsx'
 import { isLate, isScheduled, ago, deadlineOf } from '../lib/team.js'
 import './NotificationBell.css'
@@ -35,9 +35,33 @@ function notificationsFor(me, tasks, name) {
   return out.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 40)
 }
 
+// work items: items handed to me (one line per section), items returned to me, and my sections' review queue
+function workNotifications(me, items, info) {
+  if (!items || !info) return []
+  const secName = (id) => info.sections.find((s) => s.id === id)?.name || 'قسم'
+  const sup = new Set(info.me?.supervises || [])
+  const out = []
+  const fresh = {}
+  for (const i of items) {
+    if (i.assignee !== me) continue
+    if (i.status === 'todo' && !i.returned && i.assigned_at) (fresh[i.section_id] = fresh[i.section_id] || []).push(i)
+    if (i.returned && ['todo', 'doing'].includes(i.status) && i.checked_at) {
+      out.push({ id: `wret-${i.id}-${i.attempt}`, at: i.checked_at, go: 'team/mine', tone: 'warn', text: `رجعلك ${i.sku} في «${secName(i.section_id)}»: ${i.result || ''}` })
+    }
+  }
+  for (const [sid, list] of Object.entries(fresh)) {
+    const at = list.map((i) => i.assigned_at).sort().pop()
+    out.push({ id: `wnew-${sid}-${at}`, at, go: 'team/mine', tone: list.some((i) => i.urgent) ? 'bad' : 'info', text: `عندك ${list.length} بند في «${secName(Number(sid))}»` })
+  }
+  const review = items.filter((i) => i.status === 'review' && sup.has(i.section_id))
+  if (review.length) out.push({ id: 'wrev', at: review.map((i) => i.submitted_at || i.created_at).sort().pop(), go: 'team/distribute', tone: 'warn', sticky: true, text: `${review.length} بند مستني مراجعتك` })
+  return out
+}
+
 export default function NotificationBell({ profile }) {
   const [tasks, setTasks] = useState(null)
   const [people, setPeople] = useState([])
+  const [work, setWork] = useState({ items: null, info: null })
   const [open, setOpen] = useState(false)
   const [seen, setSeen] = useState(() => lsGet(key(profile.id)) || new Date(Date.now() - 864e5).toISOString())
   const [perm, setPerm] = useState(() => (typeof Notification === 'undefined' ? 'unsupported' : Notification.permission))
@@ -46,7 +70,10 @@ export default function NotificationBell({ profile }) {
 
   useEffect(() => {
     let stop = false
-    const load = () => Promise.all([teamTasks(30), teamMembers()]).then(([t, m]) => { if (!stop) { setTasks(t); setPeople(m) } }).catch(() => {})
+    const load = () => {
+      Promise.all([teamTasks(30), teamMembers()]).then(([t, m]) => { if (!stop) { setTasks(t); setPeople(m) } }).catch(() => {})
+      Promise.all([teamItems(14), teamSectionsInfo()]).then(([i, s]) => { if (!stop) setWork({ items: i, info: s }) }).catch(() => {})
+    }
     load()
     const id = window.setInterval(() => { if (document.visibilityState === 'visible') load() }, POLL_MS)
     return () => { stop = true; window.clearInterval(id) }
@@ -60,7 +87,8 @@ export default function NotificationBell({ profile }) {
   }, [open])
 
   const name = (id) => people.find((m) => m.id === id)?.name || 'عضو'
-  const items = useMemo(() => (tasks ? notificationsFor(profile.id, tasks, name) : []), [tasks, people, profile.id])   // eslint-disable-line react-hooks/exhaustive-deps
+  const items = useMemo(() => [...(tasks ? notificationsFor(profile.id, tasks, name) : []), ...workNotifications(profile.id, work.items, work.info)]
+    .sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 40), [tasks, people, work, profile.id])   // eslint-disable-line react-hooks/exhaustive-deps
   const unread = items.filter((x) => x.sticky || x.at > seen)
 
   // a browser notification for anything new since the last check (only while the site is open)
@@ -81,7 +109,8 @@ export default function NotificationBell({ profile }) {
   }
   function openTask(x) {
     const now = new Date().toISOString(); setSeen(now); lsSet(key(profile.id), now); setOpen(false)
-    go(`team/work?view=${x.task.to_user === profile.id ? 'inbox' : x.task.from_user === profile.id ? 'sent' : 'all'}&open=${x.task.id}&st=${x.task.status === 'done' ? 'done' : x.task.status === 'review' ? 'review' : 'open'}`)
+    if (x.go) { go(x.go); return }
+    go(`team/tasks?view=${x.task.to_user === profile.id ? 'inbox' : x.task.from_user === profile.id ? 'sent' : 'all'}&open=${x.task.id}&st=${x.task.status === 'done' ? 'done' : x.task.status === 'review' ? 'review' : 'open'}`)
   }
   async function askPermission() {
     try { setPerm(await Notification.requestPermission()) } catch { setPerm('denied') }

@@ -146,7 +146,7 @@ export default function Product({ sku, profile }) {
       <PricingPanel key={`price-${p.sku}-${p.final_cost}-${p.quantity}-${p.noon_price}-${noonV}`} sku={p.sku} profile={profile} quantity={p.quantity} />
       <MovementPanel key={`move-${p.sku}-${noonV}`} sku={p.sku} />
       <NoonPanel key={`noon-${p.sku}-${noonV}`} sku={p.sku} productName={p.product_name} />
-      <ProductTasks key={`tasks-${p.sku}`} sku={p.sku} profile={profile} />
+      <ProductTasks key={`tasks-${p.sku}`} sku={p.sku} product={p} profile={profile} />
 
       {lastRun?.details?.candidates && (
         <section className="card">

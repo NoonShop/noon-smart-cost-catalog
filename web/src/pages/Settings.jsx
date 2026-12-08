@@ -3,11 +3,12 @@ import { buyers, addBuyer, updateBuyer, listUsers, setUserAccess, inviteUser, ac
 import { ROLE, PERMISSIONS, ALL_PERMISSIONS, dateTime } from '../lib/format.js'
 import { useLoad, Loading, ErrorBox, Notice, Empty, go } from '../ui.jsx'
 import PricingSettings from './PricingSettings.jsx'
+import TeamSections from './TeamSections.jsx'
 import './Settings.css'
 
 export default function Settings({ profile, tab }) {
   const isAdmin = profile.role === 'admin'
-  const tabs = [['pricing', 'التسعير'], ['buyers', 'مشترو فريق Noon'],
+  const tabs = [['pricing', 'التسعير'], ['buyers', 'مشترو فريق Noon'], ['team', 'أقسام الفريق'],
     isAdmin ? ['users', 'المستخدمون والصلاحيات'] : ['access', 'صلاحياتك']]
   const active = tabs.some(([k]) => k === tab) ? tab : 'pricing'
   return (
@@ -21,6 +22,7 @@ export default function Settings({ profile, tab }) {
       </div>
       {active === 'pricing' && <PricingSettings isAdmin={isAdmin} />}
       {active === 'buyers' && <Buyers isAdmin={isAdmin} />}
+      {active === 'team' && <TeamSections />}
       {active === 'users' && <Users me={profile} />}
       {active === 'access' && <MyAccess profile={profile} />}
     </>
