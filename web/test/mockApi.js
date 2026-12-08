@@ -86,6 +86,79 @@ export const statusCounts = () => {
 }
 export const recentCostRuns = () => delay([...productRuns.map((r) => ({ ...r, counts: { cost_updated: 1, review: 0 } })), ...costRuns].slice(0, 5))
 
+// Noon team tools: restock / stock value / shortage / ads (built from the mock products)
+let toolSettings = { restock: { lead_days: 14, booking_days: 7, cover_min: 30, cover_max: 45, transit_days: 14 },
+  shortage: { window_days: 90, transit_days: 14, min_gap: 2 } }
+export const noonToolSettings = () => delay(toolSettings)
+export const setNoonToolSettings = (key, value) => {
+  if (role !== 'admin') return fail('الإعدادات دي للمدير بس')
+  const next = { ...toolSettings[key], ...value }
+  if (key === 'restock' && Number(next.cover_min) > Number(next.cover_max)) return fail('أقل تغطية لازم تكون أصغر من أكبر تغطية')
+  toolSettings = { ...toolSettings, [key]: next }
+  return delay(toolSettings)
+}
+const seeded = (i, k) => ((i * 9301 + k * 49297) % 233280) / 233280
+export const restockList = (all = false) => {
+  const r = toolSettings.restock
+  const lead = r.lead_days + r.booking_days
+  const rows = products.map((p, i) => {
+    const rate = Math.round((0.2 + seeded(i, 1) * 4) * 1000) / 1000
+    const stock = i % 4 === 0 ? 0 : Math.floor(seeded(i, 2) * rate * 40)
+    const transit = i % 7 === 0 ? 5 : 0
+    const nmin = Math.max(Math.ceil(rate * (lead + r.cover_min) - stock - transit), 0)
+    const nmax = Math.max(Math.ceil(rate * (lead + r.cover_max) - stock - transit), 0)
+    const showroom = Math.floor(seeded(i, 3) * 60)
+    const po = i % 5 === 0 ? 30 : 0
+    const cost = p.final_cost ?? (i % 6 === 0 ? null : 12 + (i % 9) * 4)
+    const status = stock <= 0 ? 'out' : stock / rate < lead ? 'soon' : 'ok'
+    const buy = Math.max(nmax - showroom - po, 0)
+    return {
+      product_id: p.id, sku: p.sku, product_name: p.product_name, barcode: p.barcode, category: p.category, live: i % 9 !== 0,
+      quantity: p.quantity, final_cost: cost, noon_price: p.noon_price, stock, in_transit: transit,
+      units_30: Math.round(rate * 30), units_90: Math.round(rate * 90), units_730: Math.round(rate * 500),
+      last_order_at: now(), daily_rate: rate, rate_basis: i % 3 ? 'recent' : 'year', cover_days: stock ? Math.round(stock / rate * 10) / 10 : 0,
+      status, need_min: nmin, need_max: nmax, showroom_packs: showroom, shared_barcode: i === 1,
+      po_packs: po, po_next_date: po ? '2026-12-20T10:00:00Z' : null, po_names: po ? 'P0' + (700 + i) : null,
+      transfer_qty: Math.min(nmax, showroom), buy_qty: buy,
+      need_value: cost === null ? null : Math.round(nmax * cost * 100) / 100,
+      buy_value: cost === null ? null : Math.round(buy * cost * 100) / 100,
+      growth_status: 'stable', stag_status: 'good',
+    }
+  })
+  return delay(all ? rows : rows.filter((x) => x.status !== 'ok' && x.need_max > 0))
+}
+export const noonInventory = () => {
+  const daily = Array.from({ length: 30 }, (_, k) => {
+    const d = new Date(Date.UTC(2026, 10, 8 + k))
+    const units = 52000 + Math.round(Math.sin(k / 4) * 2500) + k * 60
+    return { day: d.toISOString().slice(0, 10), units, value: Math.round(units * 12.9 * 100) / 100, skus: 2100, units_no_cost: 4100 }
+  })
+  const months = ['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12']
+  const monthly = months.map((m, k) => ({ month: m, day: `${m}-28`, units: 41000 + k * 1300, value: 530000 + k * 16000, skus: 1900 + k * 18 }))
+  const last = daily[daily.length - 1]
+  const cats = ['العناية بالشعر', 'العناية بالبشرة', 'أجهزة طبية', 'أجهزة منزلية', 'بدون تصنيف'].map((c, k) => ({
+    cat: c, skus: 600 - k * 110, units: 18000 - k * 3500, value: k === 4 ? null : 240000 - k * 52000, units_no_cost: k === 4 ? 4100 : 0 }))
+  const top = products.slice(0, 12).map((p, i) => ({ sku: p.sku, product_name: p.product_name, qty: 400 - i * 25,
+    final_cost: p.final_cost ?? 20, value: (400 - i * 25) * (p.final_cost ?? 20), cat: p.category || 'بدون تصنيف' }))
+  return delay({ day: last.day, summary: { units: last.units, value: last.value, skus: 2113, units_no_cost: 4119, skus_no_cost: 513 },
+    daily, monthly, categories: cats, top })
+}
+export const noonShortage = () => delay(products.slice(0, 8).map((p, i) => {
+  const st0 = 40 + i * 10; const sent = 120; const sold = 90 + i * 3; const expected = st0 + sent - sold
+  const now1 = expected + (i % 3 === 0 ? 6 : -(4 + i * 2))
+  return { barcode: p.barcode || `77000000${i}`, skus: p.sku, product_name: p.product_name, from_day: '2026-11-15', to_day: '2026-12-07',
+    stock_start: st0, sent, returned: 0, sold, expected, stock_now: now1, gap: now1 - expected,
+    gap_pct: Math.round((now1 - expected) / (st0 + sent) * 1000) / 10, cost_per_piece: 15,
+    gap_value: now1 < expected ? (expected - now1) * 15 : null }
+}))
+export const adCandidates = () => delay(products.slice(0, 18).map((p, i) => ({
+  grp: ['new', 'stagnant', 'slow'][i % 3], product_id: p.id, sku: p.sku, product_name: p.product_name, category: p.category,
+  live: true, stock: 10 + i * 3, stock_value: (10 + i * 3) * 15, units_30: i % 3 === 0 ? 0 : 3 + i, units_prev_30: 8 + i,
+  buy_box_pct: [100, 60, null][i % 3], noon_price: p.noon_price, margin_now: i % 4 === 0 ? -0.05 : 0.18,
+  growth_status: i % 3 === 2 ? 'decline' : null, stag_status: i % 3 === 1 ? 'high' : 'recent', days_no_sale: i % 3 === 1 ? 75 : null,
+  reason: ['عليه مخزون على نون وعمره ما باع', 'ركود عالي — آخر بيع من 75 يوم', 'تراجع — 5 قطعة آخر 30 يوم مقابل 12'][i % 3],
+})))
+
 // one product from Noon: in the mock the run starts after 1 s and finishes after 5 s
 const noonProductRuns = []
 const noonProductRequests = []

@@ -426,6 +426,41 @@ with sync_playwright() as pw:
     pe.wait_for_selector(".pricing-panel .price-value")
     assert pe.locator("button:has-text('تعديل الفئة / الحجم / الضريبة')").count() == 0, "editor without «edit details»"
     pe.goto(URL + "#/settings"); pe.wait_for_selector("text=صلاحياتك"); wait_text(pe, "main", "تعديل عدد القطع والخصم")
+    # Noon team tools: an editor can read the lists but not change the settings
+    pe.goto(URL + "#/noon-tools/restock"); pe.wait_for_selector("table tbody tr")
+    assert pe.locator(".tool-settings button:has-text('تعديل')").count() == 0, "editor can't change restock settings"
+    # Noon team tools (admin): four tabs, filters, settings, export
+    p.goto(URL + "#/noon-tools"); p.wait_for_selector("table tbody tr"); wait_text(p, ".tool-settings", "14 يوم توريد")
+    total = p.locator("table tbody tr").count()
+    p.click(".chips button:has-text('خلص مخزونها')"); p.wait_for_timeout(200)
+    assert 0 < p.locator("table tbody tr").count() < total, "restock filter"
+    assert all("خلص" in t for t in p.locator("table tbody tr td:nth-child(3)").all_inner_texts()), "only out of stock"
+    p.click(".chips button:has-text('الكل')")
+    first_need = p.inner_text("table tbody tr >> nth=0 >> td >> nth=6")
+    p.click(".tool-settings button:has-text('تعديل')")
+    p.fill(".tool-settings-form label:has-text('أكبر تغطية') input", "90"); p.click(".tool-settings-form button.btn-primary")
+    wait_text(p, ".tool-settings", "30–90 يوم")
+    p.wait_for_function(f"document.querySelector('table tbody tr td:nth-child(7)').innerText !== {first_need!r}")
+    p.click(".tool-settings button:has-text('تعديل')")
+    p.fill(".tool-settings-form label:has-text('أقل تغطية') input", "100"); p.click(".tool-settings-form button.btn-primary")
+    wait_text(p, ".tool-settings-form", "أقل تغطية لازم تكون أصغر")
+    p.click(".tool-settings-form button:has-text('إلغاء')")
+    with p.expect_download() as dl:
+        p.click(".export-btns button:has-text('CSV')")
+    assert dl.value.suggested_filename.startswith("noon-restock"), dl.value.suggested_filename
+    p.screenshot(path=f"{OUT}/30_tools_restock.png")
+    p.click(".tools-tabs button:has-text('المخزون في نون')"); p.wait_for_selector(".line-chart svg")
+    wait_text(p, ".stats", "القيمة بالتكلفة"); assert p.locator(".line-chart .lc-dot").count() >= 2
+    p.hover(".line-chart svg", position={"x": 300, "y": 80}); p.wait_for_selector(".lc-tip")
+    p.screenshot(path=f"{OUT}/31_tools_stock.png", full_page=True)
+    p.click(".tools-tabs button:has-text('العجز')"); p.wait_for_selector("table tbody tr")
+    assert all(t.strip().startswith("-") for t in p.locator("table tbody tr td:nth-child(9) > bdi").all_inner_texts()), "shortage rows are negative"
+    p.click(".chips button:has-text('زيادة عن المتوقع')"); p.wait_for_timeout(200)
+    assert all(t.strip().startswith("+") for t in p.locator("table tbody tr td:nth-child(9) > bdi").all_inner_texts()), "excess rows"
+    p.click(".tools-tabs button:has-text('طلب إعلانات')"); p.wait_for_selector("table tbody tr")
+    p.click(".chips button:has-text('راكد')"); p.wait_for_timeout(200)
+    assert all("ركود" in t for t in p.locator("table tbody tr td:nth-child(3)").all_inner_texts()), "stagnant group"
+    p.locator("table tbody tr >> nth=0").click(); p.wait_for_selector(".product-sync")   # row opens the product
     # opened from an invitation email → choose a password first
     pi = page_with(b, {"mockInvite": "1"}); pi.wait_for_selector("text=أهلًا بيك")
     pi.screenshot(path=f"{OUT}/14_invite_welcome.png")

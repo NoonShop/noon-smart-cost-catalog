@@ -1,0 +1,30 @@
+/* Noon team tools page */
+.tools-tabs { margin-bottom: .9rem; }
+.tools-tabs .chip { font-size: .95rem; padding: .35rem .95rem; }
+.tool-settings { background: #f7f8fa; border: 1px solid var(--line); border-radius: var(--radius); padding: .6rem .85rem; margin-bottom: 1rem; line-height: 1.7; }
+.tool-settings-line { display: flex; gap: .6rem; align-items: flex-start; justify-content: space-between; }
+.tool-settings-form { display: flex; flex-wrap: wrap; gap: .6rem; align-items: flex-end; margin-top: .6rem; }
+.tool-settings-form .field { display: flex; flex-direction: column; gap: .2rem; font-size: .82rem; }
+.tool-settings-form input { width: 110px; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: .8rem; flex-wrap: wrap; margin-bottom: .6rem; }
+.section-head h2 { margin: 0; }
+.toolbar-inline { display: flex; gap: .5rem; align-items: center; }
+.inline-check { display: flex; align-items: center; gap: .35rem; font-size: .88rem; white-space: nowrap; }
+.export-btns { display: flex; gap: .4rem; margin-inline-start: auto; }
+.tools-grid .card { margin-bottom: 0; }
+.tools-grid + * { margin-top: 1rem; }
+.bar-track { height: 4px; background: #eef0f3; border-radius: 4px; margin-top: .3rem; overflow: hidden; }
+.bar-fill { height: 100%; background: #2a6fdb; border-radius: 4px; }
+
+/* line chart: one series, recessive grid, crosshair + tooltip */
+.line-chart { position: relative; }
+.line-chart svg { width: 100%; height: auto; display: block; direction: ltr; }
+.lc-grid { stroke: #eceef2; stroke-width: 1; }
+.lc-axis { fill: var(--muted); font-size: 11px; }
+.lc-line { fill: none; stroke: #2a6fdb; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.lc-dot { fill: #2a6fdb; stroke: var(--card, #fff); stroke-width: 2; }
+.lc-dot-active { fill: #1b4fa8; }
+.lc-cross { stroke: #9aa3b2; stroke-width: 1; stroke-dasharray: 3 3; }
+.lc-tip { position: absolute; top: 0; transform: translateX(-50%); background: #1f2430; color: #fff; padding: .35rem .6rem;
+  border-radius: 6px; font-size: .78rem; pointer-events: none; white-space: nowrap; line-height: 1.5; }
+@media (max-width: 900px) { .tools-grid { grid-template-columns: 1fr; } }

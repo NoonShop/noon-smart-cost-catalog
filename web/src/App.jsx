@@ -9,12 +9,14 @@ const Product = lazy(() => import('./pages/Product.jsx'))   // loaded the first 
 const Review = lazy(() => import('./pages/Review.jsx'))   // loaded the first time the page opens
 const Import = lazy(() => import('./pages/Import.jsx'))   // loaded the first time the page opens
 const Exports = lazy(() => import('./pages/Exports.jsx'))   // loaded the first time the page opens
-const Settings = lazy(() => import('./pages/Settings.jsx'))   // loaded the first time the page opens
+const Settings = lazy(() => import('./pages/Settings.jsx'))
+const NoonTools = lazy(() => import('./pages/NoonTools.jsx'))   // loaded the first time the page opens
 
 const NAV = [
   { path: '', label: 'لوحة المتابعة', icon: '◧' },
   { path: 'catalog', label: 'الكتالوج', icon: '▤' },
   { path: 'review', label: 'مراجعة التكلفة', icon: '⚑' },
+  { path: 'noon-tools', label: 'مهام فريق نون', icon: '◫' },
   { path: 'import', label: 'استيراد كتالوج Noon', icon: '⇪', perm: 'import' },
   { path: 'exports', label: 'التقارير والتصدير', icon: '⇩' },
   { path: 'settings', label: 'الإعدادات', icon: '⚙' },
@@ -73,6 +75,7 @@ export default function App() {
     case 'catalog': page = <Catalog key={query} initialFilter={query} />; break
     case 'product': page = <Product sku={param} profile={profile} />; break
     case 'review': page = <Review profile={profile} />; break
+    case 'noon-tools': page = <NoonTools tab={param || 'restock'} profile={profile} />; break
     case 'import': page = <Import profile={profile} />; break
     case 'exports': page = <Exports />; break
     case 'settings': page = <Settings profile={profile} />; break

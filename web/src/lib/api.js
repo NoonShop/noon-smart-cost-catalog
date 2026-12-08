@@ -101,6 +101,26 @@ export async function requestSync(sku) {
   return data
 }
 
+// ------------------------------------------------------------------ Noon team tools (0039)
+export async function restockList(all = false) {
+  return check(await sb.rpc('restock_list', { p_all: all }))
+}
+export async function noonInventory(days = 90) {
+  return check(await sb.rpc('noon_inventory', { p_days: days }))
+}
+export async function noonShortage() {
+  return check(await sb.rpc('noon_shortage'))
+}
+export async function adCandidates() {
+  return check(await sb.rpc('ad_candidates'))
+}
+export async function noonToolSettings() {
+  return check(await sb.rpc('noon_tool_settings'))
+}
+export async function setNoonToolSettings(key, value) {
+  return check(await sb.rpc('set_noon_tool_settings', { p_key: key, p_value: value }))
+}
+
 // ------------------------------------------------------------------ database backup (admins)
 export async function backupStatus() {
   const { data, error } = await sb.from('db_backups').select('*').order('id', { ascending: false }).limit(1)
