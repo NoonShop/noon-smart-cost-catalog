@@ -1,0 +1,43 @@
+name: Notifications
+
+# The bell and the e-mails (0051): every 15 minutes in work hours, hourly outside them.
+# The morning summary goes with the first run at or after 9:00 Cairo (Saturday–Thursday), the weekly report on Saturday.
+# E-mail needs the SMTP_* secrets; without them the bell still works and nothing is lost.
+# The repository is public: the script prints counts only.
+on:
+  schedule:
+    - cron: "*/15 5-15 * * 0-4,6"   # Saturday–Thursday ~7:00–18:00 Cairo
+    - cron: "7 0-4,16-23 * * *"     # outside work hours: money and sync alerts only
+    - cron: "7 5-15 * * 5"          # Friday
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: notify
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r requirements.txt
+      - name: Check, close and e-mail notifications
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: python -m noon_catalog.notify_mail
