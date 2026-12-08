@@ -140,6 +140,15 @@ export async function createTeamTask({ to, type, items, note = null, urgent = fa
 export async function teamTaskAction(id, action, body = null, to = null) {
   return check(await sb.rpc('team_task_action', { p_id: id, p_action: action, p_body: body, p_to: to }))
 }
+export async function teamTasksBetween(from, to) {
+  return check(await sb.rpc('team_tasks_between', { p_from: from, p_to: to }))
+}
+export async function teamActivityRange(from, to) {
+  return check(await sb.rpc('team_activity_range', { p_from: from, p_to: to }))
+}
+export async function setTeamCapacity(userId, capacity) {
+  return check(await sb.rpc('set_team_capacity', { p_user: userId, p_capacity: capacity }))
+}
 export async function teamTaskItemDone(itemId, done) {
   return check(await sb.rpc('team_task_item_done', { p_item_id: itemId, p_done: done }))
 }

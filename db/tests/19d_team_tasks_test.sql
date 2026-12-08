@@ -236,3 +236,28 @@ select public.team_task_action(current_setting('test.task3')::bigint, 'start');
 reset role;
 select set_config('request.jwt.claim.role', '', false);
 \echo 'team schedule tests passed'
+
+-- =====================================================================
+-- 0045: reports, archive, log by date, capacity
+-- =====================================================================
+select set_config('request.jwt.claim.role', 'authenticated', false),
+       set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+do $$ begin
+  assert (select capacity from public.team_task_members() where id = '00000000-0000-0000-0000-0000000000e2') = 8, 'default capacity';
+  perform public.set_team_capacity('00000000-0000-0000-0000-0000000000e2', 12);
+  assert (select capacity from public.team_task_members() where id = '00000000-0000-0000-0000-0000000000e2') = 12, 'capacity set';
+  perform test.expect_error($q$ select public.set_team_capacity('00000000-0000-0000-0000-0000000000e2', 0) $q$, 'من 1');
+  assert jsonb_array_length(public.team_tasks_between(now() - interval '1 day', now())) >= 3, 'tasks in period';
+  assert jsonb_array_length(public.team_tasks_between(now() - interval '300 days', now() - interval '200 days')) = 0, 'empty period';
+  perform test.expect_error($q$ select public.team_tasks_between(now() - interval '500 days', now()) $q$, '400 يوم');
+  assert jsonb_array_length(public.team_activity_range(now() - interval '1 day', now())) >= 10, 'log by date';
+  assert (public.team_activity_range(now() - interval '1 day', now()) -> 0) ? 'task_to', 'log rows carry the task people';
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e2', false);
+do $$ begin
+  perform test.expect_error($q$ select public.set_team_capacity('00000000-0000-0000-0000-0000000000e2', 20) $q$, 'صلاحية');
+end $$;
+reset role;
+select set_config('request.jwt.claim.role', '', false);
+\echo 'team report tests passed'

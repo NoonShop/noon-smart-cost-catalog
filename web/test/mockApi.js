@@ -651,10 +651,10 @@ export const accessLog = () => delay(role === 'admin' ? accessLogRows : [])
 // ------------------------------------------------------------------ team tasks (mirrors 0042)
 const myTeam = (perm) => role === 'admin' || (role === 'editor' && me.permissions.includes(perm))
 const teamPeople = [
-  { id: 'u-1', name: 'Osama', role, can_send: myTeam('team_send'), can_work: myTeam('team_work'), can_manage: myTeam('team_manage') },
-  { id: 't-abd', name: 'عبدالله الوراقي', role: 'editor', can_send: true, can_work: true, can_manage: false },
-  { id: 't-hus', name: 'حسين شوقي', role: 'editor', can_send: true, can_work: true, can_manage: false },
-  { id: 't-ali', name: 'علي الزناري', role: 'viewer', can_send: false, can_work: false, can_manage: false },
+  { id: 'u-1', name: 'Osama', role, can_send: myTeam('team_send'), can_work: myTeam('team_work'), can_manage: myTeam('team_manage'), capacity: 8 },
+  { id: 't-abd', name: 'عبدالله الوراقي', role: 'editor', can_send: true, can_work: true, can_manage: false, capacity: 3 },
+  { id: 't-hus', name: 'حسين شوقي', role: 'editor', can_send: true, can_work: true, can_manage: false, capacity: 8 },
+  { id: 't-ali', name: 'علي الزناري', role: 'viewer', can_send: false, can_work: false, can_manage: false, capacity: 8 },
 ]
 const tName = (id) => teamPeople.find((m) => m.id === id)?.name || 'عضو'
 const hoursAgo = (h) => new Date(Date.now() - h * 3600e3).toISOString()
@@ -680,6 +680,16 @@ seedTask({ to_user: 't-abd', type: 'تخزين', status: 'doing', created_at: ho
 seedTask({ to_user: 't-hus', type: 'تحديث بيانات', status: 'review', created_at: hoursAgo(20), items: [tItem('N60000001A')] })
 seedTask({ to_user: 't-abd', type: 'إضافة من المستودع', hold_at: hoursAgo(3), hold_reason: 'مستني المورد', created_at: hoursAgo(26), items: [tItem('N81002X')] })
 seedTask({ to_user: 't-hus', type: 'تخزين', status: 'done', done_at: hoursAgo(4), created_at: hoursAgo(28), items: [tItem('N81003X', { done: true })] })
+// history for reports and the archive: finished tasks over the last 60 days, some late, some returned, some held
+for (let i = 0; i < 24; i++) {
+  const ago = 8 + i * 58; const took = 2 + (i % 5) * 6
+  const t = seedTask({ to_user: ['t-abd', 't-hus', 'u-1'][i % 3], from_user: ['u-1', 't-abd'][i % 2], type: ['تخزين', 'منتج جديد', 'سحب وإعادة إضافة', 'تحديث بيانات'][i % 4],
+    status: 'done', created_at: hoursAgo(ago + took), done_at: hoursAgo(ago), returned_count: i % 6 === 0 ? 1 : 0, held_ms: i % 4 === 0 ? 3 * 3600e3 : 0,
+    items: [tItem(`N810${String(30 + i).padStart(2, '0')}X`, { done: true }), tItem(`N810${String(55 + (i % 9)).padStart(2, '0')}X`, { done: i % 2 === 0 })] })
+  if (i % 4 === 0) tEvent(t.id, t.to_user, 'hold', ['مستني المورد', 'مستني رد من نون'][i % 8 === 0 ? 0 : 1], null, hoursAgo(ago + took - 1))
+  if (i % 6 === 0) tEvent(t.id, t.from_user, 'return', 'الصور ناقصة', null, hoursAgo(ago + 1))
+  tEvent(t.id, t.to_user, 'done', null, null, hoursAgo(ago))
+}
 
 const teamJson = (t) => ({ ...t, events: teamEvents.filter((e) => e.task_id === t.id) })
 const teamFail = (m) => fail(m)
@@ -690,6 +700,20 @@ export const teamTasks = () => delay(teamTaskRows.filter((t) => t.status !== 'do
 export const teamTasksForSku = (sku) => delay(teamTaskRows.flatMap((t) => t.items.filter((i) => i.sku.toUpperCase() === sku.toUpperCase())
   .map((i) => ({ id: t.id, type: t.type, status: t.status, urgent: t.urgent, hold_reason: t.hold_reason, from_user: t.from_user, to_user: t.to_user,
     from_name: tName(t.from_user), to_name: tName(t.to_user), created_at: t.created_at, done_at: t.done_at, due_at: t.due_at, qty: i.qty, price: i.price, reason: i.reason, item_done: i.done }))))
+export const teamTasksBetween = (from, to) => delay(teamTaskRows.filter((t) => {
+  const s = Date.parse(t.send_at || t.created_at); const d = t.done_at ? Date.parse(t.done_at) : null; const f = Date.parse(from); const e = Date.parse(to)
+  return (s >= f && s <= e) || (d && d >= f && d <= e) || (t.status !== 'done' && s <= e)
+}).sort((a, b) => b.created_at.localeCompare(a.created_at)).map(teamJson))
+export const teamActivityRange = (from, to) => delay(teamEvents.filter((e) => e.created_at >= from && e.created_at <= to).slice().reverse().map((e) => {
+  const t = teamTaskRows.find((x) => x.id === e.task_id)
+  return { ...e, type: t?.type, task_from: t?.from_user, task_to: t?.to_user }
+}))
+export const setTeamCapacity = (userId, cap) => {
+  if (!myTeam('team_manage')) return teamFail('ليس لديك صلاحية: يتابع ويدير كل مهام الفريق')
+  if (!(cap >= 1 && cap <= 200)) return teamFail('الطاقة من 1 لـ 200 مهمة')
+  teamPeople.find((m) => m.id === userId).capacity = cap
+  return delay()
+}
 export const teamActivity = () => delay(teamEvents.slice().reverse().map((e) => ({ ...e, type: teamTaskRows.find((t) => t.id === e.task_id)?.type })))
 export const createTeamTask = ({ to, type, items, note, urgent, due, sendAt }) => {
   if (!myTeam('team_send')) return teamFail('ليس لديك صلاحية: يبعت مهام للفريق')

@@ -435,13 +435,13 @@ with sync_playwright() as pw:
     assert pe.locator("button:has-text('تعديل الفئة / الحجم / الضريبة')").count() == 0, "editor without «edit details»"
     pe.goto(URL + "#/settings/access"); pe.wait_for_selector("h2:has-text('صلاحياتك')"); wait_text(pe, "main", "تعديل عدد القطع والخصم")
     # team tasks: a viewer follows everything but changes nothing
-    pv.goto(URL + "#/team/all"); pv.wait_for_selector(".task-card")
+    pv.goto(URL + "#/team/work?view=all"); pv.wait_for_selector(".task-card")
     pv.locator(".task-card >> nth=0").locator(".task-head").click()
     assert pv.locator(".task-actions").count() == 0 and pv.locator(".comment-form").count() == 0, "viewer: read only"
     assert pv.locator("button:has-text('+ مهمة جديدة')").count() == 0
     assert pv.locator(".page-tabs button:has-text('المتابعة')").count() == 1, "the follower sees the manager view"
     # team tasks: an editor without team permissions follows their own work only
-    pe.goto(URL + "#/team/all"); pe.wait_for_selector(".task-card")
+    pe.goto(URL + "#/team/work?view=all"); pe.wait_for_selector(".task-card")
     assert pe.locator("button:has-text('+ مهمة جديدة')").count() == 0, "no team_send"
     assert pe.locator(".page-tabs button:has-text('المتابعة')").count() == 0, "no team_manage"
     # Noon team tools: an editor can read the lists but not change the settings
@@ -502,25 +502,29 @@ with sync_playwright() as pw:
     rv.locator(".task-form textarea").fill("الصور ناقصة"); rv.locator(".task-form button:has-text('رجّعها للتعديل')").click()
     p.wait_for_function("document.querySelectorAll('.task-section')[0]?.innerText.includes('تحديث بيانات') === false || document.querySelectorAll('.task-section').length === 1")
     p.screenshot(path=f"{OUT}/40_team_today.png", full_page=True)
-    # send a new task: duplicates are refused, then it shows under «اللي بعتّه»
+    # send a new task: «المطلوب» is a dropdown you can type in; duplicates are refused; then it shows under «اللي بعته»
     p.click("button:has-text('+ مهمة جديدة')"); p.wait_for_selector(".composer")
     assert p.locator(".composer button[type=submit]").is_disabled()
-    p.select_option(".composer select", label="عبدالله الوراقي"); p.click(".composer .pick:has-text('تخزين')")
-    assert p.locator(".composer .pick-grid .pick.on").count() == 1
+    p.select_option(".composer select", label="عبدالله الوراقي")
+    p.click(".composer .combo input"); p.wait_for_selector(".combo-list")
+    assert p.locator(".combo-list li").count() == 7, "all job types listed"
+    p.fill(".composer .combo input", "تحد"); assert p.locator(".combo-list li").all_inner_texts() == ["تحديث بيانات"], "typing filters the list"
+    p.fill(".composer .combo input", ""); p.click(".combo-list li:has-text('تخزين')")
+    assert p.input_value(".composer .combo input") == "تخزين" and p.locator(".combo-list").count() == 0
     p.fill(".composer textarea >> nth=0", "N81001X | 5\nN81009X | 12 | 30 | وصل جديد")
     wait_text(p, ".composer", "2 منتج")
     p.click(".composer button[type=submit]"); wait_text(p, ".composer .alert-bad", "لسه مفتوحة")
     p.fill(".composer textarea >> nth=0", "N81009X | 12 | 30 | وصل جديد"); p.check(".composer .composer-urgent input")
-    p.screenshot(path=f"{OUT}/41_team_composer.png")
+    p.click(".composer .combo input"); p.screenshot(path=f"{OUT}/41_team_composer.png"); p.keyboard.press("Escape")
     p.click(".composer button[type=submit]"); p.wait_for_selector(".composer", state="detached")
-    p.wait_for_selector(".page-tabs button[aria-selected=true]:has-text('اللي بعتّه')")
+    p.wait_for_selector(".page-tabs button[aria-selected=true]:has-text('المهام')"); p.wait_for_selector(".seg button.on:has-text('اللي بعته')")
     sent = p.locator(".task-card:has-text('N81009X')"); sent.wait_for()
     assert sent.locator(".badge:has-text('عاجل')").count() == 1
     assert "منتج تجريبي رقم 10" in sent.inner_text(), "SKU matched to the catalog name"
-    # schedule one for the next work morning: waits on my side, then «ابعتها دلوقتي»
+    # schedule one for the next work morning (a job typed by hand): waits on my side, then «ابعتها دلوقتي»
     p.click("button:has-text('+ مهمة جديدة')"); p.wait_for_selector(".composer")
-    p.select_option(".composer select", label="حسين شوقي"); p.click(".composer .pick:has-text('حاجة تانية')")
-    p.fill(".composer .pick-field input", "تصوير منتجات"); p.fill(".composer textarea >> nth=0", "N81020X")
+    p.select_option(".composer select", label="حسين شوقي"); p.fill(".composer .combo input", "تصوير منتجات")
+    p.fill(".composer textarea >> nth=0", "N81020X")
     p.click(".composer .pick:has-text('أول يوم شغل الصبح')"); wait_text(p, ".composer", "ولحد ساعتها مش هتظهر عنده")
     assert p.inner_text(".composer button[type=submit]") == "جدول المهمة"
     p.click(".composer .pick:has-text('ميعاد تختاره')"); p.fill(".composer input[type=datetime-local]", "2020-01-01T09:00")
@@ -528,22 +532,71 @@ with sync_playwright() as pw:
     p.click(".composer .pick:has-text('أول يوم شغل الصبح')")
     p.screenshot(path=f"{OUT}/43_team_schedule.png")
     p.click(".composer button[type=submit]"); p.wait_for_selector(".composer", state="detached")
+    p.wait_for_selector(".dot-chip.s-scheduled[aria-pressed=true]")
     sch = p.locator(".task-card:has-text('تصوير منتجات')"); sch.wait_for()
     assert sch.locator(".badge:has-text('مجدولة')").count() == 1 and "هتتبعت" in sch.inner_text()
     sch.locator("button:has-text('ابعتها دلوقتي')").click()   # the new task opens by itself
-    sch.locator(".badge:has-text('جديد')").wait_for(); sch.locator("text=بعت المهمة المجدولة دلوقتي").wait_for()
-    # manager view + log
+    p.click(".dot-chip.s-open"); sch.locator(".badge:has-text('جديد')").wait_for(); sch.locator("text=بعت المهمة المجدولة دلوقتي").wait_for()
+    # the tasks page: views, status dots, search, filters, board, archive, export
+    p.click(".seg button:has-text('الكل')"); p.wait_for_selector(".task-card")
+    p.click(".dot-chip.s-done"); p.wait_for_timeout(150)
+    assert p.locator(".task-card").count() >= 1 and all("خلص" in x for x in p.locator(".task-card .task-st").all_inner_texts())
+    p.click(".dot-chip.s-open")
+    p.click("button[aria-label='بحث بالـ SKU']"); p.fill(".pop-panel input[type=search]", "N81009X")
+    p.wait_for_selector(".where li"); assert "عند عبدالله الوراقي" in p.inner_text(".where"), "where is this product now"
+    assert p.locator(".task-card").count() == 1, "search filters the list"
+    p.fill(".pop-panel input[type=search]", ""); p.click("button[aria-label='بحث بالـ SKU']")
+    p.click("button[aria-label='الفلاتر']"); p.select_option(".filters-grid select >> nth=0", "تخزين"); p.wait_for_timeout(150)
+    assert all("تخزين" in x for x in p.locator(".task-card .task-title strong").all_inner_texts())
+    assert p.inner_text("button[aria-label='الفلاتر'] .ibadge") == "1"
+    p.click(".filters-grid button:has-text('امسح الفلاتر')"); p.click("button[aria-label='الفلاتر']")
+    with p.expect_download() as dl:
+        p.click("button[aria-label='تصدير لإكسل']")
+    assert dl.value.suggested_filename.startswith("team-tasks")
+    p.click("button[aria-label='عرض أعمدة']"); p.wait_for_selector(".board")
+    assert p.locator(".board-col").count() == 4 and p.locator(".dots").count() == 0
+    p.screenshot(path=f"{OUT}/44_team_board.png", full_page=True)
+    p.click("button[aria-label='عرض قائمة']")
+    p.click(".seg button:has-text('الأرشيف')"); p.wait_for_selector(".task-card")
+    assert "من أكتر من 30 يوم" in p.inner_text("main")
+    # upload a Noon stock report → a «سحب وإعادة إضافة» task with those products
+    import tempfile, os
+    csv_path = os.path.join(tempfile.mkdtemp(), "noon-stock.csv")
+    with open(csv_path, "w", encoding="utf-8") as fh:
+        fh.write("partner_sku,sku,status,stock\nP1,N81040X,inactive,5\nP2,N81041X,live,9\nP3,N81042X,inactive,0\n")
+    p.click(".seg button:has-text('الوارد')")
+    p.click("button[aria-label='رفع تقرير المخزون من نون']"); p.set_input_files(".csv-panel input[type=file]", csv_path)
+    wait_text(p, ".csv-panel", "3 صف")
+    p.select_option(".csv-cols select >> nth=0", label="sku")
+    p.click(".csv-values .chip:has-text('inactive')"); wait_text(p, ".csv-panel", "حط 2 منتج في مهمة")
+    p.click(".csv-panel button:has-text('حط 2 منتج في مهمة')"); p.wait_for_selector(".composer")
+    assert p.input_value(".composer .combo input") == "سحب وإعادة إضافة"
+    assert p.input_value(".composer textarea >> nth=0").startswith("N81040X | 5 |  | inactive"), p.input_value(".composer textarea >> nth=0")
+    p.click(".composer button[aria-label='اقفل']")
+    # manager view, reports, log
     p.click(".page-tabs button:has-text('المتابعة')"); p.wait_for_selector("text=حِمل كل واحد")
     assert p.locator("table tbody tr").count() == 3, "workers only (viewer excluded)"
     p.screenshot(path=f"{OUT}/42_team_manage.png", full_page=True)
-    p.click(".page-tabs button:has-text('السجل')"); p.wait_for_selector(".timeline.log li")
+    p.click(".page-tabs button:has-text('التقارير')"); p.wait_for_selector(".rep-stats")
+    p.click(".rep-ctl .chip:has-text('آخر 30 يوم')"); p.wait_for_selector(".rep-chart svg rect")
+    assert int(p.inner_text(".rep-stats .stat >> nth=0 >> .stat-value")) > 3, "done tasks in 30 days"
+    assert p.locator(".rep-stats .kpi-delta").count() >= 1, "compared with the previous period"
+    assert p.locator(".cap-card").count() == 3
+    abd = p.locator(".cap-card:has-text('عبدالله الوراقي')"); assert abd.locator(".badge:has-text('قرب الحد')").count() == 1, "3 open of 3"
+    abd.locator(".cap-edit").click(); abd.locator(".cap-input").fill("10"); abd.locator(".cap-input").press("Enter")
+    abd.locator(".badge:has-text('متاح')").wait_for()
+    p.hover(".rep-chart svg", position={"x": 500, "y": 80}); p.wait_for_selector(".rep-chart .lc-tip")
+    p.screenshot(path=f"{OUT}/45_team_reports.png", full_page=True)
+    with p.expect_download() as dl:
+        p.click(".section-head button:has-text('أداء كل موظف')")
+    assert dl.value.suggested_filename.startswith("team-performance")
+    p.click(".page-tabs button:has-text('سجل النشاط')"); p.wait_for_selector(".timeline.log li")
     wait_text(p, ".timeline.log", "خلصت نص الكمية")
-    # all tasks: filters and search
-    p.click(".page-tabs button:has-text('كل المهام')"); p.wait_for_selector(".task-card")
-    p.click(".chips button:has-text('خلصت')"); p.wait_for_timeout(150)
-    assert p.locator(".task-card").count() == 1
-    p.click(".chips button:has-text('الكل')"); p.fill(".toolbar input[type=search]", "N81009X"); p.wait_for_timeout(150)
-    assert p.locator(".task-card").count() == 1, "search by SKU"
+    p.select_option(".log-bar select >> nth=1", label="تعليقات"); p.wait_for_timeout(150)
+    assert all(x for x in p.locator(".timeline.log li").all_inner_texts()) and p.locator(".timeline.log li").count() >= 1
+    p.fill(".log-bar input[type=search]", "نص الكمية"); p.wait_for_timeout(150)
+    assert p.locator(".timeline.log li").count() == 1
+    p.screenshot(path=f"{OUT}/46_team_log.png")
     # product page lists the task and links to a prefilled composer
     p.goto(URL + "#/product/N81009X"); p.wait_for_selector("text=مهام الفريق على المنتج ده")
     wait_text(p, ".sku-tasks", "تخزين")
