@@ -1,23 +1,18 @@
 \pset pager off
--- products with Noon stock, no orders in 2 years: do they sell in the daily sales report?
-select 'never-sold check' as what,
-  count(*) as with_stock_no_orders,
-  count(*) filter (where m.units_30 > 0) as but_sales_report_30d,
-  count(*) filter (where exists (select 1 from public.noon_daily_sales d where upper(d.sku) = upper(p.sku) and d.gross_units > 0)) as any_sales_report
-from public.products p join public.product_movement m on m.product_id = p.id
-join public.product_supply_stats s on s.product_id = p.id
-where coalesce(m.stock_qty, 0) > 0 and s.units_730 = 0;
--- do order SKUs match product SKUs?
-select 'order sku match' as what, count(distinct upper(o.sku)) as order_skus,
-  count(distinct upper(o.sku)) filter (where exists (select 1 from public.products p where upper(p.sku) = upper(o.sku))) as matched
-from public.noon_orders o where o.order_placed_at > now() - interval '90 days';
-select 'order sku examples' as what, o.sku, count(*) from public.noon_orders o
- where o.order_placed_at > now() - interval '90 days'
-   and not exists (select 1 from public.products p where upper(p.sku) = upper(o.sku))
- group by 2 order by 3 desc limit 8;
-select 'sales vs orders 30d' as what,
-  (select sum(gross_units) from public.noon_daily_sales where day > (select max(day) from public.noon_daily_sales) - 30) as sales_report,
-  (select count(*) from public.noon_orders where order_placed_at > now() - interval '30 days' and item_status not in ('cancelled','undeliverable')) as orders;
-select 'monthly orders' as what, to_char(date_trunc('month', order_placed_at), 'YYYY-MM') as mon, count(*)
-  from public.noon_orders where order_placed_at > now() - interval '13 months' and item_status not in ('cancelled','undeliverable')
- group by 2 order by 2;
+select 'order sku match after map' as what, count(distinct upper(o.sku)) as order_skus,
+  count(distinct upper(o.sku)) filter (where exists (select 1 from public.products p where upper(p.sku) = upper(o.sku))
+     or exists (select 1 from app_private.order_sku_map m where m.noon_k = regexp_replace(upper(o.sku), '-[0-9]+$', ''))) as matched,
+  count(*) filter (where not exists (select 1 from public.products p where upper(p.sku) = upper(o.sku))
+     and not exists (select 1 from app_private.order_sku_map m where m.noon_k = regexp_replace(upper(o.sku), '-[0-9]+$', ''))) as unmatched_units
+from public.noon_orders o where o.order_placed_at > now() - interval '90 days' and o.item_status not in ('cancelled','undeliverable');
+select set_config('request.jwt.claim.role', 'authenticated', false),
+       set_config('request.jwt.claim.sub', (select id::text from public.profiles where role = 'admin' and active limit 1), false) \gset
+set role authenticated;
+\timing on
+select 'restock' as what, status, count(*), sum(need_min) need_min, sum(need_max) need_max, sum(transfer_qty) transfer,
+       sum(buy_qty) buy, round(sum(need_value)) need_value, round(sum(buy_value)) buy_value, count(*) filter (where po_packs > 0) with_po
+  from public.restock_list() group by 2;
+select 'restock all' as what, status, rate_basis, count(*) from public.restock_list(true) group by 2, 3 order by 2, 3;
+select 'ads' as what, grp, count(*), sum(stock) units, round(sum(stock_value)) val from public.ad_candidates() group by 2;
+select 'shortage' as what, count(*) from public.noon_shortage();
+reset role;

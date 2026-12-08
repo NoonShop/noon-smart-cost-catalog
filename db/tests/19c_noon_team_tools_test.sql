@@ -37,6 +37,11 @@ begin
   end loop;
   insert into public.noon_orders (item_nr, sku, item_status, order_placed_at, is_fbn)
   values ('RS1-c', 'RS1', 'cancelled', now(), true), ('RS1-u', 'RS1', 'undeliverable', now(), true);
+  -- an order named by Noon's own SKU (+ "-1") counts for the site's product (0041)
+  insert into public.noon_listing_status (partner_sku, sku, noon_sku, live, checked_at)
+  values ('P-AD1', 'AD1', 'ZNOONAD1Z', true, now());
+  insert into public.noon_orders (item_nr, sku, item_status, order_placed_at, is_fbn)
+  values ('AD2-1', 'ZNOONAD1Z-1', 'delivered', now() - interval '400 days', true);
 
   -- Odoo: showroom has 50 pieces of RS1 (2 reserved) and 9 pieces of RS2; an open PO for 40 pieces of RS1
   perform public.apply_odoo_supply(
@@ -84,7 +89,8 @@ begin
   assert r.status = 'out' and r.showroom_packs = 4, format('RS2 packs of 2: 9 pieces → 4 packs %s', r);
   assert not exists (select 1 from public.restock_list() where sku = 'OK1'), 'plenty of stock is not on the list';
   assert exists (select 1 from public.restock_list(true) where sku = 'OK1' and status = 'ok'), 'p_all shows it';
-  assert not exists (select 1 from public.restock_list(true) where sku = 'AD1'), 'never sold in 2 years is not restocked';
+  assert exists (select 1 from public.restock_list(true) where sku = 'AD1'), 'sold within 2 years (Noon SKU) is listed';
+  assert not exists (select 1 from public.restock_list(true) where sku = 'SH1' and units_730 = 0), 'never sold → not listed';
 
   -- 2. Noon stock value
   j := public.noon_inventory(90);
@@ -99,8 +105,10 @@ begin
   assert r.gap = -10 and r.gap_value = 100, format('gap %s', r);
 
   -- 4. ads
-  select * into r from public.ad_candidates() where sku = 'AD1';
-  assert r.grp = 'new' and r.stock = 12 and r.stock_value = 120, format('AD1 %s', r);
+  -- AD1 sold once (under Noon's SKU) → not "new"; it sold 400 days ago → restock list counts it
+  assert (select units_730 from public.product_supply_stats s join public.products p on p.id = s.product_id
+           where p.sku = 'AD1') = 1, 'order under Noon SKU matched';
+  assert not exists (select 1 from public.ad_candidates() where sku = 'AD1' and grp = 'new'), 'AD1 not new';
 
   -- settings: a viewer can read but not change
   assert (public.noon_tool_settings()->'restock'->>'cover_max')::int = 45;
