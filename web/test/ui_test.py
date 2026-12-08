@@ -452,13 +452,13 @@ with sync_playwright() as pw:
     total = p.locator("table tbody tr").count()
     p.click(".chips button:has-text('خلص مخزونها')"); p.wait_for_timeout(200)
     assert 0 < p.locator("table tbody tr").count() < total, "restock filter"
-    assert all("خلص" in t for t in p.locator("table tbody tr td:nth-child(3)").all_inner_texts()), "only out of stock"
+    assert all("خلص" in t for t in p.locator("table tbody tr td:nth-child(4)").all_inner_texts()), "only out of stock"
     p.click(".chips button:has-text('الكل')")
-    first_need = p.inner_text("table tbody tr >> nth=0 >> td >> nth=6")
+    first_need = p.inner_text("table tbody tr >> nth=0 >> td >> nth=7")
     p.click(".tool-settings button:has-text('تعديل')")
     p.fill(".tool-settings-form label:has-text('أكبر تغطية') input", "90"); p.click(".tool-settings-form button.btn-primary")
     wait_text(p, ".tool-settings", "30–90 يوم")
-    p.wait_for_function(f"document.querySelector('table tbody tr td:nth-child(7)').innerText !== {first_need!r}")
+    p.wait_for_function(f"document.querySelector('table tbody tr td:nth-child(8)').innerText !== {first_need!r}")
     p.click(".tool-settings button:has-text('تعديل')")
     p.fill(".tool-settings-form label:has-text('أقل تغطية') input", "100"); p.click(".tool-settings-form button.btn-primary")
     wait_text(p, ".tool-settings-form", "أقل تغطية لازم تكون أصغر")
@@ -467,6 +467,18 @@ with sync_playwright() as pw:
         p.click(".export-btns button:has-text('CSV')")
     assert dl.value.suggested_filename.startswith("noon-restock"), dl.value.suggested_filename
     p.screenshot(path=f"{OUT}/30_tools_restock.png")
+    # pick restock rows → «ابعت للتخزين» opens a «توريد لنون» task with those products
+    assert p.locator(".toolbar button:has-text('ابعت للتخزين')").is_disabled()
+    p.locator("table tbody tr input[type=checkbox]:not([disabled]) >> nth=0").check()
+    p.locator("table tbody tr input[type=checkbox]:not([disabled]) >> nth=1").check()
+    assert p.locator("tr.row-picked").count() == 2 and p.url.endswith("noon-tools"), "checkbox doesn't open the product"
+    p.click(".toolbar button:has-text('ابعت للتخزين (2)')"); p.wait_for_selector(".composer")
+    assert p.input_value(".composer .combo input") == "توريد لنون"
+    lines = p.input_value(".composer textarea >> nth=0").split("\n")
+    assert len(lines) == 2 and ("صالة العرض" in lines[0] or "يتشتري" in lines[0]), lines
+    assert "بتتقفل لوحدها" in p.input_value(".composer textarea >> nth=1")
+    p.click(".composer button[aria-label='اقفل']")
+    p.goto(URL + "#/noon-tools/restock"); p.wait_for_selector("table tbody tr")
     p.click(".tools-tabs button:has-text('المخزون في نون')"); p.wait_for_selector(".line-chart svg")
     wait_text(p, ".stats", "القيمة بالتكلفة"); assert p.locator(".line-chart .lc-dot").count() >= 2
     p.hover(".line-chart svg", position={"x": 300, "y": 80}); p.wait_for_selector(".lc-tip")
@@ -501,13 +513,14 @@ with sync_playwright() as pw:
     assert rv.locator(".task-form button:has-text('رجّعها للتعديل')").is_disabled(), "return needs a reason"
     rv.locator(".task-form textarea").fill("الصور ناقصة"); rv.locator(".task-form button:has-text('رجّعها للتعديل')").click()
     p.wait_for_function("document.querySelectorAll('.task-section')[0]?.innerText.includes('تحديث بيانات') === false || document.querySelectorAll('.task-section').length === 1")
+    # approve with a rating: the task «تحديث بيانات» came back… use another review task from the sent list later
     p.screenshot(path=f"{OUT}/40_team_today.png", full_page=True)
     # send a new task: «المطلوب» is a dropdown you can type in; duplicates are refused; then it shows under «اللي بعته»
     p.click("button:has-text('+ مهمة جديدة')"); p.wait_for_selector(".composer")
     assert p.locator(".composer button[type=submit]").is_disabled()
     p.select_option(".composer select", label="عبدالله الوراقي")
     p.click(".composer .combo input"); p.wait_for_selector(".combo-list")
-    assert p.locator(".combo-list li").count() == 7, "all job types listed"
+    assert p.locator(".combo-list li").count() == 8, "all job types listed"
     p.fill(".composer .combo input", "تحد"); assert p.locator(".combo-list li").all_inner_texts() == ["تحديث بيانات"], "typing filters the list"
     p.fill(".composer .combo input", ""); p.click(".combo-list li:has-text('تخزين')")
     assert p.input_value(".composer .combo input") == "تخزين" and p.locator(".combo-list").count() == 0
@@ -573,6 +586,15 @@ with sync_playwright() as pw:
     assert p.input_value(".composer .combo input") == "سحب وإعادة إضافة"
     assert p.input_value(".composer textarea >> nth=0").startswith("N81040X | 5 |  | inactive"), p.input_value(".composer textarea >> nth=0")
     p.click(".composer button[aria-label='اقفل']")
+    # approve with a quality rating, then change it
+    p.click(".page-tabs button:has-text('المهام')"); p.click(".seg button:has-text('الكل')"); p.click(".dot-chip.s-review")
+    rvw = p.locator(".task-card >> nth=0"); rvw.locator(".task-head").click()
+    rvw.locator("button:has-text('اعتمد')").click(); rvw.locator(".stars button >> nth=3").click()
+    wait_text(p, ".task-form", "كويس جدًا"); rvw.locator("button:has-text('اعتمد المهمة')").click()
+    p.click(".dot-chip.s-done"); done1 = p.locator(".task-card:has(.badge:has-text('★★★★'))").first; done1.wait_for()
+    done1.locator(".task-head").click(); done1.locator("button:has-text('غيّر التقييم')").click()
+    done1.locator(".stars button >> nth=4").click(); done1.locator("button:has-text('احفظ التقييم')").click()
+    done1.locator("text=قيّمها 5 من 5").wait_for()
     # manager view, reports, log
     p.click(".page-tabs button:has-text('المتابعة')"); p.wait_for_selector("text=حِمل كل واحد")
     assert p.locator("table tbody tr").count() == 3, "workers only (viewer excluded)"

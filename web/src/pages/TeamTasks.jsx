@@ -5,7 +5,7 @@ import { dateTime, errorText } from '../lib/format.js'
 import { download, t as txt, n as num, d as dt } from '../lib/exporter.js'
 import {
   TASK_TYPES, TASK_STATUS, HOLD_REASONS, deadlineOf, isLate, isOpen, isScheduled, heldMs, ago, duration, parseItems, eventText,
-  nextWorkMorning, when,
+  nextWorkMorning, when, takeTeamDraft,
 } from '../lib/team.js'
 import { TeamReports, TeamLog } from './TeamReports.jsx'
 import NoonStockImport from './NoonStockImport.jsx'
@@ -25,14 +25,18 @@ export default function TeamTasks({ tab, query, profile }) {
   const members = useLoad(() => teamMembers(), [])
   const tasks = useLoad(() => teamTasks(30), [])
   const canSend = can(profile, 'team_send')
-  const [composer, setComposer] = useState(canSend && params.get('new') !== null ? { sku: params.get('new') } : null)
+  const [composer, setComposer] = useState(() => {
+    if (!canSend) return null
+    if (params.get('draft')) return takeTeamDraft()
+    return params.get('new') !== null ? { sku: params.get('new') } : null
+  })
   const [flash, setFlash] = useState(Number(params.get('open')) || null)   // a task just sent opens by itself
   const writer = canEdit(profile)
   const me = profile.id
 
   const ctx = useMemo(() => {
     const list = members.data || []
-    const name = (id) => list.find((m) => m.id === id)?.name || 'عضو'
+    const name = (id) => (id ? list.find((m) => m.id === id)?.name || 'عضو' : 'النظام')
     return { me, manage, writer, canSend, name, members: list, reload: () => { tasks.reload(); members.reload() }, flash }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [members.data, me, manage, writer, canSend, flash])
@@ -322,6 +326,7 @@ function TaskCard({ t, ctx, startOpen, compact = false }) {
           {late && <span className="badge badge-bad">متأخرة</span>}
           {t.hold_at && <span className="badge badge-hold">انتظار: {t.hold_reason}</span>}
           {t.returned_count > 0 && <span className="badge badge-muted">رجعت للتعديل ({t.returned_count})</span>}
+          {t.quality && <span className="badge badge-muted" title="تقييم الجودة">{'★'.repeat(t.quality)}<span className="stars-off">{'★'.repeat(5 - t.quality)}</span></span>}
         </div>
         <div className="task-meta">
           <span>{ctx.name(t.from_user)} ← <b>{ctx.name(t.to_user)}</b></span>
@@ -371,7 +376,8 @@ function TaskCard({ t, ctx, startOpen, compact = false }) {
               {worker && isOpen(t) && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => act('submit')}>سلّم للمراجعة</button>}
               {worker && isOpen(t) && !t.hold_at && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setForm('hold'); setText(HOLD_REASONS[0]) }}>انتظار</button>}
               {worker && t.hold_at && <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => act('resume')}>كمّل الشغل</button>}
-              {reviewer && t.status === 'review' && <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => act('approve')}>اعتمد</button>}
+              {reviewer && t.status === 'review' && <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => { setForm('approve'); setText('') }}>اعتمد</button>}
+              {reviewer && t.status === 'done' && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setForm('rate'); setText(t.quality ? String(t.quality) : '') }}>{t.quality ? 'غيّر التقييم' : 'قيّم'}</button>}
               {reviewer && t.status === 'review' && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setForm('return'); setText('') }}>رجّعها للتعديل</button>}
               {reviewer && t.status === 'done' && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => act('reopen')}>افتحها تاني</button>}
               {(isTo || isFrom || ctx.manage) && t.status !== 'done' && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setForm('reassign'); setText('') }}>حوّل لحد تاني</button>}
@@ -389,6 +395,16 @@ function TaskCard({ t, ctx, startOpen, compact = false }) {
               </label>
               {!HOLD_REASONS.includes(text) && <input placeholder="اكتب السبب" value={text} onChange={(e) => setText(e.target.value)} maxLength={200} />}
               <div className="row-gap"><button type="button" className="btn btn-primary btn-sm" disabled={busy || !text.trim()} onClick={() => act('hold', text.trim())}>حطها في الانتظار</button>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setForm(null)}>إلغاء</button></div>
+            </div>
+          )}
+          {(form === 'approve' || form === 'rate') && (
+            <div className="task-form">
+              <span className="field">{form === 'approve' ? 'قيّم جودة الشغل (اختياري)' : 'قيّم جودة الشغل'}</span>
+              <Stars value={Number(text) || 0} onChange={(v) => setText(String(v))} />
+              <div className="row-gap">
+                <button type="button" className="btn btn-primary btn-sm" disabled={busy || (form === 'rate' && !text)} onClick={() => act(form, text || null)}>
+                  {form === 'approve' ? 'اعتمد المهمة' : 'احفظ التقييم'}</button>
                 <button type="button" className="btn btn-sm btn-ghost" onClick={() => setForm(null)}>إلغاء</button></div>
             </div>
           )}
@@ -458,7 +474,7 @@ function Composer({ initial, ctx, onClose, onSent }) {
     : initial.sku ? `${initial.sku} | ` : '')
   const [urgent, setUrgent] = useState(false)
   const [due, setDue] = useState('')
-  const [note, setNote] = useState('')
+  const [note, setNote] = useState(initial.note || '')
   const [whenKey, setWhenKey] = useState('now')
   const [pickAt, setPickAt] = useState(() => localInput(nextWorkMorning()))
   const [busy, setBusy] = useState(false)
@@ -526,6 +542,20 @@ function Composer({ initial, ctx, onClose, onSent }) {
           {busy ? 'جاري الإرسال…' : sendAt ? 'جدول المهمة' : 'ابعت المهمة'}
         </button>
       </form>
+    </div>
+  )
+}
+
+// 1–5 stars, keyboard friendly (radio group)
+function Stars({ value, onChange }) {
+  const labels = ['ضعيف', 'محتاج تحسين', 'كويس', 'كويس جدًا', 'ممتاز']
+  return (
+    <div className="stars" role="radiogroup" aria-label="التقييم">
+      {[1, 2, 3, 4, 5].map((v) => (
+        <button key={v} type="button" role="radio" aria-checked={value === v} aria-label={`${v} — ${labels[v - 1]}`} title={labels[v - 1]}
+          className={v <= value ? 'on' : ''} onClick={() => onChange(v)}>★</button>
+      ))}
+      {value > 0 && <span className="muted small">{labels[value - 1]}</span>}
     </div>
   )
 }

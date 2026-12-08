@@ -4,7 +4,8 @@ import {
 } from '@api'
 import { plain, count, pct, day, money, BUY_BOX } from '../lib/format.js'
 import { download, n, t, d } from '../lib/exporter.js'
-import { useLoad, Loading, ErrorBox, Empty, Stat, go } from '../ui.jsx'
+import { useLoad, Loading, ErrorBox, Empty, Stat, go, can } from '../ui.jsx'
+import { saveTeamDraft } from '../lib/team.js'
 import './NoonTools.css'
 
 const TABS = [
@@ -124,6 +125,8 @@ function Restock({ profile, settings }) {
   const [sort, setSort] = useState('value')
   const list = useLoad(() => restockList(all), [all, settings.data])
   const ex = useExport()
+  const [picked, setPicked] = useState(new Set())
+  const canSend = can(profile, 'team_send')
 
   const rows = useMemo(() => {
     let r = list.data || []
@@ -140,6 +143,20 @@ function Restock({ profile, settings }) {
 
   const need = (list.data || []).filter((x) => x.status !== 'ok' && x.need_max > 0)
   const st = settings.data?.restock
+  const pick = (id) => { const s = new Set(picked); if (s.has(id)) s.delete(id); else s.add(id); setPicked(s) }
+  const shown = rows.filter((x) => x.transfer_qty > 0 || x.buy_qty > 0)
+  const allShown = shown.length > 0 && shown.every((x) => picked.has(x.product_id))
+  // the picked products become a «توريد لنون» task (the task closes by itself once the goods reach the Noon store)
+  function sendToStorage() {
+    const chosen = (list.data || []).filter((x) => picked.has(x.product_id) && (x.transfer_qty > 0 || x.buy_qty > 0))
+    saveTeamDraft({
+      type: 'توريد لنون',
+      note: `توريد لنون من قرارات المخزون: ${chosen.length} منتج. التغطية ${st ? `${st.cover_min}–${st.cover_max}` : '…'} يوم. المهمة بتتقفل لوحدها لما الكميات توصل مستودع نون.`,
+      items: chosen.map((x) => ({ sku: x.sku, qty: String((x.transfer_qty || 0) + (x.buy_qty || 0)), price: null,
+        reason: [x.transfer_qty ? `يتحوّل ${x.transfer_qty} من صالة العرض` : '', x.buy_qty ? `يتشتري ${x.buy_qty}` : ''].filter(Boolean).join(' + ') })),
+    })
+    go('team/work?draft=1')
+  }
 
   function exportAs(format) {
     ex.run(format, {
@@ -192,6 +209,8 @@ function Restock({ profile, settings }) {
             </select>
             <label className="inline-check"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> اعرض كمان اللي مخزونها كافي</label>
             <ExportButtons onExport={exportAs} busy={ex.busy} />
+            {canSend && <button type="button" className="btn btn-primary" disabled={!picked.size} onClick={sendToStorage}
+              title="المنتجات اللي علّمت عليها تبقى مهمة «توريد لنون»">ابعت للتخزين{picked.size ? ` (${picked.size})` : ''}</button>}
           </div>
           <div className="chips">
             {RESTOCK_FILTERS.map(([k, label]) => (
@@ -204,13 +223,18 @@ function Restock({ profile, settings }) {
               <table className="table table-click">
                 <thead>
                   <tr>
+                    {canSend && <th><input type="checkbox" checked={allShown} aria-label="علّم الكل"
+                      onChange={() => setPicked(allShown ? new Set() : new Set(shown.map((x) => x.product_id)))} /></th>}
                     <th>SKU</th><th>المنتج</th><th>الحالة</th><th>مخزون نون</th><th>بيبيع في اليوم</th><th>مبيعات 90 يوم</th>
                     <th>الكمية المقترحة</th><th>صالة العرض</th><th>طلب شراء مفتوح</th><th>يتحوّل</th><th>يتشتري</th><th>القيمة</th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((x) => (
-                    <tr key={x.product_id} {...rowLink(x.sku)}>
+                    <tr key={x.product_id} {...rowLink(x.sku)} className={picked.has(x.product_id) ? 'row-picked' : ''}>
+                      {canSend && <td onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                        <input type="checkbox" checked={picked.has(x.product_id)} disabled={!(x.transfer_qty > 0 || x.buy_qty > 0)}
+                          onChange={() => pick(x.product_id)} aria-label={`علّم ${x.sku}`} /></td>}
                       <td className="mono" dir="ltr">{x.sku}</td>
                       <td className="name-cell">{x.product_name || '—'}
                         {x.live === false && <div><span className="badge badge-bad">مش Live</span></div>}

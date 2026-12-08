@@ -29,6 +29,8 @@ function metrics(tasks, a, b) {
     items: done.reduce((s, t) => s + t.items.length, 0), onTime: done.length ? (ok / done.length) * 100 : null, late: done.length - ok,
     avg: done.length ? done.reduce((s, t) => s + workMs(t), 0) / done.length : null,
     rework: done.length ? (done.filter((t) => t.returned_count > 0).length / done.length) * 100 : null,
+    quality: (() => { const q = done.filter((t) => t.quality); return q.length ? q.reduce((s, t) => s + t.quality, 0) / q.length : null })(),
+    rated: done.filter((t) => t.quality).length,
   }
 }
 
@@ -74,13 +76,13 @@ export function TeamReports({ openTasks, ctx }) {
         await download('xlsx', { fileName: 'team-performance', title: 'أداء الفريق', filters, rows: people,
           columns: [['الموظف', (r) => txt(r.m.name)], ['مهام خلصت', (r) => num(r.done)], ['منتجات', (r) => num(r.items)], ['في الميعاد %', (r) => (r.onTime === null ? null : Math.round(r.onTime))],
             ['خلصت متأخر', (r) => num(r.late)], ['متوسط وقت التنفيذ (ساعة)', (r) => (r.avg === null ? null : Math.round(r.avg / 36e5 * 10) / 10)],
-            ['إعادة العمل %', (r) => (r.rework === null ? null : Math.round(r.rework))], ['اتبعتله', (r) => num(r.sent)], ['مفتوحة دلوقتي', (r) => num(r.openNow)]] })
+            ['إعادة العمل %', (r) => (r.rework === null ? null : Math.round(r.rework))], ['متوسط الجودة', (r) => (r.quality === null ? null : Math.round(r.quality * 10) / 10)], ['اتبعتله', (r) => num(r.sent)], ['مفتوحة دلوقتي', (r) => num(r.openNow)]] })
       } else {
         await download('xlsx', { fileName: 'team-done-tasks', title: 'المهام اللي خلصت', filters, rows: tasks.filter((t) => doneIn(t, a, b)),
           columns: [['رقم', (t) => num(t.id)], ['المطلوب', (t) => txt(t.type)], ['من', (t) => txt(ctx.name(t.from_user))], ['لـ', (t) => txt(ctx.name(t.to_user))],
             ['اتبعتت', (t) => dt(t.send_at || t.created_at)], ['خلصت', (t) => dt(t.done_at)], ['المهلة', (t) => dt(deadlineOf(t))],
             ['في الميعاد', (t) => txt(onTime(t) ? 'أيوه' : 'لأ')], ['وقت التنفيذ (ساعة)', (t) => Math.round(workMs(t) / 36e5 * 10) / 10],
-            ['رجعت للتعديل', (t) => num(t.returned_count)], ['منتجات', (t) => num(t.items.length)], ['SKUs', (t) => txt(t.items.map((i) => i.sku).join(' '))]] })
+            ['رجعت للتعديل', (t) => num(t.returned_count)], ['الجودة', (t) => num(t.quality)], ['منتجات', (t) => num(t.items.length)], ['SKUs', (t) => txt(t.items.map((i) => i.sku).join(' '))]] })
       }
       setEx({ busy: '', error: null })
     } catch (e) { setEx({ busy: '', error: e }) }
@@ -118,6 +120,7 @@ export function TeamReports({ openTasks, ctx }) {
               <Kpi label="في الميعاد" v={cur.onTime} p={prev?.onTime} f={(x) => (x === null ? '—' : pct(Math.round(x)))} pts />
               <Kpi label="متوسط وقت التنفيذ" v={cur.avg} p={prev?.avg} f={(x) => (x === null ? '—' : duration(x))} lowerBetter />
               <Kpi label="معدل إعادة العمل" v={cur.rework} p={prev?.rework} f={(x) => (x === null ? '—' : pct(Math.round(x)))} pts lowerBetter />
+              <Kpi label="متوسط الجودة (من 5)" v={cur.quality} p={prev?.quality} f={(x) => (x === null ? '—' : x.toFixed(1))} />
               <Kpi label="خلصت متأخر" v={cur.late} p={prev?.late} f={count} lowerBetter tone={cur.late ? 'bad' : undefined} />
               <Kpi label="اتبعتت في الفترة" v={cur.sent} p={prev?.sent} f={count} />
             </div>
@@ -125,7 +128,7 @@ export function TeamReports({ openTasks, ctx }) {
             <h3>أداء كل موظف</h3>
             <div className="table-wrap">
               <table className="table">
-                <thead><tr><th>الموظف</th><th>خلص</th><th>منتجات</th><th>في الميعاد</th><th>خلصت متأخر</th><th>متوسط الوقت</th><th>إعادة العمل</th><th>مفتوحة دلوقتي</th></tr></thead>
+                <thead><tr><th>الموظف</th><th>خلص</th><th>منتجات</th><th>في الميعاد</th><th>خلصت متأخر</th><th>متوسط الوقت</th><th>إعادة العمل</th><th>الجودة</th><th>مفتوحة دلوقتي</th></tr></thead>
                 <tbody>
                   {people.map((r) => (
                     <tr key={r.m.id}>
@@ -136,6 +139,7 @@ export function TeamReports({ openTasks, ctx }) {
                       <td className={`num ${r.late ? 'bad-text' : ''}`}>{r.late}</td>
                       <td className="num">{r.avg === null ? '—' : duration(r.avg)}</td>
                       <td className="num">{r.rework === null ? '—' : pct(Math.round(r.rework))}</td>
+                      <td className="num">{r.quality === null ? '—' : <span title={`${r.rated} مهمة متقيّمة`}>{r.quality.toFixed(1)} ★</span>}</td>
                       <td className="num">{r.openNow}</td>
                     </tr>
                   ))}

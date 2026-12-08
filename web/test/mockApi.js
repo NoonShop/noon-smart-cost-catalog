@@ -684,7 +684,7 @@ seedTask({ to_user: 't-hus', type: 'تخزين', status: 'done', done_at: hoursA
 for (let i = 0; i < 24; i++) {
   const ago = 8 + i * 58; const took = 2 + (i % 5) * 6
   const t = seedTask({ to_user: ['t-abd', 't-hus', 'u-1'][i % 3], from_user: ['u-1', 't-abd'][i % 2], type: ['تخزين', 'منتج جديد', 'سحب وإعادة إضافة', 'تحديث بيانات'][i % 4],
-    status: 'done', created_at: hoursAgo(ago + took), done_at: hoursAgo(ago), returned_count: i % 6 === 0 ? 1 : 0, held_ms: i % 4 === 0 ? 3 * 3600e3 : 0,
+    status: 'done', created_at: hoursAgo(ago + took), done_at: hoursAgo(ago), returned_count: i % 6 === 0 ? 1 : 0, held_ms: i % 4 === 0 ? 3 * 3600e3 : 0, quality: i % 3 === 2 ? null : 3 + (i % 3),
     items: [tItem(`N810${String(30 + i).padStart(2, '0')}X`, { done: true }), tItem(`N810${String(55 + (i % 9)).padStart(2, '0')}X`, { done: i % 2 === 0 })] })
   if (i % 4 === 0) tEvent(t.id, t.to_user, 'hold', ['مستني المورد', 'مستني رد من نون'][i % 8 === 0 ? 0 : 1], null, hoursAgo(ago + took - 1))
   if (i % 6 === 0) tEvent(t.id, t.from_user, 'return', 'الصور ناقصة', null, hoursAgo(ago + 1))
@@ -748,11 +748,12 @@ export const teamTaskAction = (id, action, body = null, to = null) => {
     set({ send_at: null, created_at: now(), status_at: now() }); tEvent(id, 'u-1', 'send_now', null, t.to_user); return delay()
   }
   if (['start', 'submit', 'hold', 'resume'].includes(action) && !(isTo || admin)) return teamFail('دي مش مهمتك')
-  if (['approve', 'return', 'reopen'].includes(action) && !(isFrom || admin)) return teamFail('المراجعة للي بعت المهمة أو للمدير')
+  if (['approve', 'return', 'reopen', 'rate'].includes(action) && !(isFrom || admin)) return teamFail('المراجعة للي بعت المهمة أو للمدير')
   if (action === 'start') st('doing')
   else if (action === 'submit') st('review', { held_ms: held, hold_at: null, hold_reason: null })
   else if (action === 'done') st('done', { done_at: now(), held_ms: held, hold_at: null, hold_reason: null })
-  else if (action === 'approve') st('done', { done_at: now() })
+  else if (action === 'approve') st('done', { done_at: now(), quality: body ? Number(body) : null })
+  else if (action === 'rate') { if (t.status !== 'done') return teamFail('التقييم بعد ما المهمة تخلص'); set({ quality: Number(body) }) }
   else if (action === 'return') { if (!body?.trim()) return teamFail('اكتب إيه اللي محتاج يتعدل'); st('doing', { returned_count: t.returned_count + 1 }) }
   else if (action === 'hold') { if (!body) return teamFail('اختار سبب الانتظار'); set({ hold_at: now(), hold_reason: body }) }
   else if (action === 'resume') { body = `${Math.round((Date.now() - Date.parse(t.hold_at)) / 60000)} دقيقة`; set({ held_ms: held, hold_at: null, hold_reason: null }) }

@@ -261,3 +261,62 @@ end $$;
 reset role;
 select set_config('request.jwt.claim.role', '', false);
 \echo 'team report tests passed'
+
+-- =====================================================================
+-- 0046: quality rating, restock tasks that close themselves
+-- =====================================================================
+reset role;
+insert into public.products (sku, product_name, barcode, quantity) values ('TRS1', 'Restock one', '6221000000011', 2), ('TRS2', 'Restock two', '6221000000012', 1)
+  on conflict do nothing;
+select set_config('request.jwt.claim.role', 'authenticated', false),
+       set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+do $$
+declare v bigint;
+begin
+  v := public.create_team_task('00000000-0000-0000-0000-0000000000e2', 'تحديث بيانات', '[{"sku":"Q1"}]');
+  perform set_config('test.q', v::text, false);
+  v := public.create_team_task('00000000-0000-0000-0000-0000000000e2', 'توريد لنون', '[{"sku":"TRS1","qty":"3"},{"sku":"TRS2","qty":"5"}]');
+  perform set_config('test.rs', v::text, false);
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e2', false);
+select public.team_task_action(current_setting('test.q')::bigint, 'submit');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+do $$
+declare v bigint := current_setting('test.q')::bigint;
+begin
+  perform test.expect_error(format($q$ select public.team_task_action(%s, 'approve', '7') $q$, v), 'من 1 لـ 5');
+  perform public.team_task_action(v, 'approve', '4');
+  assert (select quality from public.team_tasks where id = v) = 4, 'rated on approve';
+  perform public.team_task_action(v, 'rate', '5');
+  assert (select quality from public.team_tasks where id = v) = 5, 're-rated';
+  perform test.expect_error(format($q$ select public.team_task_action(%s, 'rate', '3') $q$, current_setting('test.rs')), 'بعد ما المهمة تخلص');
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e2', false);
+do $$ begin
+  perform test.expect_error(format($q$ select public.team_task_action(%s, 'rate', '1') $q$, current_setting('test.q')), 'المراجعة');
+end $$;
+reset role;
+-- RS1 needs 3 packs × 2 pieces = 6; RS2 needs 5. Only RS1 arrives in full → one line ticked, task still open
+insert into public.odoo_noon_transfers (move_id, direction, done_at, barcode, qty) values
+  (880001, 'in', now(), '6221000000011', 4), (880002, 'in', now(), '6221000000011', 2), (880003, 'in', now(), '6221000000012', 3),
+  (880004, 'in', now() - interval '2 days', '6221000000012', 50);   -- before the task: doesn't count
+select app_private.team_auto_close_restock();
+do $$
+declare v bigint := current_setting('test.rs')::bigint;
+begin
+  assert (select array_agg(done order by line_no) from public.team_task_items where task_id = v) = array[true, false],
+    'RS1 ticked only: ' || (select string_agg(format('%s qty=%s done=%s bc=%s q=%s', i.sku, i.qty, i.done, p.barcode, p.quantity), '; ')
+                              from public.team_task_items i left join public.products p on upper(p.sku) = upper(i.sku) where i.task_id = v);
+  assert (select status from public.team_tasks where id = v) = 'new', 'still open';
+end $$;
+insert into public.odoo_noon_transfers (move_id, direction, done_at, barcode, qty) values (880005, 'in', now(), '6221000000012', 2);
+do $$
+declare v bigint := current_setting('test.rs')::bigint;
+begin
+  assert app_private.team_auto_close_restock() = 1, 'one task closed';
+  assert (select status = 'done' and status_by is null from public.team_tasks where id = v), 'closed by the system';
+  assert exists (select 1 from public.team_task_events where task_id = v and kind = 'auto_done' and actor is null), 'logged';
+end $$;
+select set_config('request.jwt.claim.role', '', false);
+\echo 'team quality/restock tests passed'

@@ -30,3 +30,5 @@
 /* a range stays on one line; in a stat tile it is set a little smaller so it fits */
 .range { white-space: nowrap; }
 .stat-value .range { font-size: 0.8em; }
+
+.row-picked td { background: var(--accent-soft); }

@@ -1,10 +1,10 @@
 // Team tasks: labels, the work calendar and "is it late?" (same rules as «لوحة أداء الفريق»).
 
-export const TASK_TYPES = ['سحب وإعادة إضافة', 'إضافة من المستودع', 'منتج جديد', 'تخزين', 'تحديث بيانات', 'متابعة مخزون', 'أخرى']
+export const TASK_TYPES = ['سحب وإعادة إضافة', 'إضافة من المستودع', 'منتج جديد', 'تخزين', 'توريد لنون', 'تحديث بيانات', 'متابعة مخزون', 'أخرى']
 export const TASK_STATUS = { new: 'جديد', doing: 'شغال عليه', review: 'للمراجعة', done: 'خلص' }
 export const HOLD_REASONS = ['مستني المورد', 'مستني بضاعة توصل', 'مستني رد من نون', 'مستني حد في الفريق', 'مستني صور أو بيانات']
 // hours of work a job should take when the sender sets no deadline
-const SLA_HOURS = { 'سحب وإعادة إضافة': 8, 'إضافة من المستودع': 8, 'منتج جديد': 16, 'تخزين': 4, 'تحديث بيانات': 4, 'متابعة مخزون': 8, 'أخرى': 8 }
+const SLA_HOURS = { 'سحب وإعادة إضافة': 8, 'إضافة من المستودع': 8, 'منتج جديد': 16, 'تخزين': 4, 'توريد لنون': 24, 'تحديث بيانات': 4, 'متابعة مخزون': 8, 'أخرى': 8 }
 export const slaHours = (type) => SLA_HOURS[type] || 8
 
 // work days: every day but Friday, 9:00–17:00 (local time)
@@ -73,6 +73,12 @@ export function parseItems(text) {
 
 const whenFmt = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 export const when = (v) => (v ? whenFmt.format(new Date(v)) : '—')
+// a task drafted on another page (e.g. restock → «ابعت للتخزين»), opened in the composer on the tasks page
+export function saveTeamDraft(draft) { try { window.sessionStorage.setItem('teamDraft', JSON.stringify(draft)) } catch { /* private mode */ } }
+export function takeTeamDraft() {
+  try { const v = window.sessionStorage.getItem('teamDraft'); window.sessionStorage.removeItem('teamDraft'); return v ? JSON.parse(v) : null } catch { return null }
+}
+
 export function eventText(e, name) {
   switch (e.kind) {
     case 'created': return e.body ? `جدول المهمة لـ ${name(e.to_user)} تتبعت ${when(e.body)}` : `بعت المهمة لـ ${name(e.to_user)}`
@@ -80,7 +86,9 @@ export function eventText(e, name) {
     case 'start': return 'استلمها وبدأ'
     case 'submit': return 'سلّمها للمراجعة'
     case 'done': return 'خلّصها'
-    case 'approve': return 'اعتمدها'
+    case 'approve': return e.body ? `اعتمدها وقيّمها ${e.body} من 5` : 'اعتمدها'
+    case 'rate': return `قيّمها ${e.body} من 5`
+    case 'auto_done': return `اتقفلت لوحدها: ${e.body || ''}`
     case 'return': return `رجّعها للتعديل: ${e.body || ''}`
     case 'hold': return `حطها في الانتظار: ${e.body || ''}`
     case 'resume': return `رجّعها للشغل بعد انتظار ${e.body || ''}`
