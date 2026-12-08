@@ -121,6 +121,11 @@ export async function setNoonToolSettings(key, value) {
   return check(await sb.rpc('set_noon_tool_settings', { p_key: key, p_value: value }))
 }
 
+// ------------------------------------------------------------------ manager overview (0048)
+export async function managerOverview() {
+  return check(await sb.rpc('manager_overview'))
+}
+
 // ------------------------------------------------------------------ commerce tools (0047)
 export async function campaignCheck(rows) {
   return check(await sb.rpc('campaign_check', { p_rows: rows }))

@@ -295,7 +295,7 @@ function Costs({ profile }) {
                   <td className="mono" dir="ltr">{x.sku}</td>
                   <td className="name-cell">{x.product_name || '—'}{x.price_changed_after && <div className="small muted">السعر اتغير بعد الزيادة ولسه أقل من الهدف</div>}</td>
                   <td className="num">{day(x.changed_at)}</td>
-                  <td className="num">{ltr(`${plain(x.old_cost)} ← ${plain(x.new_cost)}`)}</td>
+                  <td className="num">{ltr(`${plain(x.old_cost)} → ${plain(x.new_cost)}`)}</td>
                   <td className="num bad-text">{ltr(`+${x.increase_pct}%`)}</td>
                   <td className="small">{x.source_po || '—'}{x.buyer_name ? <div className="muted">{x.buyer_name}</div> : null}</td>
                   <td className="num">{plain(x.current_price)}</td>

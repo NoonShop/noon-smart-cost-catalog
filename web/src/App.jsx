@@ -13,6 +13,7 @@ const Settings = lazy(() => import('./pages/Settings.jsx'))
 const NoonTools = lazy(() => import('./pages/NoonTools.jsx'))   // loaded the first time the page opens
 const TeamTasks = lazy(() => import('./pages/TeamTasks.jsx'))
 const ProfitTools = lazy(() => import('./pages/ProfitTools.jsx'))
+const NotificationBell = lazy(() => import('./pages/NotificationBell.jsx'))
 
 const NAV = [
   { path: '', label: 'لوحة المتابعة', icon: '◧' },
@@ -99,6 +100,7 @@ export default function App() {
             <div className="brand-sub">كتالوج تكاليف Noon</div>
           </div>
         </div>
+        <Suspense fallback={null}><NotificationBell profile={profile} /></Suspense>
         <nav>
           {NAV.filter((n) => !n.perm || can(profile, n.perm)).map((n) => (
             <a key={n.path} href={`#/${n.path}`} className={active === n.path ? 'nav-item active' : 'nav-item'}>

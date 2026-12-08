@@ -852,3 +852,14 @@ export const addProductExpiry = (rows) => {
   return delay({ added, missing: [...new Set(missing)] })
 }
 export const deleteProductExpiry = (id) => { if (!editor()) return fail('ليس لديك صلاحية لهذه العملية'); expiryRows.splice(expiryRows.findIndex((e) => e.id === id), 1); return delay() }
+
+export const managerOverview = () => delay({
+  sales: { day: '2026-12-07', units: 812, revenue: 30210, avg_units_7: 905.4, avg_revenue_7: 33120, units_30: 27400, revenue_30: 1008000 },
+  stock: { day: '2026-12-07', units: 55157, value: 708400, no_cost: 513 },
+  restock: { out: 110, soon: 246, value: 486000 },
+  issues: { not_live: 12, buy_box_lost: 41, losing: 38, below_target: 210, cost_up: 10, expired: 1, expiring_30: 1, stagnant: 240, stagnant_value: 37755, stopped: 17, no_cost: 96 },
+  movers: {
+    up: [{ sku: 'N81001X', product_name: 'منتج تجريبي رقم 2', units_30: 140, units_prev_30: 60, growth_pct: 133.3 }, { sku: 'N81002X', product_name: 'منتج تجريبي رقم 3', units_30: 90, units_prev_30: 50, growth_pct: 80 }],
+    down: [{ sku: 'N81003X', product_name: 'منتج تجريبي رقم 4', units_30: 20, units_prev_30: 95, growth_pct: -78.9 }],
+  },
+})

@@ -2,6 +2,7 @@ import { dashboardStats, statusCounts, recentCostRuns, recentImports, movementSu
 import { STATUS, dateTime } from '../lib/format.js'
 import { useLoad, Loading, ErrorBox, Stat, StatusBadge, Empty, go } from '../ui.jsx'
 import SyncPanel from './SyncPanel.jsx'
+import Overview from './Overview.jsx'
 import BackupPanel from './BackupPanel.jsx'
 import { GROWTH, STAG } from '../lib/movement.js'
 import './Movement.css'
@@ -24,6 +25,8 @@ export default function Dashboard({ profile }) {
       <header className="page-head">
         <h1>لوحة المتابعة</h1>
       </header>
+
+      <Overview profile={profile} />
 
       <SyncPanel profile={profile} onFinished={reload} />
       <BackupPanel profile={profile} />

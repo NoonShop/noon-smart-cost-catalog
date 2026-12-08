@@ -97,3 +97,24 @@ end $$;
 reset role;
 select set_config('request.jwt.claim.role', '', false);
 \echo 'commerce tools tests passed'
+
+-- =====================================================================
+-- 0048: manager overview
+-- =====================================================================
+select set_config('request.jwt.claim.role', 'authenticated', false),
+       set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000f1', false);
+set role authenticated;
+do $$
+declare j jsonb;
+begin
+  j := public.manager_overview();
+  assert j ? 'sales' and j ? 'stock' and j ? 'restock' and j ? 'issues' and j ? 'movers', 'all parts: ' || j::text;
+  assert (j->'issues'->>'stagnant')::int >= 2 and (j->'issues'->>'stagnant_value')::numeric >= 1300, 'CT1 + CT2 stagnant (800 + 500)';
+  assert (j->'issues'->>'losing')::int >= 1, 'CT2 loses';
+  assert (j->'issues'->>'expiring_30')::int >= 1, 'CT1 expiry in 20 days';
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c1', false);
+do $$ begin perform test.expect_error($q$ select public.manager_overview() $q$, 'غير مصرح'); end $$;
+reset role;
+select set_config('request.jwt.claim.role', '', false);
+\echo 'manager overview tests passed'

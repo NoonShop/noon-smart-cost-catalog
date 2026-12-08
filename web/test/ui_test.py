@@ -64,7 +64,24 @@ with sync_playwright() as pw:
     b = pw.chromium.launch(executable_path=os.environ.get("CHROME", "/usr/bin/google-chrome"), args=["--no-sandbox"])
     p = page_with(b)
     p.wait_for_selector("text=لوحة المتابعة"); p.wait_for_selector(".stat-value")
+    p.wait_for_selector(".overview .ov-tile")
+    assert p.locator(".overview .ov-tile").count() == 13, "5 headline tiles + 8 issue tiles"
+    wait_text(p, ".overview", "مهام متأخرة"); wait_text(p, ".ov-movers", "أكبر نمو")
     p.screenshot(path=f"{OUT}/01_dashboard.png", full_page=True)
+    p.click(".ov-tile:has-text('التكلفة زادت')"); p.wait_for_selector(".page-tabs button[aria-selected=true]:has-text('زيادة التكلفة')")
+    p.goto(URL + "#/")
+    # notifications bell: tasks for me, unread count, opens the task, browser-notification offer
+    p.wait_for_selector(".bell-btn .bell-n")
+    n_unread = int(p.inner_text(".bell-btn .bell-n").replace("+", ""))
+    assert n_unread >= 2, n_unread
+    p.click(".bell-btn"); p.wait_for_selector(".bell-panel li")
+    assert "بعتلك مهمة" in p.inner_text(".bell-panel") and "سلّم مهمة للمراجعة" in p.inner_text(".bell-panel")
+    p.screenshot(path=f"{OUT}/01b_bell.png")
+    p.click(".bell-item:has-text('بعتلك مهمة') >> nth=0"); p.wait_for_selector(".task-card .task-body")
+    assert "/team/work" in p.url and "open=" in p.url
+    sticky = p.locator(".bell-btn .bell-n").count() and int(p.inner_text(".bell-btn .bell-n").replace("+", "") or 0)
+    assert sticky <= 1, "after opening only the late task stays counted"
+    p.goto(URL + "#/")
     # sync from Odoo button: request → running → finished, then the dashboard refreshes
     p.click("button:has-text('مزامنة الآن')"); p.wait_for_selector("text=بدأت المزامنة")
     p.wait_for_selector("text=جاري التحديث الآن", timeout=15000)
