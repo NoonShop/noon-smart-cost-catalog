@@ -47,10 +47,8 @@ begin
   assert (select count(*) from public.odoo_open_po_lines) = 2;
 
   -- shortage: SH1 had 20 at the start, 100 sent, 50 sold → 70 expected, Noon shows 60 → 10 missing
-  v_t0 := (select max(day) from public.noon_daily_stock where day <= v_last - 90);
-  if v_t0 is null then
-    v_t0 := v_last - 100;
-  end if;
+  -- the start is the first stock report inside the 90-day window and ≥ 14 days before the latest (0040)
+  v_t0 := v_last - 60;
   insert into public.noon_daily_stock (sku, day, qty) values ('SH1', v_t0, 20), ('SH1', v_last, 60)
   on conflict (sku, day) do update set qty = excluded.qty;
   perform public.apply_odoo_noon_transfers(jsonb_build_array(

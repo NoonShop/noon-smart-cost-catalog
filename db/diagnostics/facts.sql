@@ -11,9 +11,11 @@ select 'restock' as what, status, count(*), sum(need_min) need_min, sum(need_max
 select 'restock all' as what, status, rate_basis, count(*) from public.restock_list(true) group by 2, 3 order by 2, 3;
 select 'restock top10 by value' as what, round(need_value) v, need_max, stock, round(daily_rate, 2) rate, transfer_qty, buy_qty, po_packs
   from public.restock_list() order by need_value desc nulls last limit 10;
-select 'inventory' as what, j->'day' day, j->'summary' summary, jsonb_array_length(j->'daily') daily_points,
-       jsonb_array_length(j->'monthly') months from (select public.noon_inventory(90) j) x;
-select 'inventory monthly' as what, m->>'month' month, m->>'units' units, m->>'value' value
+select 'inventory' as what, j->'day' as last_day, j->'summary' as summary, jsonb_array_length(j->'daily') as daily_points,
+       jsonb_array_length(j->'monthly') as months from (select public.noon_inventory(90) j) x;
+select 'inventory daily' as what, m->>'day' as d, m->>'units' as units, m->>'value' as val
+  from (select jsonb_array_elements(public.noon_inventory(90)->'daily') m) x;
+select 'inventory monthly' as what, m->>'month' as mon, m->>'units' as units, m->>'value' as val
   from (select jsonb_array_elements(public.noon_inventory(90)->'monthly') m) x;
 select 'shortage' as what, sign(gap) dir, count(*), round(sum(gap)) pieces, round(sum(gap_value)) value,
        min(from_day), max(to_day) from public.noon_shortage() group by 2;
