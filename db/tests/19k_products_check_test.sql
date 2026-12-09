@@ -195,3 +195,23 @@ end $$;
 select set_config('request.jwt.claim.role', '', false);
 reset role;
 \echo 'check v3 tests passed'
+-- 0058: days with no stock snapshot count as days with stock (only a known zero is left out)
+insert into public.products (sku, product_name, final_cost) values ('ZCHK6', 'Sparse history', 10);
+insert into public.product_movement (product_id, stock_qty) select id, 10 from public.products where sku = 'ZCHK6'
+on conflict (product_id) do update set stock_qty = excluded.stock_qty;
+delete from public.noon_daily_stock where day <> (select d from d);   -- only one snapshot day, like production's short history
+insert into public.noon_daily_stock (sku, day, qty) values ('ZCHK6', (select d from d), 10);
+insert into public.noon_daily_sales (sku, day, gross_units, shipped_units, revenue_shipped, your_visitors)
+  select 'ZCHK6', (select d from d) - g, 1, 1, 30, 10 from generate_series(0, 28, 2) g;
+select set_config('request.jwt.claim.role', 'authenticated', false),
+       set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+do $$
+declare j jsonb := public.products_check(array['ZCHK6']);
+begin
+  assert j->'items'->0->>'verdict' = 'good' and (j->'items'->0->>'cover_days')::int = 20, 'sparse history: ' || (j->'items'->0)::text;
+  assert j ? 'stock_from', 'stock history start';
+end $$;
+select set_config('request.jwt.claim.role', '', false);
+reset role;
+\echo 'sparse stock tests passed'
