@@ -1,23 +1,21 @@
-import { dashboardStats, statusCounts, recentCostRuns, recentImports, movementSummary } from '@api'
-import { STATUS, dateTime } from '../lib/format.js'
+import { dashboardStats, statusCounts, movementSummary } from '@api'
+import { STATUS } from '../lib/format.js'
 import { useLoad, Loading, ErrorBox, Empty, go } from '../ui.jsx'
 import Overview from './Overview.jsx'
+import ActivityTimeline from './ActivityTimeline.jsx'
 import { GROWTH, STAG } from '../lib/movement.js'
 import './Movement.css'
 import './Overview.css'
 
-const RUN_STATUS = { running: 'جاري', completed: 'تم', failed: 'فشل' }
-
 export default function Dashboard({ profile }) {
   const { data, error, loading, reload } = useLoad(async () => {
-    const [stats, counts, runs, imports, movement] = await Promise.all([
-      dashboardStats(), statusCounts(), recentCostRuns(), recentImports(), movementSummary().catch(() => null)])
-    return { stats, counts, runs, imports, movement }
+    const [stats, counts, movement] = await Promise.all([dashboardStats(), statusCounts(), movementSummary().catch(() => null)])
+    return { stats, counts, movement }
   }, [])
 
   if (loading) return <Loading />
   if (error) return <ErrorBox error={error} onRetry={reload} />
-  const { stats, counts, runs, imports, movement } = data
+  const { stats, counts, movement } = data
 
   return (
     <>
@@ -33,7 +31,7 @@ export default function Dashboard({ profile }) {
       </div>
 
       <div className="dash-full">
-        <Activity runs={runs} imports={imports} stats={stats} />
+        <ActivityTimeline profile={profile} />
       </div>
     </>
   )
@@ -80,43 +78,6 @@ function CatalogHealth({ stats, counts }) {
             </li>
           ))}
         </ul>
-      )}
-    </section>
-  )
-}
-
-// the cost refreshes and imports in one list, newest first
-function Activity({ runs, imports, stats }) {
-  const rows = [
-    ...runs.map((r) => ({
-      at: r.started_at, kind: 'run', id: `r${r.id}`, status: r.status,
-      title: r.trigger === 'scheduled' ? 'تحديث التكلفة من Odoo (مجدول)' : r.scope_sku ? <>تحديث منتج <bdi dir="ltr" className="mono">{r.scope_sku}</bdi></> : 'تحديث التكلفة من Odoo (يدوي)',
-      detail: r.status === 'completed' ? `${r.counts?.cost_updated ?? 0} تكلفة جديدة · ${r.counts?.review ?? 0} تحتاج مراجعة` : r.status === 'failed' ? (r.error_message || 'فشل') : 'جاري…',
-    })),
-    ...imports.map((r) => ({
-      at: r.started_at, kind: 'import', id: `i${r.id}`, status: r.error_count ? 'warn' : 'completed',
-      title: <>استيراد <bdi dir="auto">{r.file_name || r.source}</bdi></>,
-      detail: `${r.new_count} جديد · ${r.updated_count} محدَّث${r.error_count ? ` · ${r.error_count} أخطاء` : ''}`,
-    })),
-  ].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 8)
-  const dot = (st) => (st === 'completed' ? 'ok' : st === 'failed' ? 'bad' : st === 'warn' ? 'warn' : 'run')
-  return (
-    <section className="ov-panel dash-activity" aria-labelledby="dash-act">
-      <div className="ov-panel-head"><h2 id="dash-act">آخر التحديثات</h2><span>آخر تحديث تكلفة {dateTime(stats.last_cost_update_at)}</span></div>
-      {rows.length === 0 ? <Empty>لسه مفيش تحديثات. التحديث بيشتغل تلقائيًا كل يوم الصبح بعد مزامنة نون.</Empty> : (
-        <ol className="dash-feed">
-          {rows.map((x) => (
-            <li key={x.id} className={`f-${dot(x.status)}`}>
-              <span className="dash-feed-dot" aria-hidden="true" />
-              <div className="dash-feed-main">
-                <span className="dash-feed-title">{x.title}</span>
-                <span className="dash-feed-detail">{x.detail}</span>
-              </div>
-              <span className="dash-feed-at">{dateTime(x.at)}</span>
-              {x.kind === 'run' && <span className={`badge badge-${x.status === 'completed' ? 'ok' : x.status === 'failed' ? 'bad' : 'muted'}`}>{RUN_STATUS[x.status]}</span>}
-            </li>
-          ))}
-        </ol>
       )}
     </section>
   )

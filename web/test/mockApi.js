@@ -1244,6 +1244,24 @@ export const storeDaily = (days = 60) => {
 
 // ------------------------------------------------------------------ system health (mirrors 0053)
 let noonJobs = 0
+export const activityTimeline = (hours = 24) => {
+  const t = Date.now(); const from = new Date(Math.floor(t / 36e5) * 36e5 - (hours - 1) * 36e5)
+  const at = (h, m = 0) => new Date(t - h * 36e5 + m * 6e4).toISOString()
+  const ev = [
+    { lane: 'noon', at: at(10.5), end: at(10.5, -22), status: 'completed', title: 'مزامنة نون الكاملة', detail: '27 منتج جديد · 1240 محدّث · 8,218 سطر مبيعات' },
+    { lane: 'noon', at: at(0.5), end: at(0.45), status: 'completed', title: 'قراية مبيعات نون', detail: '8,218 سطر مبيعات' },
+    { lane: 'noon', at: at(4.2), end: at(4.1), status: 'completed', title: 'تحديث 3 منتجات من نون', detail: 'من صفحة المنتج' },
+    { lane: 'noon', at: at(19.5), end: at(19.4), status: 'failed', title: 'قراية مبيعات نون', detail: 'تقرير المبيعات لسه ماجهزش من نون' },
+    { lane: 'odoo', at: at(7.3), end: at(7.2), status: 'completed', title: 'تحديث التكلفة من Odoo', detail: '3 تكلفة جديدة · 5 تحتاج مراجعة' },
+    { lane: 'odoo', at: at(2.6), end: null, status: 'running', title: 'تحديث التكلفة من Odoo (يدوي)', detail: 'شغال دلوقتي…' },
+    { lane: 'import', at: at(5.1), end: at(5.05), status: 'warn', title: 'استيراد noon-catalog.xlsx', detail: '12 جديد · 40 محدّث · 2 أخطاء' },
+    { lane: 'alerts', at: at(10.2), end: null, status: 'info', title: '6 تنبيهات جديدة', detail: 'منتج بيخسر (3)، فقدنا الـ Buy Box (2)، منتج مش Live' },
+    { lane: 'alerts', at: at(1.8), end: null, status: 'info', title: 'تنبيه جديد', detail: 'شغلانة رجعت' },
+  ]
+  if (role === 'admin') ev.push({ lane: 'backup', at: at(13), end: at(12.9), status: 'completed', title: 'نسخة احتياطية', detail: '18.0 ميجا · على Google Drive' })
+  const team = [3, 2.5, 1.5, 0.2, 6, 5, 4].map((h, i) => ({ at: new Date(Math.floor((t - h * 36e5) / 36e5) * 36e5).toISOString(), done: i % 3, acts: 2 + i * 2 }))
+  return delay({ now: new Date(t).toISOString(), from: from.toISOString(), events: ev.filter((e) => Date.parse(e.at) >= from.getTime()), team })
+}
 export const systemHealth = () => delay({
   now: now(),
   noon_full: { id: 16, status: 'completed', trigger: 'scheduled', started_at: hoursAgo(9), finished_at: hoursAgo(8.5), error: null,

@@ -71,6 +71,16 @@ with sync_playwright() as pw:
     wait_text(p, ".overview", "مهام متأخرة"); wait_text(p, ".ov-movers", "أكبر نمو"); wait_text(p, ".ov-decisions", "تكلفة مثبتة")
     p.hover(".ov-chart svg g:nth-of-type(10)"); wait_text(p, ".ov-chart-foot", "قطعة")
     p.mouse.move(0, 0)
+    # «آخر التحديثات»: the 24-hour timeline opens on the newest failure; a mark shows its detail; 3 days widens it
+    p.wait_for_selector(".tl .tl-mark"); wait_text(p, ".tl-detail", "ماجهزش")
+    assert p.locator(".tl-lane").count() == 6 and p.locator(".tl-team .tl-bar").count() >= 5, "5 lanes + the team"
+    p.click(".tl-mark.t-run"); wait_text(p, ".tl-detail", "شغال دلوقتي")
+    p.hover(".tl-mark.t-warn"); p.wait_for_selector(".tl-mark.t-warn .tl-tip", state="visible")
+    p.locator(".tl").screenshot(path=f"{OUT}/01d_timeline.png")
+    p.click(".seg-toggle button:has-text('3 أيام')"); p.wait_for_selector(".seg-toggle button[aria-pressed=true]:has-text('3 أيام')")
+    p.wait_for_function("document.querySelectorAll('.tl-axis .tl-day').length >= 2")
+    p.locator(".tl").screenshot(path=f"{OUT}/01e_timeline_3d.png")
+    p.click(".seg-toggle button:has-text('24 ساعة')"); p.mouse.move(0, 0)
     p.screenshot(path=f"{OUT}/01_dashboard.png", full_page=True)
     p.set_viewport_size({"width": 820, "height": 1000}); p.screenshot(path=f"{OUT}/01c_dashboard_narrow.png", full_page=True); p.set_viewport_size({"width": 1440, "height": 900})
     p.click(".ov-row:has-text('التكلفة زادت')"); p.wait_for_selector(".page-tabs button[aria-selected=true]:has-text('زيادة التكلفة')")
@@ -169,7 +179,6 @@ with sync_playwright() as pw:
     wait_text(p, ".page-head", "تكلفة معتمدة"); wait_text(p, ".big-number", "20.00"); wait_text(p, "main", "P05000")
     p.screenshot(path=f"{OUT}/04a_product_sync.png", full_page=False)
     # dashboard: single-product run shows as such and does not count as a catalog sync
-    p.goto(URL + "#/"); p.wait_for_selector(".stat-value"); wait_text(p, "main", "N50011999A")
     p.goto(URL + "#/settings/health"); p.wait_for_selector(".sh-row")
     assert p.locator("button:has-text('مزامنة الآن')").is_enabled()
     # manual cost: locked, logged, then unlock
