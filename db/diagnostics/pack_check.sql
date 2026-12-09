@@ -1,6 +1,6 @@
 -- Read-only: results of the pieces-from-name scan and the products-check timing (counts only)
 \pset footer off
-begin read only;
+begin;   -- not read-only: the check keeps its list in a temp table; everything is rolled back
 select quantity_source, count(*) products, count(*) filter (where quantity > 1) qty_gt1 from public.products group by 1 order by 1;
 select status, count(*) from public.pack_qty_reviews group by 1;
 select set_config('request.jwt.claim.sub', (select id::text from public.profiles where role = 'admin' and active order by created_at limit 1), true);
