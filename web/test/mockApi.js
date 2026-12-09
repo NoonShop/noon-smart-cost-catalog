@@ -1241,3 +1241,23 @@ export const storeDaily = (days = 60) => {
   out[out.length - 1] = { ...out[out.length - 1], units: 812, revenue: 30210 }
   return delay(out)
 }
+
+// ------------------------------------------------------------------ system health (mirrors 0053)
+let noonJobs = 0
+export const systemHealth = () => delay({
+  now: now(),
+  noon_full: { id: 16, status: 'completed', trigger: 'scheduled', started_at: hoursAgo(9), finished_at: hoursAgo(8.5), error: null,
+    catalog: { new: 27, products: { new: 27, updated: 1240 } } },
+  noon_sales: { id: 17, status: 'completed', started_at: hoursAgo(0.3), finished_at: hoursAgo(0.25), sales: { rows: 8218 }, catch_up: true, last_day: '2026-12-08' },
+  noon_running: noonJobs > 0,
+  odoo: costRuns[0] || null,
+  backup: backups[0] || null,
+  notify: { at: hoursAgo(0.2), smtp: false, sent: 0, failed: 0, waiting: 4 },
+  notify_waiting: 2,
+  backfill: null,
+})
+export const runJob = (job) => {
+  if (role !== 'admin') return fail('تشغيل المزامنات من هنا للمدير بس')
+  if (!['noon_full', 'noon_sales', 'notify'].includes(job)) return fail('مزامنة مش معروفة')
+  return delay({ ok: true, message: job === 'notify' ? 'بدأ فحص الإشعارات وإرسال الإيميلات — دقيقة' : 'بدأت قراية مبيعات نون — حوالي 5 دقايق' })
+}

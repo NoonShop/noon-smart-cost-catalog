@@ -200,3 +200,4 @@
 .ov-cols .ov-clear { border-top: 1px dashed var(--line); }
 @media (max-width: 1180px) { .ov-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 900px) { .ov-cols { grid-template-columns: 1fr; } .ov-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.dash-full { margin-top: 1rem; }

@@ -1,9 +1,7 @@
 import { dashboardStats, statusCounts, recentCostRuns, recentImports, movementSummary } from '@api'
 import { STATUS, dateTime } from '../lib/format.js'
 import { useLoad, Loading, ErrorBox, Empty, go } from '../ui.jsx'
-import SyncPanel from './SyncPanel.jsx'
 import Overview from './Overview.jsx'
-import BackupPanel from './BackupPanel.jsx'
 import { GROWTH, STAG } from '../lib/movement.js'
 import './Movement.css'
 import './Overview.css'
@@ -34,12 +32,8 @@ export default function Dashboard({ profile }) {
         {movement && <MovementSummary m={movement} />}
       </div>
 
-      <div className="dash-row dash-row-wide">
+      <div className="dash-full">
         <Activity runs={runs} imports={imports} stats={stats} />
-        <div className="dash-sys">
-          <SyncPanel profile={profile} onFinished={reload} />
-          <BackupPanel profile={profile} />
-        </div>
       </div>
     </>
   )

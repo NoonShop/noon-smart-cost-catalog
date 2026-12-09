@@ -99,13 +99,19 @@ with sync_playwright() as pw:
     row.locator(".param-form button:has-text('احفظ')").click(); wait_text(p, ".alert-ok", "اتحفظت")
     p.locator(".notify-table tr:has-text('موظف قال') input[aria-label^='يوصلني']").click(); wait_text(p, ".alert-ok", "اتكتم عندك")
     p.screenshot(path=f"{OUT}/53_notify_settings.png", full_page=True)
-    p.goto(URL + "#/")
-    # sync from Odoo button: request → running → finished, then the dashboard refreshes
+    # Settings → «صحة النظام»: every job, the next run, run now; sync from Odoo: request → running → finished
+    p.goto(URL + "#/settings/health"); p.wait_for_selector(".sh-row")
+    assert p.locator(".sh-row").count() == 5, "Noon full, Noon sales, Odoo, backup, e-mails"
+    p.wait_for_selector(".sh-row:has-text('مبيعات نون'):has-text('8 ديسمبر')"); assert p.locator(".sh-row.t-warn:has-text('الإشعارات على الإيميل')").count() == 1
+    p.click(".sh-row:has-text('الإشعارات') button:has-text('إزاي أظبطه')"); wait_text(p, ".sh-setup", "SMTP_HOST")
+    p.click(".sh-row:has-text('مبيعات نون') button:has-text('شغّل')"); wait_text(p, ".alert-ok", "بدأت قراية مبيعات نون")
+    p.screenshot(path=f"{OUT}/54_system_health.png", full_page=True)
     p.click("button:has-text('مزامنة الآن')"); p.wait_for_selector("text=بدأت المزامنة")
-    p.wait_for_selector("text=جاري التحديث الآن", timeout=15000)
+    p.wait_for_selector(".sh-row:has-text('التكلفة من Odoo') >> text=شغالة دلوقتي", timeout=15000)
     assert p.locator("button:has-text('جاري المزامنة')").is_disabled()
     p.wait_for_selector("text=7 تكلفة جديدة", timeout=30000)
     assert p.locator("button:has-text('مزامنة الآن')").is_enabled()
+    p.goto(URL + "#/")
     # catalog + search + filter + paging
     p.click("text=الكتالوج"); p.wait_for_selector("table.table-click tbody tr")
     assert "72 منتج" in p.inner_text(".page-head"), p.inner_text(".page-head")
@@ -164,6 +170,7 @@ with sync_playwright() as pw:
     p.screenshot(path=f"{OUT}/04a_product_sync.png", full_page=False)
     # dashboard: single-product run shows as such and does not count as a catalog sync
     p.goto(URL + "#/"); p.wait_for_selector(".stat-value"); wait_text(p, "main", "N50011999A")
+    p.goto(URL + "#/settings/health"); p.wait_for_selector(".sh-row")
     assert p.locator("button:has-text('مزامنة الآن')").is_enabled()
     # manual cost: locked, logged, then unlock
     p.goto(URL + "#/product/N60000001A"); wait_text(p, ".page-head", "N60000001A"); p.wait_for_selector(".edit-pen")
@@ -249,7 +256,7 @@ with sync_playwright() as pw:
     p.screenshot(path=f"{OUT}/08_exports.png")
     # settings
     p.goto(URL + "#/settings"); p.wait_for_selector(".pricing-settings")   # opens on the pricing tab
-    assert p.locator(".settings-tabs button").all_inner_texts() == ["التسعير", "مشترو فريق Noon", "أقسام الفريق", "الإشعارات", "المستخدمون والصلاحيات"]
+    assert p.locator(".settings-tabs button").all_inner_texts() == ["التسعير", "مشترو فريق Noon", "أقسام الفريق", "الإشعارات", "صحة النظام", "المستخدمون والصلاحيات"]
     assert p.locator("h2:has-text('مشترو')").count() == 0 and p.locator("h2:has-text('المستخدمون')").count() == 0, "one section per tab"
     p.click(".settings-tabs button:has-text('المستخدمون')"); p.wait_for_selector("h2:has-text('المستخدمون والصلاحيات')")
     p.click("tr:has-text('new.member') button:has-text('تفعيل')"); p.wait_for_selector("text=تم تحديث")

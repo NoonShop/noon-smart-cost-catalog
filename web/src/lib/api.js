@@ -187,6 +187,18 @@ export async function setTeamCapacity(userId, capacity) {
 export async function noonProductSales(sku, from, to) {
   return check(await sb.rpc('noon_product_sales', { p_sku: sku, p_from: from, p_to: to }))
 }
+export async function systemHealth() {
+  return check(await sb.rpc('system_health'))
+}
+export async function runJob(job) {
+  const { data, error } = await sb.functions.invoke('run-job', { method: 'POST', body: { job } })
+  if (error) {
+    let message = error.message
+    try { message = (await error.context.json()).message || message } catch { /* keep default */ }
+    throw new Error(message)
+  }
+  return data
+}
 export async function storeDaily(days = 60) {
   return check(await sb.rpc('store_daily', { p_days: days }))
 }
