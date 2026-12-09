@@ -10,4 +10,5 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - run: pip install -q curl_cffi
       - run: python3 engine/tools/offers_probe.py ${{ inputs.urls }}

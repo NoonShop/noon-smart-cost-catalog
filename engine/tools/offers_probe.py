@@ -12,14 +12,10 @@ def walk(o, path=''):
             yield from walk(v, f'{path}[{i}]')
 
 for url in sys.argv[1:]:
-    req = urllib.request.Request(url, headers={
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9'})
     try:
-        with urllib.request.urlopen(req, timeout=30) as r:
-            status, html = r.status, r.read().decode('utf-8', 'replace')
-    except urllib.error.HTTPError as e:
-        print(url[-40:], 'HTTP', e.code); continue
+        from curl_cffi import requests as cr   # looks like a real Chrome to the site (TLS + HTTP/2)
+        r = cr.get(url, impersonate='chrome', timeout=30, headers={'Accept-Language': 'en-US,en;q=0.9'})
+        status, html = r.status_code, r.text
     except Exception as e:
         print(url[-40:], 'ERROR', type(e).__name__, str(e)[:120]); continue
     print('=' * 60); print(url[-40:], 'HTTP', status, 'bytes', len(html))
