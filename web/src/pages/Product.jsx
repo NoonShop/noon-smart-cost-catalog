@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   getProduct, costHistory, lastRunResults,
-  setQuantity, setDiscount, setNoonPrice, updateProductDetails, setManualCost, unlockManualCost,
+  setQuantity, setDiscount, setNoonPrice, updateProductDetails, setManualCost, unlockManualCost, unpinQuantity,
 } from '@api'
 import { money, plain, dateTime, discountText, CHANGE_TYPE, PRICE_SOURCE, DISCOUNT_TYPE } from '../lib/format.js'
 import { useLoad, Loading, ErrorBox, Notice, StatusBadge, Empty, can } from '../ui.jsx'
@@ -94,8 +94,8 @@ export default function Product({ sku, profile }) {
               display={<>{money(p.unit_price)}{p.uom_name ? <small className="muted"> / {p.uom_name}</small> : null}</>}>
               <ManualCostForm p={p} {...ed('manual_cost')} />
             </EditRow>
-            <EditRow label="عدد القطع" display={p.quantity} {...ed('quantity')}>
-              <InlineForm submit={(v) => setQuantity(p.sku, parseInt(v.qty, 10))} msg="تم حفظ عدد القطع وتسجيله في السجل"
+            <EditRow label="عدد القطع" display={<QtyDisplay p={p} canEdit={can(profile, PERM.quantity)} onDone={ed('quantity').onDone} />} {...ed('quantity')}>
+              <InlineForm submit={(v) => setQuantity(p.sku, parseInt(v.qty, 10))} msg="تم حفظ عدد القطع وتثبيته — مش هيتغير لوحده"
                 initial={{ qty: String(p.quantity) }} {...ed('quantity')}>
                 {(v, set) => (
                   <>
@@ -352,6 +352,28 @@ function ManualCostForm({ p, ...row }) {
 }
 
 // a pinned cost is easy to forget: say since when, and what Odoo's latest purchase order says now
+// pieces: where the number came from; a pinned one can be handed back to the name
+function QtyDisplay({ p, canEdit, onDone }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  async function unpin() {
+    setBusy(true); setError(null)
+    try { const r = await unpinQuantity(p.sku); onDone(`اتلغى التثبيت — عدد القطع دلوقتي ${r.quantity} حسب اسم المنتج`) } catch (e) { setError(e); setBusy(false) }
+  }
+  return (
+    <>
+      {p.quantity}
+      {p.quantity_source === 'manual' && <span className="tag tag-pin qty-tag" title="اتكتب يدوي، ومش بيتغير لوحده">📌 مثبت</span>}
+      {p.quantity_source === 'name' && <span className="tag tag-qty qty-tag" title={p.quantity_note || ''}>من الاسم</span>}
+      {p.quantity_source === 'name' && p.quantity_note && <small className="muted qty-note"> {p.quantity_note.replace('من اسم نون: ', '')}</small>}
+      {p.quantity_source === 'manual' && canEdit && (
+        <button type="button" className="btn-link small" disabled={busy} onClick={unpin}>{busy ? '…' : 'ألغِ التثبيت'}</button>
+      )}
+      {error && <ErrorBox error={error} />}
+    </>
+  )
+}
+
 function PinNotice({ p, lastRun }) {
   const odoo = lastRun?.result === 'skipped_locked' ? Number(lastRun.details?.odoo_unit_price) : null
   const mine = Number(p.unit_price)

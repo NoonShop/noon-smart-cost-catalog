@@ -4,16 +4,23 @@ import { ErrorBox, go } from '../ui.jsx'
 import { readTable } from '../lib/importer.js'
 import { downloadExcel, n, t } from '../lib/exporter.js'
 import { useSendToTeam } from './SendToTeam.jsx'
+import { SalesPeriodPicker, useSalesForPeriod, periodLabel, isDefault, unitsOf, DEFAULT_PERIOD } from './SalesPeriod.jsx'
 import './ProductsCheck.css'
 
 // «فحص المنتجات»: paste codes or upload a sheet → what's wrong with each product, from what the site already knows.
 const PROBLEMS = [
-  ['not_live', 'مش Live'], ['not_on_noon', 'مش على نون'], ['losing', 'بيخسر'], ['below_target', 'تحت الهامش'],
-  ['price_above_usual', 'أغلى من العادي'], ['price_high', 'سعره عالي'], ['cost_up', 'التكلفة زادت'], ['no_cost', 'من غير تكلفة'],
-  ['buy_box', 'الـ Buy Box'], ['stopped', 'وقف بيع'], ['no_sales', 'مابيبيعش'], ['decline', 'مبيعاته نزلت'],
-  ['stagnant', 'راكد'], ['out_of_stock', 'خلص المخزون'], ['stock_low', 'المخزون قرب يخلص'], ['expired', 'صلاحية خلصت'],
-  ['expiring', 'صلاحية قربت'], ['with_team', 'مع الفريق'],
+  ['not_live', 'مش Live'], ['not_on_noon', 'مش على نون'], ['no_sales', 'مابيبيعش'], ['very_slow', 'بطيء جدًا'], ['slow', 'بطيء'],
+  ['dropped', 'وقف بعد ما المخزون وصل'], ['new_no_sale', 'وصل ومابعش'], ['new_stock', 'وارد حديث'], ['suggest', 'فيه سعر مقترح'],
+  ['losing', 'بيخسر'], ['below_target', 'تحت الهامش'], ['price_above_usual', 'أغلى من العادي'], ['cost_up', 'التكلفة زادت'],
+  ['no_cost', 'من غير تكلفة'], ['buy_box', 'الـ Buy Box'], ['out_of_stock', 'خلص المخزون'], ['stock_low', 'المخزون قرب يخلص'],
+  ['expired', 'صلاحية خلصت'], ['expiring', 'صلاحية قربت'], ['with_team', 'مع الفريق'],
 ]
+// sort inside a product: the verdict, then the reason, then the action, then the rest
+const ORDER = { bad: 0, warn: 1, ok: 0, info: 3, why: 4, action: 5 }
+const sortChecks = (cs) => [...cs].sort((a, b) => {
+  const lead = (x) => (['ok', 'selling', 'new_stock', 'new_no_sale', 'no_sales', 'slow', 'very_slow', 'dropped'].includes(x.k) ? 0 : x.k === 'why' ? 1 : x.k === 'suggest' ? 2 : 3)
+  return lead(a) - lead(b) || (ORDER[a.level] ?? 9) - (ORDER[b.level] ?? 9)
+})
 const LEVEL = { bad: 'محتاج تدخل', warn: 'محتاج متابعة', ok: 'تمام' }
 const CODE_HEAD = /sku|partner|barcode|ean|باركود|سكيو|اسكيو|كود|code/i
 const splitCodes = (s) => s.split(/[\s,،;|]+/).map((x) => x.trim()).filter(Boolean)
@@ -42,6 +49,7 @@ export default function ProductsCheck() {
   const [picked, setPicked] = useState(() => new Set())
   const fileRef = useRef(null)
   const team = useSendToTeam()
+  const [period, setPeriod] = useState(DEFAULT_PERIOD)
 
   const codes = useMemo(() => {
     const all = splitCodes(text)
@@ -68,6 +76,8 @@ export default function ProductsCheck() {
   }, [res])
   const rows = useMemo(() => (res?.items || []).filter((it) => !filter || it.level === filter || it.checks.some((x) => x.k === filter)), [res, filter])
   const keyOf = (it) => `${it.code}|${it.product_id}`
+  const skus = useMemo(() => [...new Set((res?.items || []).map((it) => it.sku))], [res])
+  const range = useSalesForPeriod(skus, period)
   const chosen = rows.filter((it) => picked.has(keyOf(it)))
   const toggle = (k) => setPicked((s) => { const x = new Set(s); x.has(k) ? x.delete(k) : x.add(k); return x })
   const allOn = rows.length > 0 && rows.every((it) => picked.has(keyOf(it)))
@@ -89,8 +99,11 @@ export default function ProductsCheck() {
         ['الكود المرسل', (r) => t(r.code)], ['SKU', (r) => t(r.sku)], ['Partner SKU', (r) => t(r.partner_sku)], ['اسم المنتج', (r) => t(r.name)],
         ['النتيجة', (r) => LEVEL[r.level]], ['المشاكل', (r) => t(problems(r) || 'تمام')], ['السعر', (r) => n(r.price)], ['التكلفة', (r) => n(r.cost)],
         ['الهامش %', (r) => n(r.margin)], ['السعر المناسب', (r) => n(r.display_price)], ['متوسط سعر البيع 90 يوم', (r) => n(r.avg_price_90)],
-        ['مبيعات 30 يوم', (r) => n(r.units_30)], ['الـ 30 اللي قبلها', (r) => n(r.units_prev_30)], ['مخزون نون', (r) => n(r.stock)],
-        ['Buy Box %', (r) => n(r.buy_box_pct)],
+        ['مبيعات 30 يوم', (r) => n(r.units_30)], ['الـ 30 اللي قبلها', (r) => n(r.units_prev_30)],
+        ...(range.data ? [[`مبيعات ${periodLabel(period)}`, (r) => n(unitsOf(range.data, r.sku))]] : []),
+        ['من ساعة ما المخزون وصل', (r) => n(r.sold_since_arrival)], ['وصل من (يوم)', (r) => n(r.arrived_days)],
+        ['مخزون نون', (r) => n(r.stock)], ['يكفي (يوم)', (r) => n(r.cover_days)], ['Buy Box %', (r) => n(r.buy_box_pct)],
+        ['السعر المقترح', (r) => n(r.new_price)], ['الهامش المقترح %', (r) => n(r.new_margin)], ['عدد القطع', (r) => n(r.quantity)],
       ],
       rows: [...rows, ...(filter ? [] : res.not_found.map((c) => ({ code: c, level: 'bad', checks: [{ level: 'bad', text: 'مش موجود في الكتالوج' }] })))],
       filters: filter ? [['الفلتر', LEVEL[filter] || PROBLEMS.find(([k]) => k === filter)?.[1]]] : [],
@@ -140,6 +153,7 @@ export default function ProductsCheck() {
       </section>
 
       {error && <ErrorBox error={error} />}
+      {range.error && <ErrorBox error={range.error} />}
 
       {res && (
         <>
@@ -162,8 +176,10 @@ export default function ProductsCheck() {
           </div>
 
           <div className="pc-bar">
-            <span className="muted">{chosen.length ? `اخترت ${chosen.length}` : `${rows.length} منتج`}{res.sales_day ? ` · بيانات المبيعات لحد ${res.sales_day}` : ''}</span>
+            <span className="muted">{chosen.length ? `اخترت ${chosen.length}` : `${rows.length} منتج`}{res.sales_day ? ` · بيانات المبيعات لحد ${res.sales_day}` : ''}
+              {res.stock_from && res.sales_day && (Date.parse(res.sales_day) - Date.parse(res.stock_from)) / 864e5 < 30 && ` · رصيد نون اليومي متسجل من ${res.stock_from} بس، والأيام اللي قبله اعتبرناها فيها رصيد`}</span>
             <div className="row-gap">
+              <SalesPeriodPicker value={period} onChange={setPeriod} />
               <button className="btn btn-sm" disabled={!chosen.length} onClick={sendToTeam}>ابعت المختار للفريق</button>
               <button className="btn btn-sm" onClick={exportResult}>نزّل النتيجة Excel</button>
             </div>
@@ -175,7 +191,8 @@ export default function ProductsCheck() {
                 <thead><tr>
                   <th><input type="checkbox" aria-label="اختار الكل" checked={allOn}
                     onChange={() => setPicked(allOn ? new Set() : new Set(rows.map(keyOf)))} /></th>
-                  <th>المنتج</th><th>النتيجة</th><th>السعر والهامش</th><th>مبيعات 30 يوم</th><th>مخزون نون</th>
+                  <th>المنتج</th><th>النتيجة</th><th>السعر والهامش</th>
+                  <th>{isDefault(period) ? 'مبيعات 30 يوم' : `مبيعات ${periodLabel(period)}`}{range.loading ? '…' : ''}</th><th>مخزون نون</th>
                 </tr></thead>
                 <tbody>
                   {rows.map((it) => (
@@ -184,16 +201,23 @@ export default function ProductsCheck() {
                       <td className="pc-prod">
                         <button type="button" className="btn-link" onClick={() => go(`#/product/${encodeURIComponent(it.sku)}`)}>{it.name || it.sku}</button>
                         <small dir="ltr">{it.sku}{it.matched_by !== 'sku' && <> · {it.matched_by === 'barcode' ? 'باركود' : 'Partner'} {it.code}</>}</small>
+                        {it.quantity > 1 || it.quantity_source === 'manual' ? (
+                          <small className="pc-qty">{it.quantity_source === 'manual' ? '📌 ' : ''}{it.quantity} قطعة في الـ SKU{it.quantity_source === 'name' ? ' (من الاسم)' : ''}</small>
+                        ) : null}
                       </td>
                       <td className="pc-checks">
-                        <ul>{it.checks.map((x, i) => <li key={i} className={`c-${x.level}`}>{x.text}</li>)}</ul>
+                        <ul>{sortChecks(it.checks).map((x, i) => <li key={i} className={`c-${x.level}`}>{x.text}</li>)}</ul>
                       </td>
                       <td className="pc-num">
                         {fmt(it.price)} <small>ر.س</small>
                         {it.margin != null && <div className={it.margin < 0 ? 'neg' : res.target_pct != null && it.margin < res.target_pct ? 'low' : ''}>{fmt(it.margin, 0)}%</div>}
                       </td>
-                      <td className="pc-num">{it.units_30 ?? '—'}{it.units_prev_30 != null && <small> من {it.units_prev_30}</small>}</td>
-                      <td className="pc-num">{it.stock ?? '—'}</td>
+                      <td className="pc-num">
+                        {isDefault(period) ? (it.units_30 ?? '—') : (range.data ? unitsOf(range.data, it.sku) : '…')}
+                        {isDefault(period) && it.units_prev_30 != null && <small> من {it.units_prev_30}</small>}
+                        {it.arrived_days != null && it.arrived_days < (res.rules?.new_days ?? 14) && <div className="pc-since">{it.sold_since_arrival} من ساعة ما وصل</div>}
+                      </td>
+                      <td className="pc-num">{it.stock ?? '—'}{it.cover_days != null && <div className="pc-since">يكفي {it.cover_days > 365 ? '+365' : it.cover_days} يوم</div>}</td>
                     </tr>
                   ))}
                 </tbody>

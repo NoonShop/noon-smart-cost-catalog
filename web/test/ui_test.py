@@ -120,8 +120,17 @@ with sync_playwright() as pw:
     wait_text(p, ".pc-missing summary", "1 كود"); p.click(".pc-missing summary"); wait_text(p, ".pc-codes", "NOPE-123")
     wait_text(p, ".pc-table", "Partner BC-SH-400X2")
     p.screenshot(path=f"{OUT}/55_products_check.png", full_page=True)
-    assert p.inner_text(".pc-tile.l-ok b") == "1" and p.inner_text(".pc-tile.l-bad b") == "2", "tiles add up"
-    p.click(".pc-tile.l-ok"); p.wait_for_function("document.querySelectorAll('.pc-table tbody tr').length === 1")
+    assert p.inner_text(".pc-tile.l-ok b") == "2" and p.inner_text(".pc-tile.l-bad b") == "1" and p.inner_text(".pc-tile.l-warn b") == "1", "tiles add up"
+    # inside a product: the verdict, then the reason, then the suggested price
+    bad = p.locator(".pc-table tbody tr.l-bad .pc-checks li")
+    assert "بطيء جدًا" in bad.nth(0).inner_text() and "السبب" in bad.nth(1).inner_text() and "المقترح" in bad.nth(2).inner_text(), "verdict → why → action"
+    wait_text(p, ".pc-table", "3 من ساعة ما وصل"); wait_text(p, ".pc-bar", "رصيد نون اليومي متسجل من 2026-11-29")
+    wait_text(p, ".pc-table", "2 قطعة في الـ SKU (من الاسم)")
+    # another period for the sales column
+    p.select_option("#sales-period", "90"); wait_text(p, ".pc-table thead", "مبيعات 90 يوم")
+    p.wait_for_function("!document.querySelector('.pc-table thead').innerText.includes('…')")
+    p.select_option("#sales-period", "30")
+    p.click(".pc-tile.l-ok"); p.wait_for_function("document.querySelectorAll('.pc-table tbody tr').length === 2")
     p.click(".pc-tile.l-ok"); p.wait_for_function("document.querySelectorAll('.pc-table tbody tr').length === 4")
     with p.expect_download() as dl:
         p.click("button:has-text('نزّل النتيجة Excel')")
@@ -136,6 +145,33 @@ with sync_playwright() as pw:
     p.wait_for_selector(".pc-sheet select"); assert p.input_value(".pc-sheet select") == "1", "Barcode column picked"
     wait_text(p, ".pc-go .btn-primary", "افحص 2 كود"); p.click(".pc-go .btn-primary")
     p.wait_for_function("document.querySelectorAll('.pc-table tbody tr').length === 3")   # shared barcode → 2 products + 1
+    # pieces from the name: review the unclear ones (typed number), see the ones set from the name, pinned on the product page
+    p.goto(URL + "#/review?qty"); p.wait_for_selector(".pq-table")
+    wait_text(p, ".pack-qty .chips", "محتاج قرارك 2"); wait_text(p, ".pq-table", "الرقم ممكن يكون اللي جوه العبوة")
+    p.screenshot(path=f"{OUT}/56_pack_qty.png", full_page=True)
+    p.click(".pq-table tbody tr:first-child .pq-actions .btn:has-text('سيبه')")
+    wait_text(p, ".alert", "اتثبت 1 منتج"); wait_text(p, ".pack-qty .chips", "محتاج قرارك 1")
+    p.fill(".pq-table tbody tr:first-child .pq-input", "3")
+    p.click(".pq-table tbody tr:first-child .pq-actions .btn:has-text('اعتمد')")
+    wait_text(p, ".alert", "اتحدث عدد القطع لـ 1 منتج"); wait_text(p, ".pack-qty .chips", "محتاج قرارك 0")
+    p.click(".pack-qty .chips .chip:has-text('اتحدث لوحده')"); wait_text(p, ".pq-table", "pack of 2")
+    p.goto(URL + "#/product/N60000002A"); wait_text(p, "main", "📌 مثبت")
+    p.click("button:has-text('ألغِ التثبيت')"); wait_text(p, "main", "اتلغى التثبيت")
+    p.goto(URL + "#/product/N40292817B"); wait_text(p, "main", "من الاسم")
+    # catalog: quick chips + the mark + the sales period
+    p.goto(URL + "#/catalog"); p.wait_for_selector(".table tbody tr")
+    p.click(".chips .chip:has-text('عدد القطع من الاسم')"); p.wait_for_function("document.querySelectorAll('.table tbody tr').length === 1")
+    wait_text(p, ".table", "2 قطع من الاسم")
+    p.click(".chips .chip:has-text('كل المنتجات')"); p.wait_for_function("document.querySelectorAll('.table tbody tr').length > 5")
+    p.select_option("#sales-period", "60"); wait_text(p, ".table thead", "مبيعات 60 يوم"); wait_text(p, ".period-bar", "من ")
+    p.select_option("#sales-period", "30"); wait_text(p, ".table thead", "مبيعات 30 يوم")
+    # settings: the check's rules (admin edits, checks the numbers)
+    p.goto(URL + "#/settings/pricing"); p.wait_for_selector(".check-rules input")
+    p.locator(".check-rules .cr-row:has-text('كويس لو') input").fill("70")
+    p.click(".check-rules .btn-primary"); wait_text(p, ".check-rules .alert", "لازم يكون أقل")
+    p.locator(".check-rules .cr-row:has-text('كويس لو') input").fill("25")
+    p.click(".check-rules .btn-primary"); wait_text(p, ".check-rules .alert", "اتحفظت القواعد")
+    p.locator(".check-rules").screenshot(path=f"{OUT}/57_check_rules.png")
     p.goto(URL + "#/settings/health"); p.wait_for_selector(".sh-row")
     assert p.locator(".sh-row").count() == 5, "Noon full, Noon sales, Odoo, backup, e-mails"
     p.wait_for_selector(".sh-row:has-text('مبيعات نون'):has-text('8 ديسمبر')"); assert p.locator(".sh-row.t-warn:has-text('الإشعارات على الإيميل')").count() == 1

@@ -22,6 +22,8 @@ export const QUICK = [
   { key: 'review', label: 'تحتاج مراجعة', filters: { problems: ['review'] } },
   { key: 'problems', label: 'بها مشكلات', filters: { has_problem: true } },
   { key: 'pinned', label: '📌 تكلفة مثبتة', filters: { cost_source: 'manual' } },
+  { key: 'qty_pinned', label: '📌 عدد قطع مثبت', filters: { qty_source: 'manual' } },
+  { key: 'qty_name', label: 'عدد القطع من الاسم', filters: { qty_source: 'name' } },
   { key: 'recent', label: 'تكلفتها اتغيرت آخر 30 يوم', filters: { cost_updated_from: daysAgo(30) } },
   { key: 'noon_problem', label: 'فيها مشكلة على نون', filters: { noon_listing: 'not_live' } },
   { key: 'not_buy_box', label: 'مش صاحب الـ Buy Box', filters: { buy_box: 'not_winning' } },
@@ -33,6 +35,7 @@ export const QUICK = [
   { key: 'growing', label: 'مبيعاته بتنمو', filters: { growth: 'growing' } },
 ]
 
+export const QTY_SOURCE = { manual: 'مثبت يدوي', name: 'من اسم المنتج', default: '1 (تلقائي)' }
 export const COST_SOURCE = { team: 'طلب شراء من الفريق', outside: 'من خارج الفريق', manual: 'يدوية مثبتة', none: 'بدون سعر وحدة' }
 export const SORTS = {
   sku: 'SKU', cost_updated: 'آخر تحديث تكلفة', added: 'الأحدث إضافة', final_cost: 'الأعلى تكلفة',
@@ -61,6 +64,7 @@ export function describeFilters(f) {
   if (f.problems?.length) lines.push(['نوع المشكلة', f.problems.map((p) => PROBLEM[p] || p).join('، ')])
   if (f.cost) lines.push(['التكلفة', f.cost === 'with' ? 'بتكلفة' : 'بدون تكلفة'])
   if (f.cost_source) lines.push(['مصدر التكلفة', COST_SOURCE[f.cost_source]])
+  if (f.qty_source) lines.push(['عدد القطع', QTY_SOURCE[f.qty_source]])
   if (f.added_from || f.added_to) lines.push(['تاريخ الإضافة', `${f.added_from || '…'} → ${f.added_to || '…'}`])
   if (f.cost_updated_from || f.cost_updated_to) lines.push(['تاريخ تحديث التكلفة', `${f.cost_updated_from || '…'} → ${f.cost_updated_to || '…'}`])
   if (f.noon_listing) lines.push(['على نون', NOON_LISTING[f.noon_listing]])

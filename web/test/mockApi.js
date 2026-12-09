@@ -17,7 +17,7 @@ const P = (o) => ({
   id: ++pid, partner_sku: null, category: 'Beauty', noon_url: 'https://www.noon.com/saudi-en/', noon_price: 59, noon_price_source: 'excel',
   quantity: 1, discount_value: null, discount_type: null, unit_price: null, uom_name: null, gross_cost: null, final_cost: null,
   cost_source_po: null, cost_buyer_name: null, cost_order_date: null, odoo_product_id: null, odoo_product_ref: null,
-  cost_updated_at: null, match_status: 'not_checked', review_reason: null, last_checked_at: null, cost_locked: false, ...o,
+  cost_updated_at: null, match_status: 'not_checked', review_reason: null, last_checked_at: null, cost_locked: false, quantity_source: 'default', quantity_note: null, ...o,
 })
 const products = [
   P({ sku: 'N40292817A', partner_sku: 'BC-SH-400', product_name: 'شامبو بالأرجان 400 مل', barcode: '6281000000011', unit_price: 18.5, uom_name: 'Units', gross_cost: 18.5, final_cost: 18.5, match_status: 'matched', cost_source_po: 'P04412', cost_vendor_name: 'مؤسسة الأرجان للتجارة', cost_po_qty: 120, cost_buyer_name: 'اسلام ثروت', cost_order_date: '2026-10-21T09:12:00Z', odoo_product_ref: '[BC-SH-400] Argan Shampoo 400ml', odoo_product_id: 1201, cost_updated_at: '2026-11-01T03:20:00Z', last_checked_at: '2026-11-01T03:20:00Z' }),
@@ -31,6 +31,12 @@ const products = [
 ]
 for (let i = 0; i < 64; i++) products.push(P({ sku: `N8${String(1000 + i)}X`, product_name: `منتج تجريبي رقم ${i + 1}`, barcode: `62999${String(10000 + i)}`, category: i % 2 ? 'Home' : 'Kitchen' }))
 for (const p of products) p.created_at = '2026-11-20T10:00:00Z'
+Object.assign(products.find((p) => p.sku === 'N40292817B'), { quantity_source: 'name', quantity_note: 'من اسم نون: pack of 2' })
+products.find((p) => p.sku === 'N60000009A').quantity_source = 'manual'
+const packReviews = [
+  { sku: 'N60000002A', suggested: 3, tokens: ['3 pieces'], why: 'الرقم ممكن يكون اللي جوه العبوة', odoo_name: 'مكواة شعر' },
+  { sku: 'N70000003A', suggested: 2, tokens: ['pack of 2'], why: 'مالوش اسم في Odoo نقارن بيه', odoo_name: null },
+]
 
 const history = [
   { id: 1, product_id: 2, sku: 'N40292817B', change_type: 'odoo_refresh', previous_unit_price: 17, new_unit_price: 18.5, previous_final_cost: 32.3, new_final_cost: 35.15, quantity: 2, previous_quantity: 2, discount_value: 5, discount_type: 'percent', source_po: 'P04412', vendor_name: 'مؤسسة الأرجان للتجارة', buyer_name: 'اسلام ثروت', order_date: '2026-10-21T09:12:00Z', uom_name: 'Units', created_at: '2026-11-01T03:20:00Z' },
@@ -269,7 +275,36 @@ function recalc(p, qty, dv, dt, change) {
   p.updated_at = now()
   return delay(p)
 }
-export const setQuantity = (sku, q) => { const p = products.find((x) => x.sku === sku); return recalc(p, q, p.discount_value, p.discount_type, 'manual_quantity') }
+export const setQuantity = (sku, q) => { const p = products.find((x) => x.sku === sku); p.quantity_source = 'manual'; p.quantity_note = null; return recalc(p, q, p.discount_value, p.discount_type, 'manual_quantity') }
+export const unpinQuantity = (sku) => { const p = products.find((x) => x.sku === sku); p.quantity_source = 'default'; return delay({ applied: 0, reverted: 0, pending: packReviews.length, quantity: p.quantity }) }
+export const packQtyList = () => delay({
+  pending: packReviews.map((r) => { const p = products.find((x) => x.sku === r.sku); return { product_id: p.id, sku: p.sku, name: p.product_name, quantity: p.quantity, final_cost: p.final_cost, unit_price: p.unit_price, ...r } }),
+  from_name: products.filter((p) => p.quantity_source === 'name').map((p) => ({ product_id: p.id, sku: p.sku, name: p.product_name, odoo_name: 'شامبو بالأرجان 400 مل', quantity: p.quantity, note: p.quantity_note, final_cost: p.final_cost, unit_price: p.unit_price })),
+  pinned: products.filter((p) => p.quantity_source === 'manual').length,
+})
+export const packQtyDecide = (ids, action, qty = null) => {
+  for (const id of ids) {
+    const p = products.find((x) => x.id === id); const i = packReviews.findIndex((r) => r.sku === p.sku)
+    const q = action === 'keep' ? p.quantity : (qty || (i >= 0 ? packReviews[i].suggested : p.quantity))
+    if (q !== p.quantity) recalc(p, q, p.discount_value, p.discount_type, 'manual_quantity')
+    p.quantity_source = 'manual'; if (i >= 0) packReviews.splice(i, 1)
+  }
+  return delay({ done: ids.length })
+}
+export const packQtyScan = () => delay({ applied: 0, reverted: 0, pending: packReviews.length })
+let checkRulesMock = { good_days: 30, slow_days: 60, new_days: 14, early_days: 7, min_margin: 10, cut_slow: 25, cut_very_slow: 50, low_days: 10 }
+export const checkRules = () => delay(checkRulesMock)
+export const saveCheckRules = (v) => {
+  if (role !== 'admin') return fail('المدير بس اللي يقدر يغير القواعد')
+  const n = { ...checkRulesMock, ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, Number(x)])) }
+  if (n.good_days >= n.slow_days) return fail('حد «كويس» لازم يكون أقل من حد «بطيء»')
+  checkRulesMock = n; return delay(n)
+}
+export const salesForPeriod = (skus, period) => {
+  const days = period.days || Math.max(1, Math.round((Date.parse(period.to) - Date.parse(period.from)) / 864e5) + 1)
+  return delay({ from: period.from || '2026-10-10', to: period.to || '2026-12-08',
+    rows: Object.fromEntries(skus.map((s, i) => [s.toUpperCase(), { units: Math.round(((i % 5) + 1) * days / 10), revenue: 0, visitors: days * 3 }])) })
+}
 export const setDiscount = (sku, v, t) => { const p = products.find((x) => x.sku === sku); return recalc(p, p.quantity, v, t, 'manual_discount') }
 export const setNoonPrice = (sku, price) => {
   if (!editor()) return fail('ليس لديك صلاحية لهذه العملية')
@@ -554,6 +589,7 @@ function searchRows(f) {
   if (f.statuses?.length) rows = rows.filter((p) => f.statuses.includes(p.match_status))
   if (f.cost === 'with') rows = rows.filter((p) => p.final_cost !== null)
   if (f.cost === 'without') rows = rows.filter((p) => p.final_cost === null)
+  if (f.qty_source) rows = rows.filter((p) => (p.quantity_source || 'default') === f.qty_source)
   if (f.cost_source === 'manual') rows = rows.filter((p) => p.cost_locked)
   if (f.cost_source === 'outside') rows = rows.filter((p) => p.match_status === 'matched_outside_team')
   if (f.cost_source === 'team') rows = rows.filter((p) => !p.cost_locked && p.cost_source_po && p.match_status !== 'matched_outside_team')
@@ -1250,17 +1286,21 @@ export const productsCheck = (codes) => {
   const items = []; const notFound = []
   const SAMPLE = [
     [{ k: 'not_live', level: 'bad', section: 'rejection', text: 'مش Live على نون: الصورة الأساسية مرفوضة (وعليه 14 قطعة مخزون)' },
+     { k: 'no_sales', level: 'bad', section: 'ads', text: 'مابعش ولا قطعة في آخر 30 يوم وعليه 14 قطعة' },
+     { k: 'why', level: 'why', section: 'rejection', text: 'السبب: المنتج مش Live، صلّحه الأول' },
      { k: 'losing', level: 'bad', section: 'price', text: 'بيخسر 4.20 ر.س في كل قطعة بسعر 39.95، أقل سعر مناسب 46.95' }],
-    [{ k: 'ok', level: 'ok', section: null, text: 'تمام: باع 42 في آخر 30 يوم، والهامش 24%' }],
-    [{ k: 'stagnant', level: 'bad', section: 'liquidation', text: 'راكد: 60 قطعة في نون، ومابعش من 75 يوم' },
-     { k: 'price_high', level: 'warn', section: 'price', text: 'سعره عالي ومبيعاته ضعيفة: هامشه 41%، وممكن ينزل لحد 88.95 ويفضل محقق المطلوب' }],
-    [{ k: 'buy_box', level: 'warn', section: 'buybox', text: 'ماسكين الـ Buy Box 62% بس من الزوار' },
-     { k: 'stock_low', level: 'warn', section: 'restock', text: 'المخزون هيخلص خلال 9 يوم، محتاج توريد' }],
-    [{ k: 'price_above_usual', level: 'warn', section: 'price', text: 'سعره دلوقتي 129.00 أعلى من متوسط ما اتباع بيه آخر 90 يوم (109.50)' },
-     { k: 'decline', level: 'warn', section: 'ads', text: 'مبيعاته نزلت 45%: باع 11 بدل 20 الشهر اللي قبله' },
+    [{ k: 'ok', level: 'ok', section: null, text: 'تمام، والهامش 24%' },
+     { k: 'selling', level: 'info', section: null, text: 'بيبيع كويس: باع 25 في آخر 30 يوم، والمخزون 17 يكفي 20 يوم' }],
+    [{ k: 'very_slow', level: 'bad', section: 'liquidation', text: 'بطيء جدًا: باع 1 بس في آخر 30 يوم، والمخزون 11 يكفي 330 يوم' },
+     { k: 'why', level: 'why', section: 'price', text: 'السبب: بيتشاف ومحدش بيشتري، 210 زائر واشترى 1 (0.5%)' },
+     { k: 'suggest', level: 'action', section: 'price', price: 62.95, margin: 17, text: 'المقترح: الهامش 33% عالي على السرعة دي، نزّل لهامش 17% = سعر 62.95 بدل 79.95' }],
+    [{ k: 'new_no_sale', level: 'warn', section: 'ads', text: 'وصل من 10 يوم ومابعش لسه (الـ 4 قطعة اللي في آخر 30 يوم اتباعوا قبل ما يوصل)' },
+     { k: 'buy_box', level: 'warn', section: 'buybox', text: 'ماسكين الـ Buy Box 62% بس من الزوار' }],
+    [{ k: 'slow', level: 'warn', section: 'liquidation', text: 'بطيء: باع 4 في آخر 30 يوم، والمخزون 12 يكفي 90 يوم' },
+     { k: 'why', level: 'why', section: 'ads', text: 'السبب: زوار قليلين، 12 زائر في آخر 30 يوم بدل 60؛ محتاج إعلان أو ظهور' },
      { k: 'with_team', level: 'info', section: null, text: 'عليه شغل مفتوح مع الفريق في: التسعير' }],
-    [{ k: 'stopped', level: 'bad', section: 'ads', text: 'وقف بيع: آخر بيع من 38 يوم (كان بيبيع 9 الشهر اللي قبله)' },
-     { k: 'no_cost', level: 'warn', section: 'price', text: 'من غير تكلفة، فمش عارفين بيكسب ولا بيخسر' }],
+    [{ k: 'ok', level: 'ok', section: null, text: 'تمام، والهامش 18%' },
+     { k: 'new_stock', level: 'info', section: null, text: 'بداية كويسة: باع 4 في آخر 30 يوم، منهم 3 من ساعة ما وصل من 10 يوم' }],
   ]
   for (const code of want) {
     const hits = products.filter((p) => p.sku.toUpperCase() === code || (p.partner_sku || '').toUpperCase() === code || (p.barcode || '') === code)
@@ -1272,12 +1312,13 @@ export const productsCheck = (codes) => {
         product_id: p.id, sku: p.sku, partner_sku: p.partner_sku || null, name: p.product_name, barcode: p.barcode,
         price: 40 + (p.id % 7) * 11, cost: p.final_cost, margin: [-8, 24, 41, 18, 22, null][p.id % 6], profit: 3, display_price: 46.95,
         avg_price_90: 39, units_30: [0, 42, 0, 30, 11, 0][p.id % 6], units_prev_30: [0, 40, 1, 28, 20, 9][p.id % 6], stock: [14, 120, 60, 8, 35, 3][p.id % 6],
-        buy_box_pct: 62, live: p.id % 6 !== 0, cover_days: 9, level, checks })
+        buy_box_pct: 62, live: p.id % 6 !== 0, cover_days: [null, 20, 330, null, 90, null][p.id % 6], arrived_days: [null, 40, 70, 10, 50, 10][p.id % 6],
+        sold_since_arrival: [0, 25, 1, 0, 4, 3][p.id % 6], quantity: p.quantity, quantity_source: p.quantity_source, level, checks })
     }
   }
   const rank = { bad: 0, warn: 1, ok: 2 }
   items.sort((a, b) => rank[a.level] - rank[b.level])
-  return delay({ target_pct: 20, sales_day: '2026-12-08', items, not_found: notFound.sort() })
+  return delay({ target_pct: 20, sales_day: '2026-12-08', stock_from: '2026-11-29', rules: checkRulesMock, items, not_found: notFound.sort() })
 }
 export const activityTimeline = (hours = 24) => {
   const t = Date.now(); const from = new Date(Math.floor(t / 36e5) * 36e5 - (hours - 1) * 36e5)

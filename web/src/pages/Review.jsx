@@ -3,6 +3,7 @@ import { reviewProducts, lastRunResults, pinnedCosts, unlockManualCost } from '@
 import { STATUS, REVIEW_STATUSES, money, dateTime, errorText } from '../lib/format.js'
 import { useLoad, Loading, ErrorBox, StatusBadge, Empty, Notice, go, can } from '../ui.jsx'
 import Candidates from './Candidates.jsx'
+import PackQty from './PackQty.jsx'
 
 const HELP = {
   no_barcode: 'أضف الباركود في ملف Noon وأعد الاستيراد.',
@@ -16,10 +17,10 @@ const HELP = {
 }
 
 export default function Review({ profile }) {
-  const [status, setStatus] = useState(() => (window.location.hash.includes('pinned') ? 'pinned' : ''))
+  const [status, setStatus] = useState(() => (window.location.hash.includes('pinned') ? 'pinned' : window.location.hash.includes('qty') ? 'qty' : ''))
   const [open, setOpen] = useState(null)
   const { data, error, loading, reload } = useLoad(async () => {
-    if (status === 'pinned') return { rows: [], latest: {} }
+    if (status === 'pinned' || status === 'qty') return { rows: [], latest: {} }
     const rows = await reviewProducts(status || null)
     const runs = await lastRunResults(rows.slice(0, 300).map((r) => r.id))
     const latest = {}
@@ -31,7 +32,7 @@ export default function Review({ profile }) {
     <>
       <header className="page-head">
         <h1>مراجعة التكلفة</h1>
-        {data && status !== 'pinned' && <span className="muted">{data.rows.length} منتج</span>}
+        {data && status !== 'pinned' && status !== 'qty' && <span className="muted">{data.rows.length} منتج</span>}
       </header>
       <div className="chips">
         <button className={status === '' ? 'chip active' : 'chip'} onClick={() => setStatus('')}>الكل</button>
@@ -39,13 +40,15 @@ export default function Review({ profile }) {
           <button key={s} className={status === s ? 'chip active' : 'chip'} onClick={() => setStatus(s)}>{STATUS[s].label}</button>
         ))}
         <button className={status === 'pinned' ? 'chip active' : 'chip'} onClick={() => setStatus('pinned')}>📌 تكلفة مثبتة</button>
+        <button className={status === 'qty' ? 'chip active' : 'chip'} onClick={() => setStatus('qty')}>عدد القطع</button>
       </div>
       {status && HELP[status] && <p className="muted">{HELP[status]}</p>}
 
       {status === 'pinned' && <Pinned profile={profile} />}
-      {status !== 'pinned' && loading && <Loading />}
-      {status !== 'pinned' && error && <ErrorBox error={error} onRetry={reload} />}
-      {status !== 'pinned' && data && data.rows.length === 0 && <Empty>لا توجد منتجات تحتاج مراجعة 🎉</Empty>}
+      {status === 'qty' && <PackQty profile={profile} />}
+      {status !== 'pinned' && status !== 'qty' && loading && <Loading />}
+      {status !== 'pinned' && status !== 'qty' && error && <ErrorBox error={error} onRetry={reload} />}
+      {status !== 'pinned' && status !== 'qty' && data && data.rows.length === 0 && <Empty>لا توجد منتجات تحتاج مراجعة 🎉</Empty>}
       {data && data.rows.length > 0 && (
         <div className="table-wrap">
           <table className="table">

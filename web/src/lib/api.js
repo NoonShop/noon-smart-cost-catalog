@@ -191,6 +191,21 @@ export async function noonProductSales(sku, from, to) {
 export async function productsCheck(codes) {
   return check(await sb.rpc('products_check', { p_codes: codes }))
 }
+// «فحص المنتجات» rules (database 0056/0057): everyone reads, the admin changes them
+export async function checkRules() { return check(await sb.rpc('check_rules')) }
+export async function saveCheckRules(values) { return check(await sb.rpc('check_rules_save', { p_values: values })) }
+// pieces from the product name (0056): unclear ones to review, ones set from the name, decisions, pin / release
+export async function packQtyList() { return check(await sb.rpc('pack_qty_list')) }
+export async function packQtyDecide(ids, action, qty = null) { return check(await sb.rpc('pack_qty_decide', { p_ids: ids, p_action: action, p_qty: qty })) }
+export async function packQtyScan() { return check(await sb.rpc('pack_qty_scan')) }
+export async function unpinQuantity(sku) { return check(await sb.rpc('product_quantity_unpin', { p_sku: sku })) }
+// sales for a period, many products at once: the last N days of Noon's data (0057) or a date range (0056)
+export async function salesForPeriod(skus, period) {
+  if (!skus.length) return { from: null, to: null, rows: {} }
+  if (period.days) return check(await sb.rpc('products_sales_days', { p_skus: skus, p_days: period.days }))
+  const rows = check(await sb.rpc('products_sales_range', { p_skus: skus, p_from: period.from, p_to: period.to })) || []
+  return { from: period.from, to: period.to, rows: Object.fromEntries(rows.map((r) => [r.sku, r])) }
+}
 // the dashboard's «آخر التحديثات»: everything that ran in the last hours, on lanes (database 0054)
 export async function activityTimeline(hours = 24) {
   return check(await sb.rpc('activity_timeline', { p_hours: hours }))

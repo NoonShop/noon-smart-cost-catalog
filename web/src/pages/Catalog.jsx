@@ -2,16 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { searchProducts, exportSearchProducts, categories } from '@api'
 import { plain, dateTime, DISCOUNT_TYPE, STATUS, PROBLEM, BUY_BOX, BUY_BOX_TONE, count, pct, change } from '../lib/format.js'
 import {
-  QUICK, COST_SOURCE, SORTS, NOON_LISTING, NOON_SALES, BUY_BOX_FILTER, FBN_STOCK, PRICING, clean, describeFilters,
+  QUICK, COST_SOURCE, QTY_SOURCE, SORTS, NOON_LISTING, NOON_SALES, BUY_BOX_FILTER, FBN_STOCK, PRICING, clean, describeFilters,
 } from '../lib/productFilters.js'
 import { PRODUCT_COLUMNS, download } from '../lib/exporter.js'
 import { GROWTH, STAG, GROWTH_FILTER, STAG_FILTER, growthText } from '../lib/movement.js'
 import { useLoad, Loading, ErrorBox, StatusBadge, Empty, go } from '../ui.jsx'
+import { SalesPeriodPicker, useSalesForPeriod, periodLabel, isDefault, unitsOf, DEFAULT_PERIOD } from './SalesPeriod.jsx'
 import './Catalog.css'
 
 const PAGE = 50
 const BLANK = {
-  categories: [], statuses: [], problems: [], cost: '', cost_source: '', added_from: '', added_to: '',
+  categories: [], statuses: [], problems: [], cost: '', cost_source: '', qty_source: '', added_from: '', added_to: '',
   cost_updated_from: '', cost_updated_to: '', noon_listing: '', noon_sales: '', buy_box: '', fbn_stock: '', pricing: '',
   growth: '', stagnation: '', below_usual: false,
 }
@@ -53,6 +54,9 @@ export default function Catalog({ initialFilter = '' }) {
   const key = JSON.stringify(filters)
 
   const list = useLoad(() => searchProducts(filters, { page, pageSize: PAGE, sort }), [key, page, sort])
+  const [period, setPeriod] = useState(DEFAULT_PERIOD)
+  const pageSkus = useMemo(() => (list.data?.rows || []).map((p) => p.sku), [list.data])
+  const range = useSalesForPeriod(cols.includes('units_30') ? pageSkus : [], period)
   const pages = list.data ? Math.max(1, Math.ceil(list.data.count / PAGE)) : 1
   const summary = describeFilters(filters)
   const advCount = Object.keys(clean(adv)).length
@@ -138,6 +142,12 @@ export default function Catalog({ initialFilter = '' }) {
                   {Object.entries(COST_SOURCE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 </select>
               </label>
+              <label className="field">عدد القطع
+                <select value={adv.qty_source} onChange={(e) => set({ qty_source: e.target.value })}>
+                  <option value="">الكل</option>
+                  {Object.entries(QTY_SOURCE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+              </label>
               <div className="field-row">
                 <label className="field">أُضيف من<input type="date" value={adv.added_from} onChange={(e) => set({ added_from: e.target.value })} /></label>
                 <label className="field">إلى<input type="date" value={adv.added_to} onChange={(e) => set({ added_to: e.target.value })} /></label>
@@ -187,17 +197,24 @@ export default function Catalog({ initialFilter = '' }) {
       {list.data && list.data.rows.length === 0 && (
         <Empty>{summary.length ? 'لا توجد منتجات مطابقة.' : 'الكتالوج فاضي — ابدأ من صفحة «استيراد كتالوج Noon».'}</Empty>
       )}
+      {list.data && list.data.rows.length > 0 && cols.includes('units_30') && (
+        <div className="period-bar">
+          <SalesPeriodPicker value={period} onChange={setPeriod} />
+          {!isDefault(period) && <span className="muted small">{range.loading ? 'بيجيب المبيعات…' : range.data ? `من ${range.data.from} لـ ${range.data.to}` : ''}</span>}
+          {range.error && <ErrorBox error={range.error} />}
+        </div>
+      )}
       {list.data && list.data.rows.length > 0 && (
         <div className={`table-wrap ${list.loading ? 'dim' : ''}`}>
           <table className="table table-click">
             <thead>
-              <tr>{shown.map((c) => <th key={c.key}>{c.label}</th>)}</tr>
+              <tr>{shown.map((c) => <th key={c.key}>{c.key === 'units_30' && !isDefault(period) ? `مبيعات ${periodLabel(period)}` : c.label}</th>)}</tr>
             </thead>
             <tbody>
               {list.data.rows.map((p) => (
                 <tr key={p.id} onClick={() => go(`product/${encodeURIComponent(p.sku)}`)} tabIndex={0}
                   onKeyDown={(e) => e.key === 'Enter' && go(`product/${encodeURIComponent(p.sku)}`)}>
-                  {shown.map((c) => <c.Cell key={c.key} p={p} />)}
+                  {shown.map((c) => <c.Cell key={c.key} p={isDefault(period) ? p : { ...p, range_units: range.data ? unitsOf(range.data, p.sku) : undefined }} />)}
                 </tr>
               ))}
             </tbody>
@@ -233,6 +250,9 @@ const discountTag = (p) => (p.discount_value !== null && p.discount_value !== un
 const pinTag = (p) => (p.cost_locked
   ? <div><span className="tag tag-pin" title={`التكلفة يدوية ومثبتة${p.cost_updated_at ? ` من ${new Date(p.cost_updated_at).toLocaleDateString('ar-EG')}` : ''} — Odoo مش بيغيّرها`}>📌 مثبتة</span></div>
   : null)
+const qtyTag = (p) => (p.quantity_source === 'manual'
+  ? <div><span className="tag tag-pin" title="عدد القطع اتكتب يدوي ومش بيتغير لوحده">📌 {p.quantity} قطع</span></div>
+  : p.quantity_source === 'name' ? <div><span className="tag tag-qty" title={p.quantity_note || 'من اسم المنتج'}>{p.quantity} قطع من الاسم</span></div> : null)
 const onNoon = (p) => p.noon_listed !== null && p.noon_listed !== undefined
 
 function ProfitCell({ p }) {
@@ -250,6 +270,8 @@ function SalesCell({ p }) {
     return <td className="small noon-none">{p.noon_live === false ? <span className="badge badge-bad">مش Live</span>
       : <span className="muted">{p.noon_live ? 'Live' : 'مش على نون'}</span>}</td>
   }
+  if (p.range_units !== undefined && p.range_units !== null) return <td className="num noon-sales"><b>{count(p.range_units)}</b></td>
+  if (p.range_units === undefined && Object.prototype.hasOwnProperty.call(p, 'range_units')) return <td className="num muted">…</td>
   const ch = change(p.units_30, p.units_prev_30)
   return (
     <td className="num noon-sales">
@@ -307,7 +329,7 @@ export const COLUMNS = [
   { key: 'discount', label: 'الخصم', on: false, Cell: ({ p }) => (
     <td className="num">{p.discount_value === null ? '—' : p.discount_type === 'percent' ? `${Number(p.discount_value)}%` : plain(p.discount_value)}</td>) },
   { key: 'discount_type', label: 'نوع الخصم', on: false, Cell: ({ p }) => <td>{p.discount_type ? DISCOUNT_TYPE[p.discount_type] : '—'}</td> },
-  { key: 'final_cost', label: 'التكلفة النهائية', on: true, Cell: ({ p }) => <td className="num strong">{plain(p.final_cost)}{pinTag(p)}{discountTag(p)}</td> },
+  { key: 'final_cost', label: 'التكلفة النهائية', on: true, Cell: ({ p }) => <td className="num strong">{plain(p.final_cost)}{pinTag(p)}{qtyTag(p)}{discountTag(p)}</td> },
   { key: 'noon_price', label: 'سعر Noon', on: true, Cell: ({ p }) => <td className="num">{plain(p.price_current ?? p.noon_price)}</td> },
   { key: 'price_base', label: 'أقل سعر للهدف', on: false, Cell: ({ p }) => (
     <td className="num" title={p.price_display ? `للعرض: ${plain(p.price_display)}` : ''}>{plain(p.price_base)}</td>) },

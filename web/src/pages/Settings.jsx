@@ -3,6 +3,7 @@ import { buyers, addBuyer, updateBuyer, listUsers, setUserAccess, inviteUser, ac
 import { ROLE, PERMISSIONS, ALL_PERMISSIONS, dateTime } from '../lib/format.js'
 import { useLoad, Loading, ErrorBox, Notice, Empty, go } from '../ui.jsx'
 import PricingSettings from './PricingSettings.jsx'
+import CheckRules from './CheckRules.jsx'
 import TeamSections from './TeamSections.jsx'
 import NotifySettings from './NotifySettings.jsx'
 import SystemHealth from './SystemHealth.jsx'
@@ -22,7 +23,7 @@ export default function Settings({ profile, tab }) {
             onClick={() => go(`settings/${k}`)}>{label}</button>
         ))}
       </div>
-      {active === 'pricing' && <PricingSettings isAdmin={isAdmin} />}
+      {active === 'pricing' && <><PricingSettings isAdmin={isAdmin} /><CheckRules isAdmin={isAdmin} /></>}
       {active === 'buyers' && <Buyers isAdmin={isAdmin} />}
       {active === 'team' && <TeamSections />}
       {active === 'notify' && <NotifySettings />}
