@@ -321,3 +321,13 @@ def test_listing_time_limit_goes_on_next_run(dsn, monkeypatch):
         run = conn.execute("select public.start_noon_sync('manual')").fetchone()[0]
         r2 = ns.check_listings(FakeClient(), ns.NoonStore(conn), run, TODAY, sleep=lambda s: None)
     assert r2["left_for_next_run"] == 0 and one(dsn, "select count(*) from noon_listing_status") == 6
+
+
+def test_only_some_steps(dsn):
+    """The afternoon catch-up: only the sales report (and movement), nothing else touched."""
+    with psycopg.connect(dsn) as conn:
+        client = FakeClient()
+        res = ns.sync(client, ns.NoonStore(conn), today=TODAY, sleep=lambda s: None, only={"sales", "movement"})
+    assert res["status"] == "completed", res
+    assert set(res["counts"]) == {"sales", "movement", "only"}, res["counts"]
+    assert res["counts"]["sales"]["rows"] > 0

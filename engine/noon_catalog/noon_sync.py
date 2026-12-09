@@ -494,7 +494,10 @@ class NoonStore:
 
 
 def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, trigger: str = "scheduled",
-         sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic) -> dict[str, Any]:
+         sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
+         only: set[str] | None = None) -> dict[str, Any]:
+    """only: run just these steps (the afternoon catch-up runs sales, orders, movement: Noon finishes a day's sales
+    report hours after midnight, so the 02:00 run often ends a day early)."""
     today = today or dt.date.today()
     end_at = clock() + RUN_BUDGET_MIN * 60
     yesterday = today - dt.timedelta(days=1)
@@ -604,15 +607,19 @@ def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, tri
     for name, fn in (("catalog_start", catalog_start), ("stock", stock), ("listing", listing), ("sales", sales),
                      ("orders", orders), ("fees", fees), ("catalog", catalog), ("listing_new", listing_new),
                      ("pricing", pricing), ("movement", movement)):
+        if only is not None and name not in only:
+            continue
         step(name, fn)
         if counts.get(name, 0) is None:
             counts.pop(name)
         store.conn.commit()
+    if only is not None:
+        counts["only"] = sorted(only)
     if "error" not in counts.get("catalog_start", {}):
         counts.pop("catalog_start", None)  # only kept when asking Noon for the catalog failed
 
     ok = sum(1 for k, v in counts.items()
-             if k not in ("pricing", "movement", "catalog_start", "listing_new") and "error" not in v)
+             if k not in ("pricing", "movement", "catalog_start", "listing_new", "only") and "error" not in v)
     status = "completed" if ok else "failed"
     store.call("select public.finish_noon_sync(%s, %s::public.run_status, %s::jsonb, %s::jsonb, %s)",
                run, status, store.j(counts), store.j(warnings), None if ok else "كل التقارير فشلت")
@@ -643,7 +650,8 @@ def main() -> int:
         dsn = config.database_url()
         client = NoonClient(creds).login()
         with _connect(dsn) as conn:
-            result = sync(client, NoonStore(conn), trigger=os.environ.get("NOON_SYNC_TRIGGER", "scheduled"))
+            only = {x.strip() for x in os.environ.get("NOON_SYNC_ONLY", "").split(",") if x.strip()} or None
+            result = sync(client, NoonStore(conn), trigger=os.environ.get("NOON_SYNC_TRIGGER", "scheduled"), only=only)
     except (NoonError, config.ConfigError, DatabaseError) as exc:
         print(f"❌ {exc}", file=sys.stderr)
         return 1
