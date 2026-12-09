@@ -187,6 +187,10 @@ export async function setTeamCapacity(userId, capacity) {
 export async function noonProductSales(sku, from, to) {
   return check(await sb.rpc('noon_product_sales', { p_sku: sku, p_from: from, p_to: to }))
 }
+// «فحص المنتجات»: what's wrong with each of these products (codes: Noon SKU, partner SKU or barcode; database 0055)
+export async function productsCheck(codes) {
+  return check(await sb.rpc('products_check', { p_codes: codes }))
+}
 // the dashboard's «آخر التحديثات»: everything that ran in the last hours, on lanes (database 0054)
 export async function activityTimeline(hours = 24) {
   return check(await sb.rpc('activity_timeline', { p_hours: hours }))

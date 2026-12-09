@@ -41,7 +41,7 @@ export const itemLate = (i, section) => ['todo', 'doing'].includes(i.status) && 
 export const SOURCE_SECTION = {
   liquidation: 'liquidation', cost_alerts: 'price', campaign: 'price', profit: 'price', restock: 'restock', stock: 'liquidation',
   shortage: 'restock', ads: 'ads', new_not_live: 'rejection', new_buy_box: 'buybox', new_price: 'price', new_no_visits: 'ads',
-  new_no_conversion: 'conversion', product: null, catalog: null,
+  new_no_conversion: 'conversion', product: null, catalog: null, check: null,
 }
 
 export const STAG_LABEL = { high: 'ركود عالي', medium: 'ركود متوسط', low: 'ركود خفيف', none: 'مش راكد' }

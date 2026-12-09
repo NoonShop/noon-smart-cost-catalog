@@ -1244,6 +1244,41 @@ export const storeDaily = (days = 60) => {
 
 // ------------------------------------------------------------------ system health (mirrors 0053)
 let noonJobs = 0
+export const productsCheck = (codes) => {
+  const want = [...new Set(codes.map((c) => String(c).trim().toUpperCase()).filter(Boolean))]
+  if (!want.length) return Promise.reject(new Error('ابعت كود منتج واحد على الأقل'))
+  const items = []; const notFound = []
+  const SAMPLE = [
+    [{ k: 'not_live', level: 'bad', section: 'rejection', text: 'مش Live على نون: الصورة الأساسية مرفوضة (وعليه 14 قطعة مخزون)' },
+     { k: 'losing', level: 'bad', section: 'price', text: 'بيخسر 4.20 ر.س في كل قطعة بسعر 39.95، أقل سعر مناسب 46.95' }],
+    [{ k: 'ok', level: 'ok', section: null, text: 'تمام: باع 42 في آخر 30 يوم، والهامش 24%' }],
+    [{ k: 'stagnant', level: 'bad', section: 'liquidation', text: 'راكد: 60 قطعة في نون، ومابعش من 75 يوم' },
+     { k: 'price_high', level: 'warn', section: 'price', text: 'سعره عالي ومبيعاته ضعيفة: هامشه 41%، وممكن ينزل لحد 88.95 ويفضل محقق المطلوب' }],
+    [{ k: 'buy_box', level: 'warn', section: 'buybox', text: 'ماسكين الـ Buy Box 62% بس من الزوار' },
+     { k: 'stock_low', level: 'warn', section: 'restock', text: 'المخزون هيخلص خلال 9 يوم، محتاج توريد' }],
+    [{ k: 'price_above_usual', level: 'warn', section: 'price', text: 'سعره دلوقتي 129.00 أعلى من متوسط ما اتباع بيه آخر 90 يوم (109.50)' },
+     { k: 'decline', level: 'warn', section: 'ads', text: 'مبيعاته نزلت 45%: باع 11 بدل 20 الشهر اللي قبله' },
+     { k: 'with_team', level: 'info', section: null, text: 'عليه شغل مفتوح مع الفريق في: التسعير' }],
+    [{ k: 'stopped', level: 'bad', section: 'ads', text: 'وقف بيع: آخر بيع من 38 يوم (كان بيبيع 9 الشهر اللي قبله)' },
+     { k: 'no_cost', level: 'warn', section: 'price', text: 'من غير تكلفة، فمش عارفين بيكسب ولا بيخسر' }],
+  ]
+  for (const code of want) {
+    const hits = products.filter((p) => p.sku.toUpperCase() === code || (p.partner_sku || '').toUpperCase() === code || (p.barcode || '') === code)
+    if (!hits.length) { notFound.push(code); continue }
+    for (const p of hits) {
+      const checks = SAMPLE[p.id % SAMPLE.length]
+      const level = checks.some((x) => x.level === 'bad') ? 'bad' : checks.some((x) => x.level === 'warn') ? 'warn' : 'ok'
+      items.push({ code, matched_by: p.sku.toUpperCase() === code ? 'sku' : (p.partner_sku || '').toUpperCase() === code ? 'partner_sku' : 'barcode',
+        product_id: p.id, sku: p.sku, partner_sku: p.partner_sku || null, name: p.product_name, barcode: p.barcode,
+        price: 40 + (p.id % 7) * 11, cost: p.final_cost, margin: [-8, 24, 41, 18, 22, null][p.id % 6], profit: 3, display_price: 46.95,
+        avg_price_90: 39, units_30: [0, 42, 0, 30, 11, 0][p.id % 6], units_prev_30: [0, 40, 1, 28, 20, 9][p.id % 6], stock: [14, 120, 60, 8, 35, 3][p.id % 6],
+        buy_box_pct: 62, live: p.id % 6 !== 0, cover_days: 9, level, checks })
+    }
+  }
+  const rank = { bad: 0, warn: 1, ok: 2 }
+  items.sort((a, b) => rank[a.level] - rank[b.level])
+  return delay({ target_pct: 20, sales_day: '2026-12-08', items, not_found: notFound.sort() })
+}
 export const activityTimeline = (hours = 24) => {
   const t = Date.now(); const from = new Date(Math.floor(t / 36e5) * 36e5 - (hours - 1) * 36e5)
   const at = (h, m = 0) => new Date(t - h * 36e5 + m * 6e4).toISOString()

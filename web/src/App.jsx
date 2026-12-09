@@ -13,11 +13,13 @@ const Settings = lazy(() => import('./pages/Settings.jsx'))
 const NoonTools = lazy(() => import('./pages/NoonTools.jsx'))   // loaded the first time the page opens
 const TeamTasks = lazy(() => import('./pages/TeamTasks.jsx'))
 const ProfitTools = lazy(() => import('./pages/ProfitTools.jsx'))
+const ProductsCheck = lazy(() => import('./pages/ProductsCheck.jsx'))
 const NotificationBell = lazy(() => import('./pages/NotificationBell.jsx'))
 
 const NAV = [
   { path: '', label: 'لوحة المتابعة', icon: '◧' },
   { path: 'catalog', label: 'الكتالوج', icon: '▤' },
+  { path: 'check', label: 'فحص المنتجات', icon: '✓' },
   { path: 'review', label: 'مراجعة التكلفة', icon: '⚑' },
   { path: 'noon-tools', label: 'قرارات المخزون', icon: '◫' },
   { path: 'profit', label: 'الربح والأسعار', icon: '٪' },
@@ -79,6 +81,7 @@ export default function App() {
   switch (section) {
     case 'catalog': page = <Catalog key={query} initialFilter={query} />; break
     case 'product': page = <Product sku={param} profile={profile} />; break
+    case 'check': page = <ProductsCheck />; break
     case 'review': page = <Review profile={profile} />; break
     case 'noon-tools': page = <NoonTools tab={param || 'restock'} profile={profile} />; break
     case 'profit': page = <ProfitTools tab={param || 'campaign'} profile={profile} />; break

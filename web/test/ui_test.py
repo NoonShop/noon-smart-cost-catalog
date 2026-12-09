@@ -110,6 +110,32 @@ with sync_playwright() as pw:
     p.locator(".notify-table tr:has-text('موظف قال') input[aria-label^='يوصلني']").click(); wait_text(p, ".alert-ok", "اتكتم عندك")
     p.screenshot(path=f"{OUT}/53_notify_settings.png", full_page=True)
     # Settings → «صحة النظام»: every job, the next run, run now; sync from Odoo: request → running → finished
+    # «فحص المنتجات»: paste codes (SKU, partner SKU, barcode, one unknown) → worst first, filters, not found, export
+    p.goto(URL + "#/check"); p.wait_for_selector(".pc-input textarea")
+    p.fill(".pc-input textarea", "N40292817A\nbc-sh-400x2, 6290000000777 N81000X\nNOPE-123")
+    wait_text(p, ".pc-go .btn-primary", "افحص 5 كود"); p.click(".pc-go .btn-primary")
+    p.wait_for_selector(".pc-table tbody tr")
+    assert p.locator(".pc-table tbody tr").count() == 4, "4 products found"
+    assert "l-bad" in (p.locator(".pc-table tbody tr").first.get_attribute("class") or ""), "worst first"
+    wait_text(p, ".pc-missing summary", "1 كود"); p.click(".pc-missing summary"); wait_text(p, ".pc-codes", "NOPE-123")
+    wait_text(p, ".pc-table", "Partner BC-SH-400X2")
+    p.screenshot(path=f"{OUT}/55_products_check.png", full_page=True)
+    assert p.inner_text(".pc-tile.l-ok b") == "1" and p.inner_text(".pc-tile.l-bad b") == "2", "tiles add up"
+    p.click(".pc-tile.l-ok"); p.wait_for_function("document.querySelectorAll('.pc-table tbody tr').length === 1")
+    p.click(".pc-tile.l-ok"); p.wait_for_function("document.querySelectorAll('.pc-table tbody tr').length === 4")
+    with p.expect_download() as dl:
+        p.click("button:has-text('نزّل النتيجة Excel')")
+    assert dl.value.suggested_filename.startswith("products-check-")
+    p.click(".pc-table thead input[type=checkbox]"); wait_text(p, ".pc-bar", "اخترت 4")
+    p.click("button:has-text('ابعت المختار للفريق')"); p.wait_for_selector(".modal, [role=dialog]")
+    p.keyboard.press("Escape")
+    # a sheet: the codes column is found by its header
+    open("/tmp/check.csv", "w").write("الاسم,Barcode,qty\nشامبو,6281000000011,3\nمكواة,6290000000888,1\n")
+    p.goto(URL + "#/"); p.goto(URL + "#/check"); p.wait_for_selector(".pc-drop")
+    p.set_input_files(".pc-file input[type=file]", "/tmp/check.csv")
+    p.wait_for_selector(".pc-sheet select"); assert p.input_value(".pc-sheet select") == "1", "Barcode column picked"
+    wait_text(p, ".pc-go .btn-primary", "افحص 2 كود"); p.click(".pc-go .btn-primary")
+    p.wait_for_function("document.querySelectorAll('.pc-table tbody tr').length === 3")   # shared barcode → 2 products + 1
     p.goto(URL + "#/settings/health"); p.wait_for_selector(".sh-row")
     assert p.locator(".sh-row").count() == 5, "Noon full, Noon sales, Odoo, backup, e-mails"
     p.wait_for_selector(".sh-row:has-text('مبيعات نون'):has-text('8 ديسمبر')"); assert p.locator(".sh-row.t-warn:has-text('الإشعارات على الإيميل')").count() == 1
