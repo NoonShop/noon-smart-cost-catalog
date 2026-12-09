@@ -3,8 +3,8 @@
 begin read only;
 select quantity_source, count(*) products, count(*) filter (where quantity > 1) qty_gt1 from public.products group by 1 order by 1;
 select status, count(*) from public.pack_qty_reviews group by 1;
-select count(*) cost_alerts from public.cost_alerts(90);
 select set_config('request.jwt.claim.sub', (select id::text from public.profiles where role = 'admin' and active order by created_at limit 1), true);
+select count(*) cost_alerts from public.cost_alerts(90);
 \timing on
 create temp table _r as select public.products_check((select array_agg(sku) from (select sku from public.products order by id limit 1000) s)) j;
 \timing off
