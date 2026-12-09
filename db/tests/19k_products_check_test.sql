@@ -166,3 +166,32 @@ end $$;
 select set_config('request.jwt.claim.role', '', false);
 reset role;
 \echo 'products check tests passed'
+
+-- 0057: the last N days of Noon's data
+select set_config('request.jwt.claim.role', 'authenticated', false),
+       set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+do $$
+declare j jsonb := public.products_sales_days(array['ZCHK2', 'zchk4'], 60);
+begin
+  assert (j->>'to')::date = (select d from d) and (j->>'from')::date = (select d from d) - 59, 'ends on the last sales day';
+  assert (j->'rows'->'ZCHK2'->>'units')::int = 25 and (j->'rows'->'ZCHK4'->>'units')::int = 4, 'units: ' || j::text;
+end $$;
+select set_config('request.jwt.claim.role', '', false);
+reset role;
+\echo 'sales last days tests passed'
+-- 0057: the check still gives the same answers; a pieces change is not a cost alert
+select set_config('request.jwt.claim.role', 'authenticated', false),
+       set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+do $$
+declare j jsonb := public.products_check(array['ZCHK2', 'zchk3', '6290000000033']);
+begin
+  assert jsonb_array_length(j->'items') = 4, 'sku + barcode shared by 2: ' || jsonb_array_length(j->'items');
+  assert (select x->>'verdict' from jsonb_array_elements(j->'items') x where x->>'sku' = 'ZCHK2' limit 1) = 'good', 'same verdict';
+  assert (j->'rules'->>'low_days')::int = 10, 'low_days rule';
+  assert not exists (select 1 from public.cost_alerts(90) a where a.sku = 'ZPACK1'), 'pieces change is not a cost alert';
+end $$;
+select set_config('request.jwt.claim.role', '', false);
+reset role;
+\echo 'check v3 tests passed'
