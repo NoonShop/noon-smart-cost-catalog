@@ -67,7 +67,7 @@ with sync_playwright() as pw:
     p.wait_for_selector(".ov-hero .ov-big"); p.wait_for_selector(".ov-chart svg .bar-last")
     assert "30,210" in p.inner_text(".ov-big") and p.locator(".ov-chart svg g").count() == 30
     p.wait_for_function("document.querySelectorAll('.ov-rows .ov-row').length + document.querySelectorAll('.ov-clear .btn-link').length === 9")
-    assert p.locator(".ov-rows .ov-row").first.get_attribute("class").endswith("t-bad"), "the worst first"
+    assert p.locator(".ov-col.c-bad .ov-row").count() >= 2 and p.locator(".ov-strip .ov-fact").count() == 5, "urgent column + the facts strip"
     wait_text(p, ".overview", "مهام متأخرة"); wait_text(p, ".ov-movers", "أكبر نمو"); wait_text(p, ".ov-decisions", "تكلفة مثبتة")
     p.hover(".ov-chart svg g:nth-of-type(10)"); wait_text(p, ".ov-chart-foot", "قطعة")
     p.mouse.move(0, 0)

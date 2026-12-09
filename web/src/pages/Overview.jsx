@@ -135,35 +135,33 @@ export default function Overview({ profile }) {
         <SalesBars days={days} />
       </section>
 
-      <div className="ov-grid">
-        <section className="ov-panel ov-decisions" aria-labelledby="ov-dec">
-          <div className="ov-panel-head"><h2 id="ov-dec">محتاج قرار</h2><span>{open.length ? `${open.length} حاجة` : 'كله تمام'}</span></div>
-          <ul className="ov-rows">{open.map((x) => <Decision key={x.label} {...x} />)}</ul>
-          {clear.length > 0 && (
-            <p className="ov-clear"><span className="ov-ok">✓</span> مفيش: {clear.map((x, i) => <span key={x.label}>{i ? '، ' : ''}<button type="button" className="btn-link" onClick={() => go(x.to)}>{x.label}</button></span>)}</p>
-          )}
-        </section>
-
-        <div className="ov-side">
-          <section className="ov-panel" aria-labelledby="ov-stock">
-            <div className="ov-panel-head"><h2 id="ov-stock">المخزون في نون</h2></div>
-            <div className="ov-facts">
-              <Fact label="بالتكلفة" value={<>{n0(stock.value)}<small> ر.س</small></>} sub={`${count(stock.units)} قطعة${stock.no_cost ? ` · ${count(stock.no_cost)} من غير تكلفة` : ''}`} to="noon-tools/stock" />
-              <Fact label="محتاج توريد" value={n0(restock.out + restock.soon)} tone={restock.out ? 'bad' : ''}
-                sub={<><b>{count(restock.out)}</b> خلص · {count(restock.soon)} هيخلص</>} to="noon-tools/restock" />
-            </div>
-          </section>
-          <section className="ov-panel" aria-labelledby="ov-team">
-            <div className="ov-panel-head"><h2 id="ov-team">الفريق</h2><button type="button" className="btn-link" onClick={() => go('team/monitor')}>المتابعة</button></div>
-            <div className="ov-facts ov-facts-3">
-              <Fact label="مهام متأخرة" value={tasks.data ? n0(lateT) : '…'} tone={lateT ? 'bad' : ''} to="team/monitor" />
-              <Fact label="للمراجعة" value={n0(review)} tone={review ? 'warn' : ''} to="team/distribute" />
-              <Fact label="في الطابور" value={n0(queue)} to="team/distribute" />
-            </div>
-            <p className="ov-team-line">مفتوح {count(openT.length + openW.length)} · عندك {count(mine)}</p>
-          </section>
-        </div>
+      <div className="ov-strip" aria-label="المخزون والفريق">
+        <Fact label="المخزون في نون بالتكلفة" value={<>{n0(stock.value)}<small> ر.س</small></>} sub={`${count(stock.units)} قطعة${stock.no_cost ? ` · ${count(stock.no_cost)} من غير تكلفة` : ''}`} to="noon-tools/stock" />
+        <Fact label="محتاج توريد" value={n0(restock.out + restock.soon)} tone={restock.out ? 'bad' : ''} sub={<><b>{count(restock.out)}</b> خلص · {count(restock.soon)} هيخلص</>} to="noon-tools/restock" />
+        <Fact label="مهام متأخرة" value={tasks.data ? n0(lateT) : '…'} tone={lateT ? 'bad' : ''} sub={`مفتوح ${count(openT.length + openW.length)} · عندك ${count(mine)}`} to="team/monitor" />
+        <Fact label="للمراجعة" value={n0(review)} tone={review ? 'warn' : ''} sub="مهام وبنود مستنية اعتماد" to="team/distribute" />
+        <Fact label="في الطابور" value={n0(queue)} sub="بنود من غير توزيع" to="team/distribute" />
       </div>
+
+      <section className="ov-panel ov-decisions" aria-labelledby="ov-dec">
+        <div className="ov-panel-head"><h2 id="ov-dec">محتاج قرار</h2><span>{open.length ? `${open.length} حاجة` : 'كله تمام'}</span></div>
+        <div className="ov-cols">
+          {[['bad', 'عاجل'], ['warn', 'انتبه'], ['info', 'متابعة']].map(([tone, title]) => {
+            const list = open.filter((x) => x.tone === tone)
+            const done = tone === 'info' ? clear : []
+            return (
+              <div key={tone} className={`ov-col c-${tone}`}>
+                <h3 className="ov-col-head"><span className="ov-dot" aria-hidden="true" />{title}<span className="ov-col-n">{list.length || ''}</span></h3>
+                {list.length === 0 ? <p className="ov-col-empty"><span className="ov-ok">✓</span> مفيش حاجة هنا</p>
+                  : <ul className="ov-rows">{list.map((x) => <Decision key={x.label} {...x} />)}</ul>}
+                {done.length > 0 && (
+                  <p className="ov-clear"><span className="ov-ok">✓</span> مفيش: {done.map((x, i) => <span key={x.label}>{i ? '، ' : ''}<button type="button" className="btn-link" onClick={() => go(x.to)}>{x.label}</button></span>)}</p>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      </section>
 
       {(movers.up.length > 0 || movers.down.length > 0) && (
         <section className="ov-panel ov-movers" aria-label="أكبر نمو وتراجع">
