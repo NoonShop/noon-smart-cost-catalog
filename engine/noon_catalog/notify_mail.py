@@ -152,7 +152,15 @@ def main() -> int:
                         text = "\n\n".join(s["title"] + "\n" + "\n".join(f"- {x}" for x in s["lines"]) for s in secs)
                         batches.append((p["email"], "تقرير الفريق الأسبوعي", _page("الفريق الأسبوع ده", [_sections_html(secs)]), text, []))
 
+            def remember(sent_n: int, failed_n: int) -> None:   # «صحة النظام» in the site reads this
+                store.conn.execute(
+                    "insert into public.app_settings (key, value) values ('notify_last_run', %s::jsonb) "
+                    "on conflict (key) do update set value = excluded.value",
+                    (json.dumps({"at": datetime.now(CAIRO).isoformat(), "smtp": mailer.ready, "sent": sent_n,
+                                 "failed": failed_n, "waiting": 0 if mailer.ready else len(batches)}),))
+
             if not mailer.ready:
+                remember(0, 0)
                 print(f"ℹ️ الإيميل مش متظبط (SMTP) — {len(batches)} إيميل مستنيين، ولا حاجة اتعلّمت إنها اتبعتت.")
                 if any(b[4] for b in batches):
                     # the digest was claimed for today but not sent: let the next run (after SMTP is set) try again
@@ -168,6 +176,7 @@ def main() -> int:
                     failed += 1
             if done:
                 store._one("select public.notify_mark_emailed(%s::bigint[])", (done,))
+            remember(sent, failed)
     except (config.ConfigError, db.DatabaseError) as exc:
         print(f"❌ {exc}", file=sys.stderr)
         return 1

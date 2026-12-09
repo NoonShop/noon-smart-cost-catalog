@@ -6,7 +6,7 @@ name: Deploy Supabase functions
 on:
   push:
     branches: [main]
-    paths: ["supabase/functions/backup-now/**", "supabase/functions/noon-sync-product/**",
+    paths: ["supabase/functions/backup-now/**", "supabase/functions/noon-sync-product/**", "supabase/functions/run-job/**",
             ".github/workflows/supabase-functions.yml"]
   workflow_dispatch:
 
@@ -31,6 +31,6 @@ jobs:
           node-version: "22"
       # the function checks the signed-in user itself (like sync-odoo), so the gateway JWT check is off
       - run: |
-          for f in backup-now noon-sync-product; do
+          for f in backup-now noon-sync-product run-job; do
             npx --yes supabase@2 functions deploy "$f" --project-ref "$PROJECT_REF" --no-verify-jwt --use-api
           done
