@@ -3,12 +3,12 @@ name: Noon daily sync
 # Read-only from Noon: catalog, sales + Buy Box, FBN stock, orders, fees → the site's database.
 # Every day at 02:03 Cairo (00:03 UTC), or by hand: Actions → Noon daily sync → Run workflow.
 # Noon finishes a day's sales report hours after midnight, so the 02:00 run often stops a day short:
-# at 13:03 and 18:03 Cairo the sales and orders reports are read again (and growth / stagnation refreshed).
+# at 09:03 and 12:03 Cairo the sales and orders reports are read again (and growth / stagnation refreshed).
 on:
   schedule:
     - cron: "3 0 * * *"
-    - cron: "3 11 * * *"
-    - cron: "3 16 * * *"
+    - cron: "3 7 * * *"
+    - cron: "3 10 * * *"
   workflow_dispatch:
     inputs:
       only:
