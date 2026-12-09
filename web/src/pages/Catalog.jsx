@@ -21,7 +21,9 @@ export default function Catalog({ initialFilter = '' }) {
   const quick0 = QUICK.find((q) => q.key === initialFilter) || QUICK[0]
   // a link like #/catalog?growth=strong_growth or ?stagnation=high (from the dashboard) opens that filter
   const [k0, v0] = String(initialFilter || '').split('=')
-  const linked = v0 && ['growth', 'stagnation'].includes(k0) ? { [k0]: decodeURIComponent(v0) } : null
+  // …and ?status=no_barcode / ?cost=with (from the dashboard's catalog panel)
+  const linked = !v0 ? null : ['growth', 'stagnation', 'cost'].includes(k0) ? { [k0]: decodeURIComponent(v0) }
+    : k0 === 'status' ? { statuses: [decodeURIComponent(v0)] } : null
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
   const [quick, setQuick] = useState(quick0.key)
