@@ -1,0 +1,13 @@
+name: offers-probe
+on:
+  workflow_dispatch:
+    inputs:
+      urls: { description: 'Noon product page links, space separated', required: true }
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 engine/tools/offers_probe.py ${{ inputs.urls }}
