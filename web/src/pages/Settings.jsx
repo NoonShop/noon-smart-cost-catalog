@@ -4,7 +4,6 @@ import { ROLE, PERMISSIONS, ALL_PERMISSIONS, dateTime } from '../lib/format.js'
 import { useLoad, Loading, ErrorBox, Notice, Empty, go } from '../ui.jsx'
 import PricingSettings from './PricingSettings.jsx'
 import CheckRules from './CheckRules.jsx'
-import NoonContracts from './NoonContracts.jsx'
 import TeamSections from './TeamSections.jsx'
 import NotifySettings from './NotifySettings.jsx'
 import SystemHealth from './SystemHealth.jsx'
@@ -12,7 +11,7 @@ import './Settings.css'
 
 export default function Settings({ profile, tab }) {
   const isAdmin = profile.role === 'admin'
-  const tabs = [['pricing', 'التسعير'], ['contracts', 'عقود نون'], ['buyers', 'مشترو فريق Noon'], ['team', 'أقسام الفريق'], ['notify', 'الإشعارات'], ['health', 'صحة النظام'],
+  const tabs = [['pricing', 'التسعير'], ['buyers', 'مشترو فريق Noon'], ['team', 'أقسام الفريق'], ['notify', 'الإشعارات'], ['health', 'صحة النظام'],
     isAdmin ? ['users', 'المستخدمون والصلاحيات'] : ['access', 'صلاحياتك']]
   const active = tabs.some(([k]) => k === tab) ? tab : 'pricing'
   return (
@@ -25,7 +24,6 @@ export default function Settings({ profile, tab }) {
         ))}
       </div>
       {active === 'pricing' && <><PricingSettings isAdmin={isAdmin} /><CheckRules isAdmin={isAdmin} /></>}
-      {active === 'contracts' && <NoonContracts isAdmin={isAdmin} />}
       {active === 'buyers' && <Buyers isAdmin={isAdmin} />}
       {active === 'team' && <TeamSections />}
       {active === 'notify' && <NotifySettings />}

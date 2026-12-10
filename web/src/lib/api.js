@@ -206,12 +206,6 @@ export async function salesForPeriod(skus, period) {
   const rows = check(await sb.rpc('products_sales_range', { p_skus: skus, p_from: period.from, p_to: period.to })) || []
   return { from: period.from, to: period.to, rows: Object.fromEntries(rows.map((r) => [r.sku, r])) }
 }
-// Noon contracts and the lean of new products' categories (database 0059)
-export async function noonContracts() { return check(await sb.rpc('noon_contracts_info')) }
-export async function saveNoonContract(c) { return check(await sb.rpc('noon_contract_save', { p: c })) }
-export async function deleteNoonContract(id) { return check(await sb.rpc('noon_contract_delete', { p_id: id })) }
-export async function orderNoonContracts(ids) { return check(await sb.rpc('noon_contracts_order', { p_ids: ids })) }
-export async function saveListingLean(lean) { return check(await sb.rpc('listing_rules_save', { p_lean: lean })) }
 // the dashboard's «آخر التحديثات»: everything that ran in the last hours, on lanes (database 0054)
 export async function activityTimeline(hours = 24) {
   return check(await sb.rpc('activity_timeline', { p_hours: hours }))

@@ -1320,25 +1320,6 @@ export const productsCheck = (codes) => {
   items.sort((a, b) => rank[a.level] - rank[b.level])
   return delay({ target_pct: 20, sales_day: '2026-12-08', stock_from: '2026-11-29', rules: checkRulesMock, items, not_found: notFound.sort() })
 }
-let contractsMock = { lean: 'contracts', contracts: [
-  { id: 1, name: 'العقد الطبي', code: 'health', priority: 1, active: true, note: 'مستلزمات وأجهزة طبية وتغذية صحية', commission_pct: 25, rate_from_pricing: true, scope: [{ family: 'Health & Nutrition', product_type: null }] },
-  { id: 2, name: 'العقد المنزلي', code: 'home', priority: 2, active: true, note: 'التنظيف والحمام والمطبخ', commission_pct: 25, home_fixed: 3.5, valid_from: '2026-11-01', valid_to: '2027-01-01', rate_from_pricing: true,
-    scope: [{ family: 'Cleaning & Hygiene', product_type: null }, { family: 'Bath', product_type: null }] },
-], classes: { 'Health & Nutrition': ['First Aid', 'Medical Supplies & Equipment'], 'Baby Product': ['Hygiene Product', 'Baby Monitor'], 'Bath': ['Bath Accessories'], 'Cleaning & Hygiene': ['Laundry Care'] } }
-let contractSeq = 3
-const adminOnly = () => (role === 'admin' ? null : fail('المدير بس اللي يقدر يغير العقود'))
-export const noonContracts = () => delay(structuredClone(contractsMock))
-export const saveNoonContract = (c) => adminOnly() || (() => {
-  if (!c.name?.trim()) return fail('اكتب اسم العقد')
-  if (!c.scope?.length) return fail('اختار تصنيف واحد على الأقل يغطيه العقد')
-  if (c.id) Object.assign(contractsMock.contracts.find((x) => x.id === c.id), { ...c, commission_pct: c.code ? contractsMock.contracts.find((x) => x.id === c.id).commission_pct : (c.commission_pct === '' ? null : Number(c.commission_pct)) })
-  else contractsMock.contracts.push({ ...c, id: contractSeq++, code: null, priority: contractsMock.contracts.length + 1, active: true, rate_from_pricing: false, commission_pct: c.commission_pct === '' ? null : Number(c.commission_pct) })
-  return delay(structuredClone(contractsMock))
-})()
-export const deleteNoonContract = (id) => adminOnly() || (contractsMock.contracts.find((x) => x.id === id)?.code ? fail('العقد ده مربوط بحاسبة التسعير؛ تقدر توقفه بس')
-  : (contractsMock.contracts = contractsMock.contracts.filter((x) => x.id !== id), delay(structuredClone(contractsMock))))
-export const orderNoonContracts = (ids) => adminOnly() || (contractsMock.contracts = ids.map((id) => contractsMock.contracts.find((x) => x.id === id)), delay(structuredClone(contractsMock)))
-export const saveListingLean = (lean) => adminOnly() || (contractsMock.lean = lean, delay(structuredClone(contractsMock)))
 export const activityTimeline = (hours = 24) => {
   const t = Date.now(); const from = new Date(Math.floor(t / 36e5) * 36e5 - (hours - 1) * 36e5)
   const at = (h, m = 0) => new Date(t - h * 36e5 + m * 6e4).toISOString()

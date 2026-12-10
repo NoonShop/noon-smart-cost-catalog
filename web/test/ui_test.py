@@ -172,20 +172,6 @@ with sync_playwright() as pw:
     p.locator(".check-rules .cr-row:has-text('كويس لو') input").fill("25")
     p.click(".check-rules .btn-primary"); wait_text(p, ".check-rules .alert", "اتحفظت القواعد")
     p.locator(".check-rules").screenshot(path=f"{OUT}/57_check_rules.png")
-    # settings: Noon contracts (lean of new products' categories; add a contract with its categories, order, delete)
-    p.goto(URL + "#/settings/contracts"); p.wait_for_selector(".nc-list li")
-    assert p.locator(".nc-list li").count() == 2 and "العقد الطبي" in p.locator(".nc-list li").first.inner_text(), "medical first"
-    wait_text(p, ".nc-list", "عمولة 25% + 3.5 ر.س للقطعة")
-    p.click(".nc-add"); p.fill(".nc-form .field input", "عقد الأطفال")
-    p.locator(".nc-form .nc-fields input[type=number]").fill("12")
-    p.select_option(".nc-add-row select[aria-label='العائلة']", "Baby Product"); p.click(".nc-add-row .btn:has-text('ضيف التصنيف')")
-    wait_text(p, ".nc-form .nc-scope", "Baby Product (كله)")
-    p.click(".nc-form .btn-primary"); wait_text(p, ".noon-contracts .alert", "اتضاف عقد الأطفال")
-    assert p.locator(".nc-list li").count() == 3
-    p.click(".nc-list li:nth-child(3) button[aria-label='طلّع عقد الأطفال']"); wait_text(p, ".nc-list li:nth-child(2)", "عقد الأطفال")
-    p.locator(".noon-contracts").screenshot(path=f"{OUT}/58_noon_contracts.png")
-    p.click(".nc-list li:nth-child(2) .btn:has-text('امسح')"); p.wait_for_function("document.querySelectorAll('.nc-list li').length === 2")
-    p.click(".nc-lean label:nth-of-type(2) input"); wait_text(p, ".noon-contracts .alert", "أقرب تصنيف")
     p.goto(URL + "#/settings/health"); p.wait_for_selector(".sh-row")
     assert p.locator(".sh-row").count() == 5, "Noon full, Noon sales, Odoo, backup, e-mails"
     p.wait_for_selector(".sh-row:has-text('مبيعات نون'):has-text('8 ديسمبر')"); assert p.locator(".sh-row.t-warn:has-text('الإشعارات على الإيميل')").count() == 1
@@ -341,7 +327,7 @@ with sync_playwright() as pw:
     p.screenshot(path=f"{OUT}/08_exports.png")
     # settings
     p.goto(URL + "#/settings"); p.wait_for_selector(".pricing-settings")   # opens on the pricing tab
-    assert p.locator(".settings-tabs button").all_inner_texts() == ["التسعير", "عقود نون", "مشترو فريق Noon", "أقسام الفريق", "الإشعارات", "صحة النظام", "المستخدمون والصلاحيات"]
+    assert p.locator(".settings-tabs button").all_inner_texts() == ["التسعير", "مشترو فريق Noon", "أقسام الفريق", "الإشعارات", "صحة النظام", "المستخدمون والصلاحيات"]
     assert p.locator("h2:has-text('مشترو')").count() == 0 and p.locator("h2:has-text('المستخدمون')").count() == 0, "one section per tab"
     p.click(".settings-tabs button:has-text('المستخدمون')"); p.wait_for_selector("h2:has-text('المستخدمون والصلاحيات')")
     p.click("tr:has-text('new.member') button:has-text('تفعيل')"); p.wait_for_selector("text=تم تحديث")
