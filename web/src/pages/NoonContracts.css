@@ -1,0 +1,28 @@
+/* Settings → عقود نون */
+.noon-contracts > p { max-width: 78ch; }
+.nc-lean { border: 1px solid var(--line); border-radius: 10px; padding: .5rem .9rem .7rem; margin: .4rem 0 .9rem; display: flex; flex-direction: column; gap: .35rem; }
+.nc-lean legend { font-weight: 600; font-size: .88rem; padding: 0 .3rem; }
+.nc-lean label { display: flex; gap: .5rem; align-items: center; font-size: .86rem; }
+.nc-list { list-style: none; margin: .6rem 0; padding: 0; display: flex; flex-direction: column; gap: .6rem; }
+.nc-list li { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr) auto; gap: .8rem; align-items: start; padding: .75rem .9rem;
+  border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.nc-list li.off { opacity: .6; background: #fafbfc; }
+.nc-order { display: flex; flex-direction: column; align-items: center; gap: .1rem; }
+.nc-n { width: 1.7rem; height: 1.7rem; border-radius: 50%; background: var(--accent); color: var(--ink); font-weight: 700; display: grid; place-items: center; font-size: .85rem; }
+.nc-order .btn-link { padding: 0; font-size: .7rem; line-height: 1; }
+.nc-title { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.nc-rate { font-size: .8rem; background: #f1f4f8; border-radius: 999px; padding: .05rem .55rem; }
+.nc-scope { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .4rem; }
+.chip-static { display: inline-flex; align-items: center; gap: .3rem; font-size: .76rem; background: #f4f5f7; border: 1px solid var(--line); border-radius: 999px; padding: .1rem .55rem; direction: ltr; }
+.chip-static button { border: 0; background: none; cursor: pointer; font-size: .9rem; line-height: 1; color: var(--muted); padding: 0; }
+.nc-actions { display: flex; gap: .3rem; flex-wrap: wrap; justify-content: flex-end; }
+.nc-actions .danger { color: var(--bad); }
+.nc-add { margin-top: .2rem; }
+.nc-form { margin-top: .8rem; padding: .9rem; border: 1px dashed var(--line-strong); border-radius: 10px; background: #fcfcfd; }
+.nc-form h3 { margin: 0 0 .6rem; font-size: .95rem; }
+.nc-fields { display: grid; grid-template-columns: minmax(10rem, 1fr) 8rem minmax(12rem, 2fr); gap: .7rem; }
+.nc-pick { margin: .8rem 0; }
+.nc-pick-label { font-size: .85rem; font-weight: 600; }
+.nc-add-row { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .5rem; }
+.nc-add-row select { font: inherit; font-size: .84rem; padding: .3rem .5rem; border: 1px solid var(--line-strong); border-radius: 6px; max-width: 18rem; }
+@media (max-width: 720px) { .nc-fields { grid-template-columns: 1fr; } .nc-list li { grid-template-columns: 2rem 1fr; } .nc-actions { grid-column: 1 / -1; justify-content: flex-start; } }
