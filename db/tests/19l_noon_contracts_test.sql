@@ -8,3 +8,10 @@ begin
   assert not exists (select 1 from public.app_settings where key = 'listing_rules'), 'setting gone';
 end $$;
 \echo 'noon contracts removed'
+-- 0061: the duplicate fees index is gone, the one the product page reads stays
+do $$
+begin
+  assert to_regclass('public.noon_item_fees_sku_idx') is null, 'old index gone';
+  assert to_regclass('public.noon_item_fees_usku_date_idx') is not null, 'the used one stays';
+end $$;
+\echo 'fees index tests passed'
