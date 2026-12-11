@@ -1,5 +1,13 @@
-# The site and its API on one domain; HTTPS certificate from Let's Encrypt is automatic.
-{$SITE_DOMAIN} {
+# The site and its API on one domain.
+# Server of its own: SITE_ADDRESS = the domain → Caddy gets the HTTPS certificate automatically.
+# Behind HestiaCP:   SITE_ADDRESS = :80        → Hestia's nginx does HTTPS and passes requests here.
+{
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+{$SITE_ADDRESS} {
 	encode zstd gzip
 
 	@api path /auth/v1/* /rest/v1/* /functions/v1/* /storage/v1/* /realtime/v1/* /graphql/v1
@@ -20,7 +28,6 @@
 
 	header {
 		-Server
-		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
 	}

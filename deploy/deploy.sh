@@ -25,7 +25,7 @@ if [ -f "$ROOT/runtime.env" ]; then
 fi
 
 # 2. our compose layer + Caddy config
-cp "$ROOT/deploy/docker-compose.noon.yml" "$SB/docker-compose.noon.yml"
+cp "$ROOT"/deploy/docker-compose.noon*.yml "$SB/"
 install -D -m 644 "$ROOT/deploy/Caddyfile" "$SB/volumes/noon/Caddyfile"
 
 # 3. edge functions (keep the official router "main"; replace ours)
@@ -42,15 +42,29 @@ docker compose up -d --remove-orphans
 docker compose restart functions
 docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile || docker compose restart caddy
 
-# 5. check
-domain=$(grep '^SITE_DOMAIN=' .env | cut -d= -f2- | tr -d "'")
-anon=$(grep '^ANON_KEY=' .env | cut -d= -f2- | tr -d "'")
+# 5. check: the catalog itself first, then the public address
+envv() { grep "^$1=" .env | tail -1 | cut -d= -f2- | tr -d "'"; }
+domain=$(envv SITE_DOMAIN); anon=$(envv ANON_KEY); mode=$(envv DEPLOY_MODE)
+if [ "$mode" = hestia ]; then
+  base="http://127.0.0.1:$(envv NOON_HTTP_PORT)"; host=(-H "Host: $domain")
+else
+  base="https://$domain"; host=()
+fi
+ok=no
 for i in $(seq 1 30); do
-  if curl -fsS -o /dev/null "https://$domain/auth/v1/health" -H "apikey: $anon"; then
-    curl -fsS -o /dev/null "https://$domain/" && { echo "OK: https://$domain"; exit 0; }
-  fi
+  if curl -fsS -o /dev/null "${host[@]}" "$base/auth/v1/health" -H "apikey: $anon" \
+     && curl -fsS -o /dev/null "${host[@]}" "$base/"; then ok=yes; break; fi
   sleep 5
 done
-echo "Site did not answer on https://$domain — check DNS and: docker compose ps / docker compose logs caddy"
-docker compose ps
-exit 1
+if [ "$ok" != yes ]; then
+  echo "The catalog did not answer on $base"; docker compose ps; docker compose logs --tail=30 caddy api-gw auth rest
+  exit 1
+fi
+echo "OK: catalog running ($base)"
+if [ "$mode" = hestia ]; then
+  if curl -fsS -o /dev/null --max-time 15 "https://$domain/auth/v1/health" -H "apikey: $anon"; then
+    echo "OK: https://$domain"
+  else
+    echo "::warning::The catalog runs, but https://$domain does not answer yet — check its DNS and SSL in Hestia (WEB → $domain)"
+  fi
+fi

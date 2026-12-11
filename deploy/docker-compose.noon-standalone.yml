@@ -1,0 +1,7 @@
+# Server of its own: Caddy answers the internet on 80/443 and gets the HTTPS certificate itself.
+services:
+  caddy:
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"

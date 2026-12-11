@@ -1,0 +1,6 @@
+# Shared server with HestiaCP: Hestia's nginx owns 80/443 and the certificate, and passes the domain
+# to Caddy on this local port (template written by server-setup.sh). Nothing here is reachable from outside.
+services:
+  caddy:
+    ports:
+      - "127.0.0.1:${NOON_HTTP_PORT:-8090}:80"

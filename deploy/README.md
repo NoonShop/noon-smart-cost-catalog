@@ -22,8 +22,20 @@
 
 ## المطلوب في السيرفر
 
-- Ubuntu 22.04 أو 24.04 (أو Debian 12)، و**4 GB رام على الأقل**، و40 GB مساحة
-- دومين أو ساب دومين (مثلًا `catalog.example.com`)، وسجل **A** بيشاور على IP السيرفر
+- Ubuntu 22.04 أو 24.04 (أو Debian 12)، وفيه **حوالي 2 GB رام فاضية**، و10 GB مساحة
+- دومين أو ساب دومين، وسجل **A** بيشاور على IP السيرفر
+
+### نوعين سيرفر، والسكريبت بيعرف لوحده هو أنهي واحد
+- **سيرفر لوحده:** Caddy بياخد البورتات 80 و 443 ويطلّع شهادة HTTPS بنفسه، والفايروول بيتقفل على 22 و 80 و 443.
+- **سيرفر مشترك عليه HestiaCP**:
+  - Hestia بتفضل ماسكة البورتات 80 و 443 والمواقع والإيميلات والفايروول، ومفيش حاجة منهم بتتلمس.
+  - السكريبت بيضيف الدومين في Hestia بقالب اسمه `noon-catalog`، والقالب بيوصّل الدومين بالكتالوج على `127.0.0.1:8090`.
+  - شهادة Let's Encrypt بتتطلب من Hestia نفسها.
+
+### في الحالتين
+- **Swap بـ 4 GB:** بيتعمل لو السيرفر مفيهوش.
+- **الأجزاء اللي بتشتغل:** قاعدة البيانات، وتسجيل الدخول، والـ API، والدوال بس.
+- **حد أقصى للرام:** كل جزء له حد. لو حصل ضغط، الكتالوج هو اللي يبطّأ، مش باقي السيرفر.
 
 ## الخطوات
 
@@ -33,17 +45,18 @@
 curl -fsSL https://raw.githubusercontent.com/NoonShop/noon-smart-cost-catalog/main/deploy/server-setup.sh -o server-setup.sh
 ```
 ```bash
-sudo bash server-setup.sh catalog.example.com
+sudo bash server-setup.sh system.example.com
 ```
-(حط الدومين بتاعك بدل `catalog.example.com`.)
 
 السكريبت هيعمل الآتي:
-- يسطّب Docker و Supabase
+- يسطّب Supabase
 - يولّد كل المفاتيح وكلمات السر
 - يعمل مستخدم `deploy` خاص بـ GitHub
-- يقفل الفايروول على البورتات 22 و 80 و 443 بس
+- يجهّز الدومين
 
 وفي الآخر هيطبعلك القيم اللي هتحطها في GitHub.
+
+لو حاجة مشغولة على السيرفر، زي بورت أو حاويات بنفس الأسماء، السكريبت بيقف من غير ما يغيّر حاجة.
 
 ### 2) الإعدادات في GitHub
 افتح **Settings → Secrets and variables → Actions**.
@@ -83,11 +96,20 @@ sudo bash server-setup.sh catalog.example.com
 ## بعد كده
 - **أي push على `main`** فيه تعديل في `web/` أو `supabase/functions/` أو `deploy/` بيتنشر على السيرفر لوحده.
 - **Migration جديدة:** نفس الطريقة القديمة، **Actions → Apply database migration**، وهتشتغل على السيرفر من خلال النفق.
-- **لوحة Supabase (Studio):** مقفولة على الإنترنت. عشان تفتحها، شغّل الأمر ده من جهازك:
-  ```bash
-  ssh -L 3000:127.0.0.1:3000 deploy@<IP السيرفر>
-  ```
-  وبعدها افتح `http://localhost:3000`.
+- **لوحة Supabase (Studio):** مطفية عشان توفر رام، ومقفولة على الإنترنت. عشان تفتحها:
+  1. شغّلها على السيرفر:
+     ```bash
+     cd /opt/noon-catalog/supabase && docker compose --profile studio up -d
+     ```
+  2. من جهازك، افتح نفق SSH:
+     ```bash
+     ssh -L 3010:127.0.0.1:3010 root@<IP السيرفر>
+     ```
+  3. افتح `http://localhost:3010`.
+  4. لما تخلص، اقفلها تاني:
+     ```bash
+     cd /opt/noon-catalog/supabase && docker compose stop studio meta
+     ```
 - **الحالة واللوجات على السيرفر:**
   ```bash
   cd /opt/noon-catalog/supabase && docker compose ps
