@@ -28,7 +28,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      OLD: ${{ secrets.OLD_DATABASE_URL }}
+      OLD_SECRET: ${{ secrets.OLD_DATABASE_URL }}
+      CURRENT: ${{ secrets.DATABASE_URL }}
       NEW: ${{ secrets.SERVER_DATABASE_URL }}
     steps:
       - uses: actions/checkout@v4
@@ -41,7 +42,19 @@ jobs:
 
       - name: Check settings
         run: |
-          [ -n "$OLD" ] || { echo "::error::OLD_DATABASE_URL secret is missing"; exit 1; }
+          # the cloud database: OLD_DATABASE_URL if it is a valid link, else today's DATABASE_URL (still the cloud before the switch)
+          is_url() { [[ "$1" =~ ^postgres(ql)?://[^[:space:]]+@[^[:space:]]+$ ]]; }
+          old=$(printf '%s' "$OLD_SECRET" | tr -d '\r' | xargs)
+          if is_url "$old" && [[ "$old" != *"@127.0.0.1:15432/"* ]]; then
+            echo "Cloud database: OLD_DATABASE_URL"
+          elif cur=$(printf '%s' "$CURRENT" | tr -d '\r' | xargs) && is_url "$cur" && [[ "$cur" != *"@127.0.0.1:15432/"* ]]; then
+            [ -n "$OLD_SECRET" ] && echo "::warning::OLD_DATABASE_URL is not a valid postgresql:// link — using DATABASE_URL (the cloud) instead"
+            old="$cur"; echo "Cloud database: DATABASE_URL"
+          else
+            echo "::error::No cloud database link: put the Supabase Session pooler link in OLD_DATABASE_URL"; exit 1
+          fi
+          echo "::add-mask::$old"
+          echo "OLD=$old" >> "$GITHUB_ENV"
           [ -n "$NEW" ] || { echo "::error::SERVER_DATABASE_URL secret is missing"; exit 1; }
 
       - name: PostgreSQL 17 client
