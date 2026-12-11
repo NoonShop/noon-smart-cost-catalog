@@ -1,0 +1,3 @@
+# Cloudflare Pages only (the old address noon-smart-cost-catalog.pages.dev): the catalog moved to our own server.
+# Every page goes there; the #/... part of the link is kept by the browser. Our server (Caddy) ignores this file.
+/*  https://system.usamaselim.com/:splat  301
