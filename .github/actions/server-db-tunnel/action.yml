@@ -32,7 +32,11 @@ runs:
       run: |
         if [ -z "$HOST" ]; then echo "No SERVER_HOST — no tunnel (DATABASE_URL used as is)"; exit 0; fi
         install -d -m 700 ~/.ssh
-        printf '%s\n' "$KEY" > ~/.ssh/catalog_server && chmod 600 ~/.ssh/catalog_server
+        # the key may be pasted as-is or as one base64 line (sudo base64 -w0 /opt/noon-catalog/github-deploy-key)
+        k=$(printf '%s' "$KEY" | tr -d '\r')
+        case "$k" in *"BEGIN OPENSSH PRIVATE KEY"*) printf '%s\n' "$k" ;; *) printf '%s' "$k" | tr -d ' \n' | base64 -d ;; esac > ~/.ssh/catalog_server
+        chmod 600 ~/.ssh/catalog_server
+        ssh-keygen -y -f ~/.ssh/catalog_server >/dev/null || { echo "::error::SERVER_SSH_KEY is not a valid key — paste the output of: sudo base64 -w0 /opt/noon-catalog/github-deploy-key"; exit 1; }
         if [ -n "$KNOWN" ]; then printf '%s\n' "$KNOWN" >> ~/.ssh/known_hosts; else ssh-keyscan -t ed25519 "$HOST" >> ~/.ssh/known_hosts 2>/dev/null; fi
         if (exec 3<>/dev/tcp/127.0.0.1/15432) 2>/dev/null; then echo "Tunnel already open"; exit 0; fi
         ssh -i ~/.ssh/catalog_server -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
