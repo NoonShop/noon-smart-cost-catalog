@@ -1,0 +1,110 @@
+name: Deploy to server
+
+# Builds the site and ships it, the Edge Functions and deploy/ to our own server, then runs deploy/deploy.sh there.
+# Runs on every push to main that touches them, or by hand: Actions → Deploy to server → Run workflow.
+# Needs: vars SITE_DOMAIN, SERVER_ANON_KEY; secrets SERVER_HOST, SERVER_USER, SERVER_SSH_KEY, SERVER_KNOWN_HOSTS
+# (all printed by deploy/server-setup.sh). Does nothing until SERVER_HOST is set. Guide: deploy/README.md
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", "supabase/functions/**", "deploy/**", ".github/workflows/deploy-server.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-server
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: server
+      url: https://${{ vars.SITE_DOMAIN }}
+    env:
+      SERVER_HOST: ${{ secrets.SERVER_HOST }}
+      SERVER_USER: ${{ secrets.SERVER_USER || 'deploy' }}
+    steps:
+      - name: Check settings
+        id: check
+        env:
+          SITE_DOMAIN: ${{ vars.SITE_DOMAIN }}
+          ANON: ${{ vars.SERVER_ANON_KEY }}
+          KEY: ${{ secrets.SERVER_SSH_KEY }}
+        run: |
+          if [ -z "$SERVER_HOST" ]; then
+            echo "::notice::No SERVER_HOST secret yet — nothing to deploy (see deploy/README.md)"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          for v in SITE_DOMAIN ANON KEY; do [ -n "${!v}" ] || { echo "::error::$v is missing — see deploy/README.md"; exit 1; }; done
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.skip == 'false'
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.skip == 'false'
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build the site
+        if: steps.check.outputs.skip == 'false'
+        working-directory: web
+        env:
+          VITE_SUPABASE_URL: https://${{ vars.SITE_DOMAIN }}
+          VITE_SUPABASE_KEY: ${{ vars.SERVER_ANON_KEY }}
+        run: |
+          npm ci
+          npm run build
+
+      - name: SSH
+        if: steps.check.outputs.skip == 'false'
+        env:
+          KEY: ${{ secrets.SERVER_SSH_KEY }}
+          KNOWN: ${{ secrets.SERVER_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/catalog_server && chmod 600 ~/.ssh/catalog_server
+          if [ -n "$KNOWN" ]; then printf '%s\n' "$KNOWN" >> ~/.ssh/known_hosts; else ssh-keyscan -t ed25519 "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null; fi
+          printf 'Host server\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/catalog_server\n  BatchMode yes\n' "$SERVER_HOST" "$SERVER_USER" > ~/.ssh/config
+
+      - name: Copy files
+        if: steps.check.outputs.skip == 'false'
+        run: |
+          rsync -az --delete web/dist/ server:/opt/noon-catalog/site/
+          rsync -az --delete --exclude '*_test.ts' supabase/functions/ server:/opt/noon-catalog/functions-src/
+          rsync -az --delete deploy/ server:/opt/noon-catalog/deploy/
+
+      - name: Send settings from secrets
+        if: steps.check.outputs.skip == 'false'
+        env:
+          GITHUB_TOKEN_FOR_FUNCTIONS: ${{ secrets.FUNCTIONS_GITHUB_TOKEN }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+        run: |
+          from_email=$(printf '%s' "$SMTP_FROM" | grep -oE '[^<> ]+@[^<> ]+' | head -1 || true)
+          {
+            echo "GITHUB_REPO=${{ github.repository }}"
+            echo "GITHUB_TOKEN=$GITHUB_TOKEN_FOR_FUNCTIONS"
+            echo "SMTP_HOST=$SMTP_HOST"
+            echo "SMTP_PORT=$SMTP_PORT"
+            echo "SMTP_USER=$SMTP_USER"
+            echo "SMTP_PASS=$SMTP_PASSWORD"
+            echo "SMTP_ADMIN_EMAIL=$from_email"
+            echo "SMTP_SENDER_NAME=Noon Smart Cost Catalog"
+          } | ssh server 'umask 077; cat > /opt/noon-catalog/runtime.env'
+
+      - name: Deploy on the server
+        if: steps.check.outputs.skip == 'false'
+        run: ssh server 'bash /opt/noon-catalog/deploy/deploy.sh'
+
+      - name: Summary
+        if: steps.check.outputs.skip == 'false'
+        run: echo "# ✅ اتنشر على https://${{ vars.SITE_DOMAIN }}" >> "$GITHUB_STEP_SUMMARY"

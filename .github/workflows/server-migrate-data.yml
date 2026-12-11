@@ -1,0 +1,100 @@
+name: Move data to server (one time)
+
+# ONE-TIME copy of the live data from the Supabase cloud project to our own server:
+#   - auth.users + auth.identities  (same accounts and passwords; everyone just signs in again)
+#   - the whole public schema       (tables, data, functions, rules, permissions, history)
+#   - the triggers our migrations put on auth.users
+# Reads the cloud database only. Refuses to run if the server already has tables in public.
+# By hand only: Actions → Move data to server (one time) → Run workflow → type MOVE.
+# Needs secrets: OLD_DATABASE_URL (the Supabase cloud connection string = today's DATABASE_URL)
+#                SERVER_HOST, SERVER_USER, SERVER_SSH_KEY, SERVER_KNOWN_HOSTS, SERVER_DATABASE_URL
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type MOVE to copy the cloud data to the server"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-migrate
+  cancel-in-progress: false
+
+jobs:
+  move:
+    if: inputs.confirm == 'MOVE'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      OLD: ${{ secrets.OLD_DATABASE_URL }}
+      NEW: ${{ secrets.SERVER_DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/server-db-tunnel
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          user: ${{ secrets.SERVER_USER }}
+          ssh-key: ${{ secrets.SERVER_SSH_KEY }}
+          known-hosts: ${{ secrets.SERVER_KNOWN_HOSTS }}
+
+      - name: Check settings
+        run: |
+          [ -n "$OLD" ] || { echo "::error::OLD_DATABASE_URL secret is missing"; exit 1; }
+          [ -n "$NEW" ] || { echo "::error::SERVER_DATABASE_URL secret is missing"; exit 1; }
+
+      - name: PostgreSQL 17 client
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -q postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+      - name: Server must be empty
+        run: |
+          n=$(psql "$NEW" -X -tAc "select count(*) from pg_tables where schemaname='public'")
+          u=$(psql "$NEW" -X -tAc "select count(*) from auth.users")
+          echo "server: $n public tables, $u users"
+          if [ "$n" != 0 ] || [ "$u" != 0 ]; then echo "::error::The server database already has data — refusing to overwrite"; exit 1; fi
+
+      - name: Dump the cloud database (read-only)
+        run: |
+          pg_dump "$OLD" --format=custom --no-owner --schema=public --file=public.dump
+          pg_dump "$OLD" --format=custom --no-owner --no-privileges --data-only \
+            --table=auth.users --table=auth.identities --file=auth.dump
+          psql "$OLD" -X -tA -c "select pg_get_triggerdef(t.oid) || ';' from pg_trigger t
+                                 where t.tgrelid = 'auth.users'::regclass and not t.tgisinternal
+                                   and t.tgfoid::regprocedure::text not like 'auth.%'" > auth_triggers.sql
+          echo "triggers on auth.users:"; cat auth_triggers.sql
+          psql "$OLD" -X -tA -c "select tablename from pg_tables where schemaname='public' order by 1" > tables.txt
+
+      - name: Restore on the server
+        run: |
+          pg_restore --list public.dump | grep -vE ' SCHEMA - public | COMMENT - SCHEMA public ' > public.list
+          pg_restore -d "$NEW" --no-owner --exit-on-error auth.dump
+          pg_restore -d "$NEW" --no-owner --exit-on-error --use-list=public.list public.dump
+          psql "$NEW" -X -v ON_ERROR_STOP=1 -f auth_triggers.sql
+          psql "$NEW" -X -q -c "notify pgrst, 'reload schema'"
+
+      - name: Compare
+        run: |
+          psql "$NEW" -X -q -c "analyze"
+          diff=0
+          {
+            echo "# نقل البيانات للسيرفر"
+            echo ""
+            echo "| الجدول | Supabase | السيرفر |"
+            echo "|---|---|---|"
+            while read -r t; do
+              n=$(psql "$OLD" -X -tAc "select count(*) from public.\"$t\"")
+              m=$(psql "$NEW" -X -tAc "select count(*) from public.\"$t\"")
+              [ "$n" = "$m" ] && mark="✅" || { mark="❌"; diff=1; }
+              echo "| $t | $n | $m $mark |"
+            done < tables.txt
+            echo ""
+            echo "المستخدمين: $(psql "$OLD" -X -tAc 'select count(*) from auth.users') ← $(psql "$NEW" -X -tAc 'select count(*) from auth.users')"
+          } >> "$GITHUB_STEP_SUMMARY"
+          # the cloud keeps changing until the switch, so a small difference is a warning, not a failure
+          [ "$diff" = 0 ] || echo "::warning::Some row counts differ — see the summary"

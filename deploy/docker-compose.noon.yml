@@ -1,0 +1,48 @@
+# Layered on the official self-hosted Supabase docker-compose.yml (COMPOSE_FILE in .env).
+# Copied to /opt/noon-catalog/supabase by deploy.sh — edit it here, not on the server.
+#
+# Public:   Caddy on 80/443 → the site (/opt/noon-catalog/site) + the Supabase API paths on the same domain.
+# Private:  database on 127.0.0.1:54322 and Studio on 127.0.0.1:3000 — reachable only through SSH.
+services:
+  api-gw:
+    ports: !reset []
+
+  supavisor:
+    ports: !reset []
+
+  db:
+    ports:
+      - "127.0.0.1:54322:5432"
+
+  studio:
+    ports:
+      - "127.0.0.1:3000:3000"
+
+  functions:
+    environment:
+      # Used by run-job / backup-now / sync-odoo / noon-sync-product to start GitHub Actions workflows
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      GITHUB_REPO: ${GITHUB_REPO:-NoonShop/noon-smart-cost-catalog}
+
+  caddy:
+    container_name: noon-caddy
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    depends_on:
+      api-gw:
+        condition: service_healthy
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN}
+    volumes:
+      - ./volumes/noon/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../site:/srv/site:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

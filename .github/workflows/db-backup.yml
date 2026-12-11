@@ -40,6 +40,12 @@ jobs:
       TRIGGER: ${{ github.event_name == 'schedule' && 'scheduled' || 'manual' }}
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/server-db-tunnel
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          user: ${{ secrets.SERVER_USER }}
+          ssh-key: ${{ secrets.SERVER_SSH_KEY }}
+          known-hosts: ${{ secrets.SERVER_KNOWN_HOSTS }}
 
       - name: Check settings
         run: |

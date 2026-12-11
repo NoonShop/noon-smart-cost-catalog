@@ -1,0 +1,41 @@
+name: Server database tunnel
+description: >
+  Opens an SSH tunnel to the catalog server's database (server 127.0.0.1:54322 → runner 127.0.0.1:15432),
+  so DATABASE_URL can be postgresql://postgres:<password>@127.0.0.1:15432/postgres.
+  The database is never open to the internet. Does nothing when no server is configured (SERVER_HOST empty).
+inputs:
+  host:
+    description: SERVER_HOST secret
+    required: false
+    default: ""
+  user:
+    description: SERVER_USER secret
+    required: false
+    default: deploy
+  ssh-key:
+    description: SERVER_SSH_KEY secret
+    required: false
+    default: ""
+  known-hosts:
+    description: SERVER_KNOWN_HOSTS secret (empty = trust the key the server shows now)
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        HOST: ${{ inputs.host }}
+        USER_NAME: ${{ inputs.user }}
+        KEY: ${{ inputs.ssh-key }}
+        KNOWN: ${{ inputs.known-hosts }}
+      run: |
+        if [ -z "$HOST" ]; then echo "No SERVER_HOST — no tunnel (DATABASE_URL used as is)"; exit 0; fi
+        install -d -m 700 ~/.ssh
+        printf '%s\n' "$KEY" > ~/.ssh/catalog_server && chmod 600 ~/.ssh/catalog_server
+        if [ -n "$KNOWN" ]; then printf '%s\n' "$KNOWN" >> ~/.ssh/known_hosts; else ssh-keyscan -t ed25519 "$HOST" >> ~/.ssh/known_hosts 2>/dev/null; fi
+        if (exec 3<>/dev/tcp/127.0.0.1/15432) 2>/dev/null; then echo "Tunnel already open"; exit 0; fi
+        ssh -i ~/.ssh/catalog_server -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
+            -f -N -L 127.0.0.1:15432:127.0.0.1:54322 "$USER_NAME@$HOST"
+        for i in $(seq 1 20); do (exec 3<>/dev/tcp/127.0.0.1/15432) 2>/dev/null && { echo "Tunnel open"; exit 0; }; sleep 1; done
+        echo "::error::Could not open the database tunnel to the server"; exit 1

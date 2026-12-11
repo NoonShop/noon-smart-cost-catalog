@@ -32,6 +32,12 @@ jobs:
         working-directory: engine
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/server-db-tunnel
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          user: ${{ secrets.SERVER_USER }}
+          ssh-key: ${{ secrets.SERVER_SSH_KEY }}
+          known-hosts: ${{ secrets.SERVER_KNOWN_HOSTS }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
