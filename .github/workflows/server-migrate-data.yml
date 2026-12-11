@@ -112,8 +112,9 @@ jobs:
 
       - name: Restore on the server
         run: |
-          pg_restore --list public.dump | grep -vE ' SCHEMA - public | COMMENT - SCHEMA public | ACL - SCHEMA public ' > public.list
+          pg_restore --list public.dump | grep -vE ' SCHEMA - public | COMMENT - SCHEMA public | ACL - SCHEMA public | DEFAULT ACL ' > public.list
           pg_restore -d "$NEW" --no-owner --single-transaction auth.dump
+          echo "left out (Supabase sets these itself):"; pg_restore --list public.dump | grep -E ' DEFAULT ACL | SCHEMA - public | ACL - SCHEMA public ' || true
           pg_restore -d "$NEW" --no-owner --single-transaction --use-list=public.list public.dump
           psql "$NEW" -X -v ON_ERROR_STOP=1 -f auth_triggers.sql
           psql "$NEW" -X -q -c "notify pgrst, 'reload schema'"
