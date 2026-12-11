@@ -31,14 +31,14 @@ jobs:
       - name: Check settings
         id: check
         env:
-          SITE_DOMAIN: ${{ vars.SITE_DOMAIN }}
-          ANON: ${{ vars.SERVER_ANON_KEY }}
+          SITE_DOMAIN: ${{ vars.SITE_DOMAIN || secrets.SITE_DOMAIN }}
+          ANON: ${{ vars.SERVER_ANON_KEY || secrets.SERVER_ANON_KEY }}
           KEY: ${{ secrets.SERVER_SSH_KEY }}
         run: |
           if [ -z "$SERVER_HOST" ]; then
             echo "::notice::No SERVER_HOST secret yet — nothing to deploy (see deploy/README.md)"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          for v in SITE_DOMAIN ANON KEY; do [ -n "${!v}" ] || { echo "::error::$v is missing — see deploy/README.md"; exit 1; }; done
+          for v in SITE_DOMAIN ANON KEY; do [ -n "${!v}" ] || { echo "::error::$v is missing (Settings → Secrets and variables → Actions) — see the deploy guide"; exit 1; }; done
           echo "skip=false" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v4
@@ -55,8 +55,8 @@ jobs:
         if: steps.check.outputs.skip == 'false'
         working-directory: web
         env:
-          VITE_SUPABASE_URL: https://${{ vars.SITE_DOMAIN }}
-          VITE_SUPABASE_KEY: ${{ vars.SERVER_ANON_KEY }}
+          VITE_SUPABASE_URL: https://${{ vars.SITE_DOMAIN || secrets.SITE_DOMAIN }}
+          VITE_SUPABASE_KEY: ${{ vars.SERVER_ANON_KEY || secrets.SERVER_ANON_KEY }}
         run: |
           npm ci
           npm run build
@@ -107,4 +107,4 @@ jobs:
 
       - name: Summary
         if: steps.check.outputs.skip == 'false'
-        run: echo "# ✅ اتنشر على https://${{ vars.SITE_DOMAIN }}" >> "$GITHUB_STEP_SUMMARY"
+        run: echo "# ✅ اتنشر على السيرفر" >> "$GITHUB_STEP_SUMMARY"
