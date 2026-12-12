@@ -39,7 +39,13 @@ runs:
         ssh-keygen -y -f ~/.ssh/catalog_server >/dev/null || { echo "::error::SERVER_SSH_KEY is not a valid key — paste the output of: sudo base64 -w0 /opt/noon-catalog/github-deploy-key"; exit 1; }
         if [ -n "$KNOWN" ]; then printf '%s\n' "$KNOWN" >> ~/.ssh/known_hosts; else ssh-keyscan -t ed25519 "$HOST" >> ~/.ssh/known_hosts 2>/dev/null; fi
         if (exec 3<>/dev/tcp/127.0.0.1/15432) 2>/dev/null; then echo "Tunnel already open"; exit 0; fi
-        ssh -i ~/.ssh/catalog_server -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
-            -f -N -L 127.0.0.1:15432:127.0.0.1:54322 "$USER_NAME@$HOST"
-        for i in $(seq 1 20); do (exec 3<>/dev/tcp/127.0.0.1/15432) 2>/dev/null && { echo "Tunnel open"; exit 0; }; sleep 1; done
-        echo "::error::Could not open the database tunnel to the server"; exit 1
+        # the server sometimes doesn't answer on port 22 for a moment (seen 3 of 15 runs on 2026-12-11/12):
+        # try up to 5 times, waiting longer each time, before giving up
+        for attempt in 1 2 3 4 5; do
+          if ssh -i ~/.ssh/catalog_server -o BatchMode=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
+                 -o ConnectTimeout=25 -f -N -L 127.0.0.1:15432:127.0.0.1:54322 "$USER_NAME@$HOST"; then
+            for i in $(seq 1 20); do (exec 3<>/dev/tcp/127.0.0.1/15432) 2>/dev/null && { echo "Tunnel open (try $attempt)"; exit 0; }; sleep 1; done
+          fi
+          [ "$attempt" -lt 5 ] && { echo "::warning::Server didn't answer (try $attempt of 5) — trying again in $((attempt * 20)) s"; sleep $((attempt * 20)); }
+        done
+        echo "::error::Could not open the database tunnel to the server after 5 tries"; exit 1
