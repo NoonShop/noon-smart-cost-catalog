@@ -1,0 +1,34 @@
+name: Server runner (status)
+# Shows the server runner's state: container status and its last log lines (registration token lines hidden).
+on: workflow_dispatch
+permissions: { contents: read }
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SERVER_HOST: ${{ secrets.SERVER_HOST }}
+      SERVER_USER: ${{ secrets.SERVER_USER || 'deploy' }}
+    steps:
+      - name: SSH
+        env:
+          KEY: ${{ secrets.SERVER_SSH_KEY }}
+          KNOWN: ${{ secrets.SERVER_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          k=$(printf '%s' "$KEY" | tr -d '\r')
+          case "$k" in *"BEGIN OPENSSH PRIVATE KEY"*) printf '%s\n' "$k" ;; *) printf '%s' "$k" | tr -d ' \n' | base64 -d ;; esac > ~/.ssh/catalog_server
+          chmod 600 ~/.ssh/catalog_server
+          ssh-keygen -y -f ~/.ssh/catalog_server >/dev/null || { echo "::error::SERVER_SSH_KEY is not a valid key"; exit 1; }
+          if [ -n "$KNOWN" ]; then printf '%s\n' "$KNOWN" >> ~/.ssh/known_hosts; else ssh-keyscan -t ed25519 "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null; fi
+          printf 'Host server\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/catalog_server\n  BatchMode yes\n  ConnectTimeout 25\n' "$SERVER_HOST" "$SERVER_USER" > ~/.ssh/config
+          for i in 1 2 3 4 5; do ssh server true && exit 0; echo "::warning::server didn't answer (try $i)"; sleep $((i * 20)); done; exit 1
+      - name: Status
+        run: |
+          ssh server 'bash -s' <<'SH'
+          docker ps -a --filter name=noon-runner --format 'container: {{.Status}}'
+          ls /opt/noon-catalog/runner/data 2>/dev/null | tr '\n' ' '; echo
+          docker logs --tail 40 noon-runner 2>&1 | grep -v -i "token" | cut -c1-200
+          free -m | head -2
+          SH
