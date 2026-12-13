@@ -649,6 +649,18 @@ function searchRows(f) {
   if (f.below_usual) rows = rows.filter((p) => p.below_usual)
   return rows
 }
+const colSortMock = (sort) => {
+  const [key, dir] = String(sort).split(':'); if (dir !== 'asc' && dir !== 'desc') return null
+  const field = { name: 'product_name', status: 'match_status', discount: 'discount_value', noon_price: 'noon_price', profit: 'price_margin_now',
+    buy_box: 'buy_box_pct', stock: 'stock_qty', growth: 'growth_pct', cost_updated: 'cost_updated_at' }[key] || key
+  return (a, b) => {
+    const x = a[field], y = b[field]
+    if (x === null || x === undefined) return y === null || y === undefined ? 0 : 1
+    if (y === null || y === undefined) return -1
+    const c = typeof x === 'number' || typeof y === 'number' ? Number(x) - Number(y) : String(x).localeCompare(String(y), 'ar')
+    return dir === 'asc' ? c : -c
+  }
+}
 export const searchProducts = (f, { page = 0, pageSize = 50, sort = 'sku' } = {}) => {
   const num = (v, nullsLast = -1e9) => (v === null || v === undefined ? nullsLast : Number(v))
   const by = {
@@ -664,7 +676,7 @@ export const searchProducts = (f, { page = 0, pageSize = 50, sort = 'sku' } = {}
       const r = (x) => { const i = ['high', 'medium', 'mild', 'resumed', 'recent', 'good'].indexOf(x.stag_status); return i < 0 ? 9 : i }
       return r(a) - r(b)
     },
-  }[sort] || (() => 0)
+  }[sort] || colSortMock(sort) || (() => 0)
   const rows = searchRows(f || {}).sort((a, b) => by(a, b) || a.sku.localeCompare(b.sku))
   const out = rows.slice(page * pageSize, page * pageSize + pageSize).map((r) => ({ ...r, total_count: rows.length }))
   return delay({ rows: out, count: rows.length })

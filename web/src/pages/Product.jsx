@@ -12,6 +12,7 @@ import ProductTasks from './ProductTasks.jsx'
 import NoonPanel from './NoonPanel.jsx'
 import PricingPanel from './PricingPanel.jsx'
 import MovementPanel from './MovementPanel.jsx'
+import ProductJump from './ProductJump.jsx'
 import './Product.css'
 
 export default function Product({ sku, profile }) {
@@ -27,9 +28,10 @@ export default function Product({ sku, profile }) {
   const [noonV, setNoonV] = useState(0)   // bumped after "update from Noon" → Noon / movement / price panels reload
   useEffect(() => { setEditing(null); setFlash('') }, [sku])
 
-  if (loading && !data) return <Loading />
-  if (error) return <ErrorBox error={error} onRetry={reload} />
-  if (!data.p) return <Empty>المنتج <b dir="ltr">{sku}</b> غير موجود.</Empty>
+  const jump = <ProductJump current={sku} />
+  if (loading && !data) return <>{jump}<Loading /></>
+  if (error) return <>{jump}<ErrorBox error={error} onRetry={reload} /></>
+  if (!data.p) return <>{jump}<Empty>المنتج <b dir="ltr">{sku}</b> غير موجود.</Empty></>
   const { p, history, lastRun } = data
   const manualNote = p.cost_locked ? history.find((h) => h.change_type === 'manual_cost')?.note : null
 
@@ -49,6 +51,7 @@ export default function Product({ sku, profile }) {
 
   return (
     <>
+      {jump}
       <header className="page-head">
         <div>
           <a href="#/catalog" className="back">→ الكتالوج</a>

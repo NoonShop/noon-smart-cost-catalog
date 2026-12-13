@@ -16,6 +16,15 @@ const BLANK = {
   cost_updated_from: '', cost_updated_to: '', noon_listing: '', noon_sales: '', buy_box: '', fbn_stock: '', pricing: '',
   growth: '', stagnation: '', below_usual: false,
 }
+// a click on a column header sorts by it: '<column>:asc' / '<column>:desc' (0064); 'link' can't be sorted
+const SORTABLE = new Set(['sku', 'name', 'status', 'barcode', 'unit_price', 'quantity', 'discount', 'discount_type', 'final_cost', 'noon_price',
+  'price_base', 'profit', 'units_30', 'buy_box', 'stock', 'growth', 'stagnation', 'category', 'cost_updated'])
+const colSort = (s) => { const [key, dir] = String(s).split(':'); return dir === 'asc' || dir === 'desc' ? { key, dir } : null }
+const sortLabel = (s) => {
+  const cs = colSort(s); if (!cs) return SORTS[s]
+  const c = COLUMNS.find((x) => x.key === cs.key)
+  return `${c ? c.label : cs.key} (${cs.dir === 'asc' ? 'تصاعدي' : 'تنازلي'})`
+}
 const QUICK_SORT = { recent: 'cost_updated', no_sales: 'stock', not_buy_box: 'buy_box', out_of_stock: 'units_30', noon_problem: 'units_30', below_target: 'margin', stagnant: 'stagnation', declining: 'decline', growing: 'growth' }
 
 export default function Catalog({ initialFilter = '' }) {
@@ -70,7 +79,7 @@ export default function Catalog({ initialFilter = '' }) {
       const rows = await exportSearchProducts(filters, sort)
       await download(format, {
         fileName: 'noon-catalog', title: 'الكتالوج (حسب الفلاتر)', columns: PRODUCT_COLUMNS, rows,
-        filters: [...summary, ['الترتيب', SORTS[sort]], ['عدد المنتجات', rows.length]],
+        filters: [...summary, ['الترتيب', sortLabel(sort)], ['عدد المنتجات', rows.length]],
       })
     } catch (e) { setExportError(e) } finally { setExporting('') }
   }
@@ -91,6 +100,7 @@ export default function Catalog({ initialFilter = '' }) {
           {(cats.data || []).map((c) => <option key={c.category} value={c.category}>{c.category} ({c.products})</option>)}
         </select>
         <select value={sort} onChange={(e) => { setSort(e.target.value); setPage(0) }} aria-label="الترتيب">
+          {colSort(sort) && <option value={sort}>ترتيب: {sortLabel(sort)}</option>}
           {Object.entries(SORTS).map(([k, v]) => <option key={k} value={k}>ترتيب: {v}</option>)}
         </select>
         <button type="button" className={`btn ${showAdv || advCount ? 'btn-primary' : ''}`} onClick={() => setShowAdv(!showAdv)}
@@ -208,7 +218,19 @@ export default function Catalog({ initialFilter = '' }) {
         <div className={`table-wrap ${list.loading ? 'dim' : ''}`}>
           <table className="table table-click">
             <thead>
-              <tr>{shown.map((c) => <th key={c.key}>{c.key === 'units_30' && !isDefault(period) ? `مبيعات ${periodLabel(period)}` : c.label}</th>)}</tr>
+              <tr>{shown.map((c) => {
+                const label = c.key === 'units_30' && !isDefault(period) ? `مبيعات ${periodLabel(period)}` : c.label
+                if (!SORTABLE.has(c.key)) return <th key={c.key}>{label}</th>
+                const cs = colSort(sort); const dir = cs && cs.key === c.key ? cs.dir : null
+                return (
+                  <th key={c.key} className={`th-sort ${dir ? 'on' : ''}`} aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : 'none'}
+                    title={c.key === 'units_30' && !isDefault(period) ? 'الترتيب بمبيعات آخر 30 يوم' : 'اضغط للترتيب'}>
+                    <button type="button" onClick={() => { setSort(`${c.key}:${dir === 'asc' ? 'desc' : 'asc'}`); setPage(0) }}>
+                      {label}<span className="sort-arrow" aria-hidden="true">{dir === 'asc' ? '▲' : dir === 'desc' ? '▼' : '↕'}</span>
+                    </button>
+                  </th>
+                )
+              })}</tr>
             </thead>
             <tbody>
               {list.data.rows.map((p) => (

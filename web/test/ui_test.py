@@ -889,6 +889,35 @@ with sync_playwright() as pw:
     pl.screenshot(path=f"{OUT}/11_login.png")
     pp = page_with(b, {"mockInactive": "1"}); pp.wait_for_selector("text=في انتظار التفعيل")
     pp.screenshot(path=f"{OUT}/12_pending.png")
+
+    # ---- 2026-12-13: search on the product page, sorting by column, notifications above the page
+    p.goto(URL + "#/"); p.goto(URL + "#/product/N60000002A"); p.wait_for_selector(".pjump input")
+    first_name = p.inner_text("h1")
+    p.fill(".pjump input", "N4029"); p.wait_for_selector(".pjump-item")
+    target = p.locator(".pjump-item .pjump-meta span[dir=ltr]").first.inner_text()
+    p.press(".pjump input", "Enter"); p.wait_for_function("t => location.hash.includes(t)", arg=target)
+    p.wait_for_function("n => document.querySelector('h1') && document.querySelector('h1').innerText !== n", arg=first_name)
+    assert p.input_value(".pjump input") == "", "box cleared after opening"
+    p.goto(URL + "#/catalog"); p.wait_for_selector(".table tbody tr")
+    p.click("th.th-sort:has-text('التكلفة النهائية') button"); p.wait_for_selector("th.th-sort.on[aria-sort=ascending]")
+    def costs():
+        vals = p.eval_on_selector_all(".table tbody tr", "rs => rs.map(r => r.cells[[...r.closest('table').tHead.rows[0].cells].findIndex(c => c.innerText.includes('التكلفة النهائية'))].innerText.split('\\n')[0])")
+        return [float(v.replace(',', '')) for v in vals if v.strip() not in ('—', '')]
+    p.wait_for_timeout(200); a = costs(); assert a == sorted(a), a
+    p.click("th.th-sort:has-text('التكلفة النهائية') button"); p.wait_for_selector("th.th-sort.on[aria-sort=descending]")
+    p.wait_for_timeout(200); d = costs(); assert d == sorted(d, reverse=True), d
+    assert "تنازلي" in p.eval_on_selector("select[aria-label='الترتيب']", "s => s.options[s.selectedIndex].text")
+    p.goto(URL + "#/review"); p.wait_for_selector("table.table th[data-sortable]")
+    th = p.locator("table.table th[data-sortable]").first
+    th.click(); p.wait_for_selector("table.table th[data-dir=asc]"); th.click(); p.wait_for_selector("table.table th[data-dir=desc]")
+    p.goto(URL + "#/catalog"); p.wait_for_selector(".table tbody tr")
+    p.click(".bell-btn"); p.wait_for_selector(".bell-panel li")
+    top = p.evaluate("""() => { const r = document.querySelector('.bell-panel').getBoundingClientRect();
+      const th = document.querySelector('.table thead th').getBoundingClientRect();
+      const pts = [[r.left + 20, th.top + th.height / 2], [r.left + 20, Math.min(r.bottom - 10, innerHeight - 5)]];
+      return pts.every(([x, y]) => !!document.elementFromPoint(x, y).closest('.bell-panel')) }""")
+    assert top, "notifications panel is drawn above the page"
+    p.screenshot(path=f"{OUT}/13_bell_on_top.png"); p.keyboard.press("Escape")
     b.close()
 srv.shutdown()
 real = [e for e in errors if "ERR_FAILED" not in e]  # blocked web-font requests

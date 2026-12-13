@@ -89,3 +89,15 @@
 .range-sum b { font-family: var(--display); font-size: 1.25rem; }
 .range-sum small { font-size: .76rem; }
 .pin-notice { display: flex; flex-wrap: wrap; gap: .3rem .6rem; align-items: baseline; }
+
+/* search at the top of the product page (open another product) */
+.pjump { position: relative; max-width: 560px; margin: 0 0 1rem; }
+.pjump input { width: 100%; padding: .55rem .8rem; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); font: inherit; background: #fff; }
+.pjump-busy { position: absolute; inset-inline-end: .8rem; top: .6rem; }
+.pjump-list { position: absolute; z-index: 30; top: calc(100% + 4px); inset-inline: 0; max-height: 60vh; overflow: auto; background: #fff;
+  border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: 0 18px 40px -16px rgba(0, 0, 0, .35); padding: 4px; }
+.pjump-item { all: unset; box-sizing: border-box; width: 100%; display: flex; flex-direction: column; gap: 2px; padding: .45rem .6rem; border-radius: var(--radius-sm); cursor: pointer; }
+.pjump-item.hi { background: var(--accent-soft); }
+.pjump-item.cur .pjump-name { font-weight: 600; }
+.pjump-hint, .pjump-empty { padding: .4rem .6rem; font-size: .86rem; }
+.pjump-hint { font-weight: 600; }
