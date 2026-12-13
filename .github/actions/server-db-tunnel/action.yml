@@ -32,6 +32,8 @@ runs:
       run: |
         if [ -z "$HOST" ]; then echo "No SERVER_HOST — no tunnel (DATABASE_URL used as is)"; exit 0; fi
         if [ "${NOON_ON_SERVER:-}" = "1" ]; then
+          # the server's runner image has no psql; install it once (it stays until the runner container is recreated)
+          command -v psql >/dev/null || { sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql-client >/dev/null; }
           # running on the server's own runner: the database is right here — just forward 15432 → 54322 locally
           if (exec 3<>/dev/tcp/127.0.0.1/15432) 2>/dev/null; then echo "Local forward already open"; exit 0; fi
           if command -v socat >/dev/null; then
