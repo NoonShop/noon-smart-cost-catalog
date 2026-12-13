@@ -1,0 +1,40 @@
+name: Server network check
+# Read-only: can the containers reach GitHub's API (the site's buttons call it from the functions container)?
+# Compares the server's network MTU with Docker's, and tries api.github.com from the host and from the functions network.
+on: workflow_dispatch
+permissions: { contents: read }
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SERVER_HOST: ${{ secrets.SERVER_HOST }}
+      SERVER_USER: ${{ secrets.SERVER_USER || 'deploy' }}
+    steps:
+      - name: SSH
+        env:
+          KEY: ${{ secrets.SERVER_SSH_KEY }}
+          KNOWN: ${{ secrets.SERVER_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          k=$(printf '%s' "$KEY" | tr -d '\r')
+          case "$k" in *"BEGIN OPENSSH PRIVATE KEY"*) printf '%s\n' "$k" ;; *) printf '%s' "$k" | tr -d ' \n' | base64 -d ;; esac > ~/.ssh/catalog_server
+          chmod 600 ~/.ssh/catalog_server
+          ssh-keygen -y -f ~/.ssh/catalog_server >/dev/null || { echo "::error::SERVER_SSH_KEY is not a valid key"; exit 1; }
+          if [ -n "$KNOWN" ]; then printf '%s\n' "$KNOWN" >> ~/.ssh/known_hosts; else ssh-keyscan -t ed25519 "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null; fi
+          printf 'Host server\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/catalog_server\n  BatchMode yes\n  ConnectTimeout 25\n  ControlMaster auto\n  ControlPath ~/.ssh/cm-%%r@%%h\n  ControlPersist 15m\n' "$SERVER_HOST" "$SERVER_USER" > ~/.ssh/config
+          for i in 1 2 3 4 5; do ssh server true && exit 0; echo "::warning::server didn't answer (try $i)"; sleep $((i * 20)); done; exit 1
+      - name: Network
+        run: |
+          ssh server 'bash -s' <<'SH'
+          echo "--- MTU"; ip -o link | awk '{print $2, $4, $5}' | grep -E "eth|ens|enp|docker|br-|venv" | head -12
+          fn=$(docker ps --format '{{.Names}}' | grep -E 'functions|edge' | head -1); echo "functions container: $fn"
+          net=$(docker inspect "$fn" --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' | awk '{print $1}'); echo "its network: $net"
+          docker network inspect "$net" --format 'network mtu option: {{index .Options "com.docker.network.driver.mtu"}}'
+          echo "--- from the host";      curl -sS -o /dev/null -w 'host → github %{http_code} in %{time_total}s\n' https://api.github.com || true
+          echo "--- from the functions network (5 tries)"
+          for i in 1 2 3 4 5; do docker run --rm --network "$net" curlimages/curl:8.11.1 -sS -o /dev/null -m 20 -w 'try '"$i"': %{http_code} in %{time_total}s\n' https://api.github.com 2>&1 | tail -1; done
+          echo "--- same, small packets (MTU 1400 test)"
+          docker run --rm --network "$net" alpine:3.20 sh -c 'ping -c 2 -M do -s 1372 140.82.121.6 2>&1 | tail -2; ping -c 2 -M do -s 1472 140.82.121.6 2>&1 | tail -2' || true
+          SH
