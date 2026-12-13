@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   getProduct, costHistory, lastRunResults,
-  setQuantity, setDiscount, setNoonPrice, updateProductDetails, setManualCost, unlockManualCost, unpinQuantity,
+  setQuantity, setDiscount, setNoonPrice, updateProductDetails, setManualCost, unlockManualCost, unpinQuantity, productBarcodeSiblings,
 } from '@api'
 import { money, plain, dateTime, discountText, CHANGE_TYPE, PRICE_SOURCE, DISCOUNT_TYPE } from '../lib/format.js'
 import { useLoad, Loading, ErrorBox, Notice, StatusBadge, Empty, can } from '../ui.jsx'
@@ -293,13 +293,18 @@ function TextRow({ label, value, save, msg, ltr, hint, display, type = 'text', i
 }
 
 function DiscountForm({ p, ...row }) {
+  const sib = useLoad(() => productBarcodeSiblings(p.sku), [p.sku])
+  const others = (sib.data || []).filter((x) => !x.cost_locked)
+  const pinned = (sib.data || []).filter((x) => x.cost_locked)
+  const per = (v) => (v.type === 'fixed' && v.value !== '' ? Number(v.value) / Math.max(1, p.quantity) : null)
   return (
     <InlineForm initial={{ value: p.discount_value ?? '', type: p.discount_type || '' }} {...row}
       submit={(v) => {
         const none = !v.type || v.value === ''
         return setDiscount(p.sku, none ? null : Number(v.value), none ? null : v.type)
       }}
-      msg={(v) => (!v.type || v.value === '' ? 'تم إلغاء الخصم' : 'تم حفظ الخصم وتسجيله في السجل')}>
+      msg={(v) => (!v.type || v.value === '' ? 'تم إلغاء الخصم' : 'تم حفظ الخصم وتسجيله في السجل')
+        + (others.length ? ` — واتطبق على ${others.length} منتج تاني بنفس الباركود` : '')}>
       {(v, set) => (
         <>
           <div className="field-row">
@@ -313,6 +318,17 @@ function DiscountForm({ p, ...row }) {
             </label>
           </div>
           <CostPreview unit={p.unit_price} qty={p.quantity} dValue={v.value} dType={v.type} />
+          {others.length > 0 && (
+            <div className="sib-note">
+              الخصم ده هيتطبق كمان على المنتجات اللي ليها نفس الباركود{v.type === 'fixed' ? ' (المبلغ بيتحسب على عدد قطع كل واحد)' : ''}:
+              <ul>{others.map((x) => (
+                <li key={x.sku}><span dir="ltr">{x.sku}</span> · {x.quantity} قطعة
+                  {v.type === 'fixed' && per(v) !== null && <> ← خصم {plain(per(v) * x.quantity)} ر.س</>}
+                  {(!v.type || v.value === '') && x.discount_type && <> ← هيتشال خصمه</>}</li>
+              ))}</ul>
+            </div>
+          )}
+          {pinned.length > 0 && <div className="muted small">ومش هيتطبق على {pinned.map((x) => x.sku).join('، ')} لأن تكلفتهم مثبتة يدوي.</div>}
         </>
       )}
     </InlineForm>

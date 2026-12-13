@@ -251,7 +251,7 @@ const pinTag = (p) => (p.cost_locked
   ? <div><span className="tag tag-pin" title={`التكلفة يدوية ومثبتة${p.cost_updated_at ? ` من ${new Date(p.cost_updated_at).toLocaleDateString('ar-EG')}` : ''} — Odoo مش بيغيّرها`}>📌 مثبتة</span></div>
   : null)
 const qtyTag = (p) => (p.quantity_source === 'manual'
-  ? <div><span className="tag tag-pin" title="عدد القطع اتكتب يدوي ومش بيتغير لوحده">📌 {p.quantity} قطع</span></div>
+  ? <div><span className="tag tag-pin tag-qty-pin" title="عدد القطع اتكتب يدوي ومش بيتغير لوحده">📌 {p.quantity} قطع</span></div>
   : p.quantity_source === 'name' ? <div><span className="tag tag-qty" title={p.quantity_note || 'من اسم المنتج'}>{p.quantity} قطع من الاسم</span></div> : null)
 const onNoon = (p) => p.noon_listed !== null && p.noon_listed !== undefined
 

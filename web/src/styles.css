@@ -229,3 +229,4 @@ input:focus, select:focus, button:focus-visible, a:focus-visible, .table-click t
 .tag-qty { background: #eef3ff; color: #2c4fa3; }
 .qty-tag { display: inline-block; border-radius: 999px; padding: .05rem .5rem; font-size: .74rem; font-weight: 600; margin-inline-start: .4rem; }
 .qty-tag.tag-pin { background: #fff7c2; color: #5c4a00; margin-top: 0; }
+.sib-note { margin-top: .5rem; padding: .5rem .7rem; background: #f4f7ff; border-radius: 8px; font-size: .82rem; } .sib-note ul { margin: .3rem 0 0; padding-inline-start: 1.1rem; }

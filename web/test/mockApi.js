@@ -276,6 +276,12 @@ function recalc(p, qty, dv, dt, change) {
   return delay(p)
 }
 export const setQuantity = (sku, q) => { const p = products.find((x) => x.sku === sku); p.quantity_source = 'manual'; p.quantity_note = null; return recalc(p, q, p.discount_value, p.discount_type, 'manual_quantity') }
+const realBarcode = (b) => (/^[0-9]{6,}$/.test(String(b || '').trim()) ? String(b).trim() : null)
+export const productBarcodeSiblings = (sku) => {
+  const p = products.find((x) => x.sku === sku); const b = realBarcode(p?.barcode)
+  return delay(b ? products.filter((x) => x.id !== p.id && realBarcode(x.barcode) === b)
+    .map((x) => ({ sku: x.sku, product_name: x.product_name, quantity: x.quantity, discount_value: x.discount_value, discount_type: x.discount_type, cost_locked: !!x.cost_locked })) : [])
+}
 export const unpinQuantity = (sku) => { const p = products.find((x) => x.sku === sku); p.quantity_source = 'default'; return delay({ applied: 0, reverted: 0, pending: packReviews.length, quantity: p.quantity }) }
 export const packQtyList = () => delay({
   pending: packReviews.map((r) => { const p = products.find((x) => x.sku === r.sku); return { product_id: p.id, sku: p.sku, name: p.product_name, quantity: p.quantity, final_cost: p.final_cost, unit_price: p.unit_price, ...r } }),
@@ -305,7 +311,17 @@ export const salesForPeriod = (skus, period) => {
   return delay({ from: period.from || '2026-10-10', to: period.to || '2026-12-08',
     rows: Object.fromEntries(skus.map((s, i) => [s.toUpperCase(), { units: Math.round(((i % 5) + 1) * days / 10), revenue: 0, visitors: days * 3 }])) })
 }
-export const setDiscount = (sku, v, t) => { const p = products.find((x) => x.sku === sku); return recalc(p, p.quantity, v, t, 'manual_discount') }
+export const setDiscount = (sku, v, t) => {
+  const p = products.find((x) => x.sku === sku); const b = String(p.barcode || '').trim()
+  return recalc(p, p.quantity, v, t, 'manual_discount').then((res) => {   // the product first: a refused discount stops here
+    if (/^[0-9]{6,}$/.test(b)) for (const x of products) {
+      if (x.id === p.id || x.cost_locked || String(x.barcode || '').trim() !== b) continue
+      const val = t == null ? null : t === 'percent' ? v : Math.round((v / Math.max(1, p.quantity)) * x.quantity * 10000) / 10000
+      recalc(x, x.quantity, val, t, 'manual_discount')
+    }
+    return res
+  })
+}
 export const setNoonPrice = (sku, price) => {
   if (!editor()) return fail('ليس لديك صلاحية لهذه العملية')
   const p = products.find((x) => x.sku === sku)

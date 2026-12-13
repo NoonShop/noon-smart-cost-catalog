@@ -454,6 +454,10 @@ export async function setQuantity(sku, quantity) {
 export async function setDiscount(sku, value, type) {
   return check(await sb.rpc('set_product_discount', { p_sku: sku, p_discount_value: value, p_discount_type: type }))
 }
+// the other SKUs on the same barcode — a discount set here is applied to them too (database 0062)
+export async function productBarcodeSiblings(sku) {
+  return check(await sb.rpc('product_barcode_siblings', { p_sku: sku })) || []
+}
 export async function setNoonPrice(sku, price) {
   return check(await sb.rpc('set_noon_price', { p_sku: sku, p_price: price }))
 }

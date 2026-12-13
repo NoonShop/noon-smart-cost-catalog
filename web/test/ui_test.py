@@ -202,9 +202,11 @@ with sync_playwright() as pw:
     assert p.locator("form.inline-edit").count() == 0 and p.locator("text=تعديل يدوي").count() == 0
     assert p.locator(".edit-pen").count() >= 8
     pen(p, "الخصم"); assert p.locator("form.inline-edit").count() == 1
+    wait_text(p, "form.inline-edit .sib-note", "N40292817A")   # the same barcode gets the discount too
     p.screenshot(path=f"{OUT}/03a_pencil_discount.png", full_page=False)
     p.fill("form.inline-edit input[type=number]", "10"); save(p)
     p.wait_for_selector("text=تم حفظ الخصم"); wait_text(p, ".big-number", "33.30")
+    wait_text(p, "main", "واتطبق على 1 منتج تاني بنفس الباركود")
     assert p.locator("form.inline-edit").count() == 0, "form closes after save"
     pen(p, "عدد القطع"); p.fill("form.inline-edit input", "3"); save(p)
     p.wait_for_selector("text=تم حفظ عدد القطع"); wait_text(p, ".big-number", "49.95")
@@ -402,8 +404,8 @@ with sync_playwright() as pw:
     p.click(".range-bar button:has-text('فترة تختارها')"); p.fill(".range-custom label:has-text('من') input", "2026-11-01"); p.fill(".range-custom label:has-text('لـ') input", "2026-11-10")
     p.wait_for_function("document.querySelectorAll('.noon-chart svg g').length === 10")
     p.screenshot(path=f"{OUT}/15_product_noon.png", full_page=True)
-    p.goto(URL + "#/catalog"); p.click(".chips button:has-text('تكلفة مثبتة')"); p.wait_for_selector(".tag-pin")
-    assert p.locator("table tbody tr").count() == p.locator(".tag-pin").count() >= 2
+    p.goto(URL + "#/catalog"); p.click(".chips button:has-text('تكلفة مثبتة')"); p.wait_for_selector(".tag-pin:not(.tag-qty-pin)")
+    assert p.locator("table tbody tr").count() == p.locator(".tag-pin:not(.tag-qty-pin)").count() >= 2
     p.goto(URL + "#/review"); p.click(".chips button:has-text('تكلفة مثبتة')"); p.wait_for_selector(".pinned-table tbody tr")
     assert p.locator(".pinned-table tr.row-warn").count() >= 1 and "+12%" in p.inner_text(".pinned-table")
     p.screenshot(path=f"{OUT}/16b_pinned.png", full_page=True)
@@ -474,14 +476,15 @@ with sync_playwright() as pw:
             ref = max(S * (r2 if lim is not None and S > lim else r1) / 100, 1)
             prof = R - (cost + ref + (u if S < 25 else o) + R * .043 + R * .012 + R * .005 + R * .01)
             if prof >= t * R - 1e-9: return S
-    exp = brute(18.5, 1.15, 9, 50, 12.5, 7.2, 9.2)
+    exp = brute(16.65,   # 18.5 less the 10 % set on its 2-pack sibling (same barcode)
+    1.15, 9, 50, 12.5, 7.2, 9.2)
     p.goto(URL + "#/product/N40292817A"); p.wait_for_selector(".pricing-panel .price-value")
     wait_text(p, ".pricing-panel .price-box.main", f"{exp:,.2f}")
     assert "العناية بالشعر" in p.inner_text(".pricing-inputs") and "خاضع 15%" in p.inner_text(".pricing-inputs")
     p.fill(".try-box input[placeholder='مثلاً 10']", "10")
     wait_text(p, ".try-box", "السعر:")
-    assert f"{brute(18.5, 1.15, 9, 50, 12.5, 7.2, 9.2, .10):,.2f}" in p.inner_text(".try-box"), p.inner_text(".try-box")
-    p.fill(".try-box input[step='0.05']", "45")
+    assert f"{brute(16.65, 1.15, 9, 50, 12.5, 7.2, 9.2, .10):,.2f}" in p.inner_text(".try-box"), p.inner_text(".try-box")
+    p.fill(".try-box input[step='0.05']", "38")
     wait_text(p, ".try-box", "من الهدف")
     p.screenshot(path=f"{OUT}/20_pricing.png", full_page=True)
     p.reload(); p.wait_for_selector(".pricing-panel .price-value")
@@ -490,7 +493,7 @@ with sync_playwright() as pw:
     p.select_option(".pricing-panel form.inline-edit select >> nth=0", "other"); p.click(".pricing-panel form.inline-edit button.btn-primary")
     wait_text(p, ".pricing-inputs", "كل الفئات الأخرى"); wait_text(p, ".pricing-inputs", "متعدّل يدوي")
     wait_text(p, ".pricing-panel", "سجل تعديلات التسعير")
-    wait_text(p, ".pricing-panel .price-box.main", f"{brute(18.5, 1.15, 14, None, 14, 7.2, 9.2):,.2f}")
+    wait_text(p, ".pricing-panel .price-box.main", f"{brute(18.5, 1.15, 14, None, 14, 7.2, 9.2):,.2f}")   # the reload above resets the mock (no sibling discount)
     # catalog: price columns, "below target" chip, the filter
     p.goto(URL + "#/catalog"); p.wait_for_selector("table tbody tr")
     head = p.inner_text("table thead")
