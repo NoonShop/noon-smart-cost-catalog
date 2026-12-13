@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   noon-backfill:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, noon-server]   # on our server, next to the database
     timeout-minutes: 175
     defaults:
       run:

@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   noon-product:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, noon-server]   # on our server, next to the database
     timeout-minutes: 15
     defaults:
       run:

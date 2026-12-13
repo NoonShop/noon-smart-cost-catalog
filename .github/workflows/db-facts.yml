@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   facts:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, noon-server]   # on our server, next to the database
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/server-db-tunnel
