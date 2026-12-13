@@ -21,7 +21,7 @@ begin
   select discount_value, discount_type::text into v, t from public.products where sku = 'ZDSC2';
   assert v = 3 and t = 'fixed', 'amount per piece × 2: ' || v;
   assert (select final_cost from public.products where sku = 'ZDSC2') = 17, 'cost follows';
-  assert (select discount_value from public.products where sku = 'ZDSC3') is null, 'pinned cost untouched';
+  assert (select discount_value from public.products where sku = 'ZDSC3') = 1.5, 'a pinned cost still takes the discount (0063)';
   assert (select discount_value from public.products where sku = 'ZDSC4') is null, 'other barcode untouched';
   perform public.set_product_discount('ZDSC2', 10, 'percent');
   assert (select discount_value from public.products where sku = 'ZDSC1') = 10 and (select discount_type::text from public.products where sku = 'ZDSC1') = 'percent', 'percent as is';
@@ -35,3 +35,22 @@ end $$;
 select set_config('request.jwt.claim.role', '', false);
 reset role;
 \echo 'discount barcode tests passed'
+
+-- 0063: a pinned cost follows the barcode; a discount reaches pinned siblings; released together
+select set_config('request.jwt.claim.role', 'authenticated', false),
+       set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+do $$
+begin
+  perform public.set_manual_cost('ZDSC1', 8, 'سعر المورد الجديد');
+  assert (select cost_locked and unit_price = 8 and final_cost = 16 from public.products where sku = 'ZDSC2'), 'pinned on the 2-pack, its pieces apply';
+  assert (select unit_price from public.products where sku = 'ZDSC4') = 10, 'other barcode untouched';
+  perform public.set_product_discount('ZDSC1', 25, 'percent');
+  assert (select discount_value from public.products where sku = 'ZDSC3') = 25, 'reaches a pinned sibling now';
+  assert (select final_cost from public.products where sku = 'ZDSC2') = 12, 'pinned 8 × 2 − 25 %';
+  perform public.unlock_manual_cost('ZDSC2');
+  assert not exists (select 1 from public.products where sku in ('ZDSC1', 'ZDSC2', 'ZDSC3') and cost_locked), 'released together';
+end $$;
+select set_config('request.jwt.claim.role', '', false);
+reset role;
+\echo 'manual cost barcode tests passed'
