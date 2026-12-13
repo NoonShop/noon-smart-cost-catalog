@@ -215,3 +215,22 @@ end $$;
 select set_config('request.jwt.claim.role', '', false);
 reset role;
 \echo 'sparse stock tests passed'
+
+-- 0064: sort the catalog by any column, both ways
+select set_config('request.jwt.claim.role', 'authenticated', false),
+       set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+do $$
+declare a text[]; d text[]; c bigint;
+begin
+  select array_agg(sku order by rn) into a from (select sku, row_number() over () rn from public.search_products('{}', 1000, 0, 'final_cost:asc')) s;
+  select array_agg(sku order by rn) into d from (select sku, row_number() over () rn from public.search_products('{}', 1000, 0, 'final_cost:desc')) s;
+  assert (select final_cost from public.products where sku = a[1]) <= (select final_cost from public.products where sku = a[2]), 'asc';
+  assert (select final_cost from public.products where sku = d[1]) = (select max(final_cost) from public.products), 'desc starts at the top';
+  select count(*) into c from public.search_products('{}', 1000, 0, 'name:desc');
+  assert c = (select count(*) from public.search_products('{}', 1000, 0, 'sku')), 'same rows, just reordered';
+  assert (select product_name from public.search_products('{}', 1, 0, 'name:asc')) = (select min(product_name) from public.products), 'by name';
+end $$;
+select set_config('request.jwt.claim.role', '', false);
+reset role;
+\echo 'catalog column sort tests passed'
