@@ -4,6 +4,20 @@
 // Deployed by .github/workflows/supabase-functions.yml
 import { createClient } from "npm:@supabase/supabase-js@2";
 
+// GitHub sometimes drops a kept-alive connection (seen on our server 2026-12-13: "peer closed connection without
+// sending TLS close_notify"); a network error (not an HTTP answer) is retried twice on a fresh connection.
+async function ghFetch(url: string, init: RequestInit): Promise<Response> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fetch(url, init)
+    } catch (e) {
+      if (attempt >= 3) throw e
+      await new Promise((r) => setTimeout(r, 400 * attempt))
+    }
+  }
+}
+
+
 const url = Deno.env.get("SUPABASE_URL")!;
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -49,7 +63,7 @@ Deno.serve(async (req) => {
   }
   const token = Deno.env.get("GITHUB_TOKEN");
   if (!token) return json(500, { ok: false, message: "مفتاح GitHub غير مضبوط في إعدادات الدالة" });
-  const res = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${spec.workflow}/dispatches`, {
+  const res = await ghFetch(`https://api.github.com/repos/${repo}/actions/workflows/${spec.workflow}/dispatches`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
                "User-Agent": "noon-smart-cost-catalog" },
