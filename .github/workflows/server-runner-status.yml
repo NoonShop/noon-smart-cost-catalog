@@ -22,7 +22,7 @@ jobs:
           chmod 600 ~/.ssh/catalog_server
           ssh-keygen -y -f ~/.ssh/catalog_server >/dev/null || { echo "::error::SERVER_SSH_KEY is not a valid key"; exit 1; }
           if [ -n "$KNOWN" ]; then printf '%s\n' "$KNOWN" >> ~/.ssh/known_hosts; else ssh-keyscan -t ed25519 "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null; fi
-          printf 'Host server\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/catalog_server\n  BatchMode yes\n  ConnectTimeout 25\n' "$SERVER_HOST" "$SERVER_USER" > ~/.ssh/config
+          printf 'Host server\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/catalog_server\n  BatchMode yes\n  ConnectTimeout 25\n  ControlMaster auto\n  ControlPath ~/.ssh/cm-%%r@%%h\n  ControlPersist 15m\n' "$SERVER_HOST" "$SERVER_USER" > ~/.ssh/config
           for i in 1 2 3 4 5; do ssh server true && exit 0; echo "::warning::server didn't answer (try $i)"; sleep $((i * 20)); done; exit 1
       - name: Status
         run: |
