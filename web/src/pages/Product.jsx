@@ -294,8 +294,7 @@ function TextRow({ label, value, save, msg, ltr, hint, display, type = 'text', i
 
 function DiscountForm({ p, ...row }) {
   const sib = useLoad(() => productBarcodeSiblings(p.sku), [p.sku])
-  const others = (sib.data || []).filter((x) => !x.cost_locked)
-  const pinned = (sib.data || []).filter((x) => x.cost_locked)
+  const others = sib.data || []
   const per = (v) => (v.type === 'fixed' && v.value !== '' ? Number(v.value) / Math.max(1, p.quantity) : null)
   return (
     <InlineForm initial={{ value: p.discount_value ?? '', type: p.discount_type || '' }} {...row}
@@ -328,7 +327,6 @@ function DiscountForm({ p, ...row }) {
               ))}</ul>
             </div>
           )}
-          {pinned.length > 0 && <div className="muted small">ومش هيتطبق على {pinned.map((x) => x.sku).join('، ')} لأن تكلفتهم مثبتة يدوي.</div>}
         </>
       )}
     </InlineForm>
@@ -336,15 +334,18 @@ function DiscountForm({ p, ...row }) {
 }
 
 function ManualCostForm({ p, ...row }) {
+  const sib = useLoad(() => productBarcodeSiblings(p.sku), [p.sku])
+  const others = sib.data || []
   const [unlocking, setUnlocking] = useState(false)
   const [error, setError] = useState(null)
   const unlock = async () => {
     setUnlocking(true); setError(null)
-    try { await unlockManualCost(p.sku); row.onDone('تم إلغاء التثبيت — التكلفة هتتحدث من Odoo في المزامنة الجاية') } catch (e) { setError(e); setUnlocking(false) }
+    try { await unlockManualCost(p.sku); row.onDone('تم إلغاء التثبيت — التكلفة هتتحدث من Odoo في المزامنة الجاية'
+      + (others.some((x) => x.cost_locked) ? ' (واتلغى كمان على اللي ليهم نفس الباركود)' : '')) } catch (e) { setError(e); setUnlocking(false) }
   }
   return (
     <InlineForm initial={{ cost: p.cost_locked && p.unit_price !== null ? String(Number(p.unit_price)) : '', note: '' }} {...row}
-      submit={(v) => setManualCost(p.sku, Number(v.cost), v.note.trim())} msg="تم حفظ التكلفة اليدوية وتثبيتها"
+      submit={(v) => setManualCost(p.sku, Number(v.cost), v.note.trim())} msg={'تم حفظ التكلفة اليدوية وتثبيتها' + (others.length ? ` — واتثبتت على ${others.length} منتج تاني بنفس الباركود` : '')}
       note={p.cost_locked ? 'التكلفة دي يدوية ومثبتة — المزامنة مع Odoo مش هتغيرها لحد ما تلغي التثبيت.'
         : 'التكلفة اليدوية بتتثبت ومش هتتغير مع أي مزامنة من Odoo لحد ما تلغي التثبيت.'}
       extra={p.cost_locked && (
@@ -360,6 +361,15 @@ function ManualCostForm({ p, ...row }) {
           </div>
           <CostPreview unit={v.cost} qty={p.quantity} dValue={p.discount_value} dType={p.discount_type}
             tooBig="الخصم الثابت أكبر من التكلفة — عدّل الخصم الأول" />
+          {others.length > 0 && (
+            <div className="sib-note">
+              تكلفة الوحدة دي هتتثبت كمان على المنتجات اللي ليها نفس الباركود (كل واحد بعدد قطعه وخصمه):
+              <ul>{others.map((x) => (
+                <li key={x.sku}><span dir="ltr">{x.sku}</span> · {x.quantity} قطعة
+                  {v.cost !== '' && <> ← {plain(Number(v.cost) * x.quantity)} ر.س قبل الخصم</>}</li>
+              ))}</ul>
+            </div>
+          )}
           <ErrorBox error={error} />
         </>
       )}

@@ -315,7 +315,7 @@ export const setDiscount = (sku, v, t) => {
   const p = products.find((x) => x.sku === sku); const b = String(p.barcode || '').trim()
   return recalc(p, p.quantity, v, t, 'manual_discount').then((res) => {   // the product first: a refused discount stops here
     if (/^[0-9]{6,}$/.test(b)) for (const x of products) {
-      if (x.id === p.id || x.cost_locked || String(x.barcode || '').trim() !== b) continue
+      if (x.id === p.id || String(x.barcode || '').trim() !== b) continue
       const val = t == null ? null : t === 'percent' ? v : Math.round((v / Math.max(1, p.quantity)) * x.quantity * 10000) / 10000
       recalc(x, x.quantity, val, t, 'manual_discount')
     }
@@ -352,7 +352,13 @@ export const updateProductDetails = (sku, d) => {
   p.updated_at = now()
   return delay(p)
 }
-export const setManualCost = (sku, price, note) => {
+const sameBarcode = (p) => { const b = realBarcode(p.barcode); return b ? products.filter((x) => x.id !== p.id && realBarcode(x.barcode) === b) : [] }
+export const setManualCost = (sku, price, note) => manualCostOne(sku, price, note).then((p) => {
+  for (const x of sameBarcode(p)) manualCostOne(x.sku, price, `نفس الباركود زي ${sku}`).catch(() => {})
+  return p
+})
+export const unlockManualCost = (sku) => unlockOne(sku).then((p) => { for (const x of sameBarcode(p)) unlockOne(x.sku); return p })
+const manualCostOne = (sku, price, note) => {
   if (!editor()) return fail('ليس لديك صلاحية لهذه العملية')
   if (!(price >= 0)) return fail('تكلفة الوحدة لازم تكون رقم 0 أو أكبر')
   const p = products.find((x) => x.sku === sku)
@@ -367,7 +373,7 @@ export const setManualCost = (sku, price, note) => {
     cost_order_date: null, cost_locked: true, match_status: 'manual_cost', review_reason: null, cost_updated_at: now(), updated_at: now() })
   return delay(p)
 }
-export const unlockManualCost = (sku) => {
+const unlockOne = (sku) => {
   if (!editor()) return fail('ليس لديك صلاحية لهذه العملية')
   const p = products.find((x) => x.sku === sku)
   if (!p.cost_locked) return delay(p)
