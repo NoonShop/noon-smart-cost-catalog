@@ -1,0 +1,27 @@
+name: Server runner (test)
+# Runs on our server's runner: checks the database is reachable through the same tunnel action the jobs use.
+on: workflow_dispatch
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: [self-hosted, noon-server]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/server-db-tunnel
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          user: ${{ secrets.SERVER_USER }}
+          ssh-key: ${{ secrets.SERVER_SSH_KEY }}
+          known-hosts: ${{ secrets.SERVER_KNOWN_HOSTS }}
+      - name: Database answers
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          echo "on server: ${NOON_ON_SERVER:-no}"; uname -m; python3 --version || true; command -v sudo apt-get psql || true
+          python3 - <<'PY'
+          import os, socket, urllib.parse
+          u = urllib.parse.urlparse(os.environ['DATABASE_URL'])
+          s = socket.create_connection((u.hostname, u.port or 5432), timeout=5); s.close()
+          print('database port reachable:', u.hostname, u.port)
+          PY

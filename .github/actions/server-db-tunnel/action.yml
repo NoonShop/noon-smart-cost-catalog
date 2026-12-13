@@ -31,6 +31,35 @@ runs:
         KNOWN: ${{ inputs.known-hosts }}
       run: |
         if [ -z "$HOST" ]; then echo "No SERVER_HOST — no tunnel (DATABASE_URL used as is)"; exit 0; fi
+        if [ "${NOON_ON_SERVER:-}" = "1" ]; then
+          # running on the server's own runner: the database is right here — just forward 15432 → 54322 locally
+          if (exec 3<>/dev/tcp/127.0.0.1/15432) 2>/dev/null; then echo "Local forward already open"; exit 0; fi
+          if command -v socat >/dev/null; then
+            nohup socat TCP-LISTEN:15432,bind=127.0.0.1,fork,reuseaddr TCP:127.0.0.1:54322 >/dev/null 2>&1 &
+          else
+            nohup python3 -c '
+        import socket, threading
+        def pipe(a, b):
+            try:
+                while (d := a.recv(65536)):
+                    b.sendall(d)
+            except OSError:
+                pass
+            finally:
+                for s in (a, b):
+                    try: s.close()
+                    except OSError: pass
+        srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        srv.bind(("127.0.0.1", 15432)); srv.listen(32)
+        while True:
+            c, _ = srv.accept(); u = socket.create_connection(("127.0.0.1", 54322))
+            threading.Thread(target=pipe, args=(c, u), daemon=True).start()
+            threading.Thread(target=pipe, args=(u, c), daemon=True).start()
+        ' >/dev/null 2>&1 &
+          fi
+          for i in $(seq 1 20); do (exec 3<>/dev/tcp/127.0.0.1/15432) 2>/dev/null && { echo "Database on this server (local forward)"; exit 0; }; sleep 0.5; done
+          echo "::error::Could not reach the database on this server (127.0.0.1:54322)"; exit 1
+        fi
         install -d -m 700 ~/.ssh
         # the key may be pasted as-is or as one base64 line (sudo base64 -w0 /opt/noon-catalog/github-deploy-key)
         k=$(printf '%s' "$KEY" | tr -d '\r')
