@@ -5,6 +5,8 @@ name: Server runner (install)
 #   · needs the RUNNER_TOKEN secret: Settings → Actions → Runners → New self-hosted runner → the --token value
 #     (it lasts one hour; only needed to register — after that the runner keeps its own credentials on the server)
 #   · the runner is named noon-server, label noon-server; jobs pick it with runs-on: [self-hosted, noon-server]
+#   · its settings live in Docker volumes (noon-runner-data / -work): a folder from the host can't be written by the
+#     container on this server (first try, 2026-12-13, crash-looped on it)
 #   · host network: jobs reach the database at 127.0.0.1:54322 (the tunnel action forwards 15432 there)
 on: workflow_dispatch
 permissions: { contents: read }
@@ -48,9 +50,9 @@ jobs:
             echo "LABELS=noon-server"
             echo "RUNNER_WORKDIR=/runner/work"
             echo "CONFIGURED_ACTIONS_RUNNER_FILES_DIR=/runner/data"
-            echo "DISABLE_AUTO_UPDATE=false"
+            echo "DISABLE_AUTOMATIC_DEREGISTRATION=true"
             echo "NOON_ON_SERVER=1"
-          } | ssh server 'umask 077; mkdir -p /opt/noon-catalog/runner/data /opt/noon-catalog/runner/work; cat > /opt/noon-catalog/runner/runner.env'
+          } | ssh server 'umask 077; mkdir -p /opt/noon-catalog/runner; cat > /opt/noon-catalog/runner/runner.env'
       - name: Start the runner
         run: |
           ssh server 'bash -s' <<'SH'
@@ -59,18 +61,18 @@ jobs:
           docker run -d --name noon-runner --restart unless-stopped --network host \
             --memory 2g --cpus 1.5 \
             --env-file /opt/noon-catalog/runner/runner.env \
-            -v /opt/noon-catalog/runner/data:/runner/data \
-            -v /opt/noon-catalog/runner/work:/runner/work \
+            -v noon-runner-data:/runner/data \
+            -v noon-runner-work:/runner/work \
             myoung34/github-runner:ubuntu-noble >/dev/null
           # the token is only needed to register; once registered it lives in runner/data
           for i in $(seq 1 30); do
-            if [ -f /opt/noon-catalog/runner/data/.runner ] || docker logs noon-runner 2>&1 | grep -q "Listening for Jobs"; then
+            if docker logs noon-runner 2>&1 | grep -q "Listening for Jobs"; then
               echo "Runner registered and listening"; break
             fi
             sleep 3
           done
           docker logs noon-runner 2>&1 | grep -E "Listening for Jobs|Runner successfully added|error|Error|failed" | grep -v -i token | tail -5
-          docker ps --filter name=noon-runner --format '{{.Status}}'
+          docker ps -a --filter name=noon-runner --format '{{.Status}}'
           SH
       - name: Summary
         run: echo "# ✅ الـ Runner اتسطب على السيرفر (noon-server)" >> "$GITHUB_STEP_SUMMARY"
