@@ -41,7 +41,7 @@ def sync_product(client, store: NoonStore, sku: str, today: dt.date | None = Non
         counts["listing"] = {k: v for k, v in res.items() if k != "without_partner_sku"}
         if not res.get("rows"):
             warnings.append("نون مارجّعش حالة للمنتج ده — جرّب تاني بعد شوية")
-        try:  # the price on Noon now (0067) — a failure here doesn't fail the button
+        try:  # Noon's base price now (0067/0068, kept apart) — a failure here doesn't fail the button
             counts["price"] = apply_live_prices(client, store, run, [psku])
         except (ExportFailed, NoonError) as exc:
             warnings.append(f"السعر: {exc}")
