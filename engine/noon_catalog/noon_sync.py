@@ -585,6 +585,11 @@ def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, tri
         complete = not bad[0]  # a row was left out → don't mark anything as "gone from Noon" today
         if bad[0]:
             warnings.append(f"catalog: {bad[0]} سطر في تقرير نون مكسور واتساب")
+        # a short report (14 Dec: 75 rows instead of ~1,850) is Noon's problem, not 1,771 products leaving Noon
+        listed = store.call("select count(*) from public.noon_offers where listed") or 0
+        if listed >= 100 and len(offers) < 0.5 * listed:
+            complete = False
+            warnings.append(f"catalog: تقرير نون فيه {len(offers)} منتج بس من {listed} — ماحدش اتعلّم إنه اتشال من نون")
         res = store.call("select public.apply_noon_offers(%s, %s, %s::jsonb, %s)", run, yesterday, store.j(offers), complete)
         # products: new SKUs added, name / Noon price / category updated only if different; never the barcode
         products = [{"row_no": i + 2, "sku": o["sku"], "partner_sku": o["partner_sku"], "product_name": o["title"],
@@ -593,6 +598,8 @@ def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, tri
                          store.j({"sku": col, "product_name": "noon_title", "noon_price": "active_price", "category": "family_code"}),
                          store.j(products))
         res["sku_column"], res["sku_match"] = col, round(share, 3)
+        if not complete and listed >= 100 and len(offers) < 0.5 * listed:
+            res["short_report"] = {"rows": len(offers), "listed": listed}
         res["products"] = {k: imp.get(k) for k in ("new", "updated", "unchanged", "errors")}
         return res
 
