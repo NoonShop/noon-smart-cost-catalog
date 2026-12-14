@@ -21,7 +21,7 @@ const P = (o) => ({
 })
 const products = [
   P({ sku: 'N40292817A', partner_sku: 'BC-SH-400', product_name: 'شامبو بالأرجان 400 مل', barcode: '6281000000011', unit_price: 18.5, uom_name: 'Units', gross_cost: 18.5, final_cost: 18.5, match_status: 'matched', cost_source_po: 'P04412', cost_vendor_name: 'مؤسسة الأرجان للتجارة', cost_po_qty: 120, cost_buyer_name: 'اسلام ثروت', cost_order_date: '2026-10-21T09:12:00Z', odoo_product_ref: '[BC-SH-400] Argan Shampoo 400ml', odoo_product_id: 1201, cost_updated_at: '2026-11-01T03:20:00Z', last_checked_at: '2026-11-01T03:20:00Z' }),
-  P({ sku: 'N40292817B', partner_sku: 'BC-SH-400x2', product_name: 'شامبو بالأرجان 400 مل — عبوتين', barcode: '6281000000011', quantity: 2, discount_value: 5, discount_type: 'percent', unit_price: 18.5, uom_name: 'Units', gross_cost: 37, final_cost: 35.15, noon_price: 99, noon_price_source: 'api', noon_price_basis: 'live', noon_price_checked_at: '2026-12-14T10:03:00Z', match_status: 'matched', cost_source_po: 'P04412', cost_buyer_name: 'اسلام ثروت', cost_order_date: '2026-10-21T09:12:00Z', cost_updated_at: '2026-11-01T03:20:00Z' }),
+  P({ sku: 'N40292817B', partner_sku: 'BC-SH-400x2', product_name: 'شامبو بالأرجان 400 مل — عبوتين', barcode: '6281000000011', quantity: 2, discount_value: 5, discount_type: 'percent', unit_price: 18.5, uom_name: 'Units', gross_cost: 37, final_cost: 35.15, noon_price: 99, match_status: 'matched', cost_source_po: 'P04412', cost_buyer_name: 'اسلام ثروت', cost_order_date: '2026-10-21T09:12:00Z', cost_updated_at: '2026-11-01T03:20:00Z' }),
   P({ sku: 'N50011223A', product_name: 'كريم مرطب للبشرة الجافة', barcode: '6281000000222', match_status: 'ambiguous_po_lines', review_reason: 'أحدث طلب شراء (2026-10-11 08:00:00) فيه أكثر من سطر/سعر لنفس المنتج — يحتاج مراجعة', category: 'Skin Care', last_checked_at: '2026-11-01T03:20:00Z' }),
   P({ sku: 'N50011999A', product_name: 'غسول وجه', barcode: null, match_status: 'no_barcode', review_reason: 'المنتج ليس له باركود — لا يمكن البحث عنه في Odoo', category: 'Skin Care' }),
   P({ sku: 'N60000001A', product_name: 'مجفف شعر احترافي 2200 واط', barcode: '6290000000777', category: 'Electronics', noon_price: 249, match_status: 'no_team_po', review_reason: 'لا يوجد طلب شراء لهذا المنتج من مشتري فريق Noon', last_checked_at: '2026-11-01T03:20:00Z' }),
@@ -1427,3 +1427,4 @@ export const netProfit = (from, to) => {
     prev: { from: add(f2, -days), to: add(f2, -1), sales: Math.round(S * 0.93), net: Math.round(netAll * 0.9), has: true },
     daily, products })
 }
+export const noonBasePrice = (sku) => delay(sku === 'N40292817B' ? { price: 119, is_active: true, checked_at: '2026-12-14T10:03:00Z' } : null)

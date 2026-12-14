@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   getProduct, costHistory, lastRunResults,
-  setQuantity, setDiscount, setNoonPrice, updateProductDetails, setManualCost, unlockManualCost, unpinQuantity, productBarcodeSiblings,
+  setQuantity, setDiscount, setNoonPrice, updateProductDetails, setManualCost, unlockManualCost, unpinQuantity, productBarcodeSiblings, noonBasePrice,
 } from '@api'
 import { money, plain, dateTime, discountText, CHANGE_TYPE, PRICE_SOURCE, DISCOUNT_TYPE } from '../lib/format.js'
 import { useLoad, Loading, ErrorBox, Notice, StatusBadge, Empty, can } from '../ui.jsx'
@@ -81,9 +81,7 @@ export default function Product({ sku, profile }) {
               display={p.noon_url ? <a href={p.noon_url} target="_blank" rel="noreferrer">فتح الصفحة ↗</a> : '—'} {...ed('noon_url')} />
             <EditRow label="سعر Noon الحالي" {...ed('noon_price')}
               display={<>{money(p.noon_price)} <small className="muted">{p.noon_price_source ? `(${PRICE_SOURCE[p.noon_price_source]})` : ''}</small>
-                {p.noon_price_basis === 'sale' && <span className="tag tag-discount" title="العرض شغال النهارده على نون">سعر عرض</span>}
-                {p.noon_price_checked_at && p.noon_price_source === 'api' && (
-                  <div className="muted small">اتقرا من نون {dateTime(p.noon_price_checked_at)}</div>)}</>}>
+                <NoonBasePrice sku={p.sku} customer={p.noon_price} /></>}>
               <InlineForm submit={(v) => setNoonPrice(p.sku, Number(v.price))} msg="تم تحديث سعر Noon" initial={{ price: p.noon_price ?? '' }} {...ed('noon_price')}
                 note="تعديل سعر Noon لا يغيّر التكلفة ولا سجلها.">
                 {(v, set) => <NumberField label="سعر البيع على Noon (ر.س)" value={v.price} onChange={(x) => set({ price: x })} step="0.01" required />}
@@ -425,3 +423,18 @@ function PinNotice({ p, lastRun }) {
   )
 }
 
+
+// Noon's base price (Pricing API, read every sync — 0068): shown only when it isn't what the customer pays now
+function NoonBasePrice({ sku, customer }) {
+  const b = useLoad(() => noonBasePrice(sku), [sku])
+  const x = b.data
+  if (!x || x.price === null || x.price === undefined || customer === null || Number(x.price) === Number(customer)) return null
+  return (
+    <div className="muted small base-price">
+      السعر الأساسي على نون دلوقتي <b>{money(x.price)}</b>{x.is_active === false ? ' (المنتج مقفول)' : ''} — اتقرا {dateTime(x.checked_at)}.
+      {' '}{Number(x.price) > Number(customer)
+        ? 'العميل بيدفع أقل منه، يعني فيه عرض أو حملة شغالة، أو السعر اتغيّر بعد آخر تقرير.'
+        : 'العميل بيدفع أكتر منه في آخر تقرير — غالبًا السعر اتغيّر بعد التقرير.'}
+    </div>
+  )
+}

@@ -561,3 +561,8 @@ export async function setUserRole(userId, role, active) {
 export async function netProfit(from = null, to = null) {
   return check(await sb.rpc('net_profit', { p_from: from, p_to: to }))
 }
+// Noon's base price for one product (Pricing API, read every sync — 0068); null when never read
+export async function noonBasePrice(sku) {
+  const rows = check(await sb.rpc('product_noon_base_price', { p_sku: sku }))
+  return rows?.[0] || null
+}
