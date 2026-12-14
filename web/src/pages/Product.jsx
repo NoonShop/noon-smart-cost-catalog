@@ -80,7 +80,10 @@ export default function Product({ sku, profile }) {
             <TextRow label="رابط Noon" value={p.noon_url} save={details('noon_url')} ltr type="url" placeholder="https://" msg="تم حفظ رابط Noon"
               display={p.noon_url ? <a href={p.noon_url} target="_blank" rel="noreferrer">فتح الصفحة ↗</a> : '—'} {...ed('noon_url')} />
             <EditRow label="سعر Noon الحالي" {...ed('noon_price')}
-              display={<>{money(p.noon_price)} <small className="muted">{p.noon_price_source ? `(${PRICE_SOURCE[p.noon_price_source]})` : ''}</small></>}>
+              display={<>{money(p.noon_price)} <small className="muted">{p.noon_price_source ? `(${PRICE_SOURCE[p.noon_price_source]})` : ''}</small>
+                {p.noon_price_basis === 'sale' && <span className="tag tag-discount" title="العرض شغال النهارده على نون">سعر عرض</span>}
+                {p.noon_price_checked_at && p.noon_price_source === 'api' && (
+                  <div className="muted small">اتقرا من نون {dateTime(p.noon_price_checked_at)}</div>)}</>}>
               <InlineForm submit={(v) => setNoonPrice(p.sku, Number(v.price))} msg="تم تحديث سعر Noon" initial={{ price: p.noon_price ?? '' }} {...ed('noon_price')}
                 note="تعديل سعر Noon لا يغيّر التكلفة ولا سجلها.">
                 {(v, set) => <NumberField label="سعر البيع على Noon (ر.س)" value={v.price} onChange={(x) => set({ price: x })} step="0.01" required />}

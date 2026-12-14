@@ -477,6 +477,49 @@ def check_listings(client, store: "NoonStore", run: int, day: dt.date, sleep: Ca
     return total
 
 
+
+# ---------------------------------------------------------------------------- the price on Noon now (0067)
+LIVE_PRICE_BATCH = 100
+
+
+def live_price_rows(client, partner_skus: list[str], sleep: Callable[[float], None] = time.sleep,
+                    batch: int = LIVE_PRICE_BATCH) -> tuple[list[dict], int]:
+    """Noon's Pricing API, many Partner SKUs per request (an unknown one comes back with its own error, the rest
+    still answer). Returns the rows for apply_noon_live_prices and how many Partner SKUs could not be asked."""
+    rows: list[dict] = []
+    failed = 0
+    for i in range(0, len(partner_skus), batch):
+        part = partner_skus[i:i + batch]
+        for attempt in range(4):
+            try:
+                items = client.pricing_get(part)
+                break
+            except NoonError as exc:
+                if ("429" in str(exc) or "Ratelimit" in str(exc)) and attempt < 3:
+                    sleep(20 * (attempt + 1))
+                    continue
+                items = None
+                break
+        if items is None:
+            failed += len(part)
+            continue
+        for it in items:
+            st = it.get("status") or {}
+            rows.append({"partner_sku": it.get("partner_sku"), "price": it.get("price"), "msrp": it.get("msrp"),
+                         "is_active": it.get("is_active"), "status": st.get("status_code"), "message": st.get("message")})
+    return rows, failed
+
+
+def apply_live_prices(client, store: "NoonStore", run: int, partner_skus: list[str],
+                      sleep: Callable[[float], None] = time.sleep) -> dict[str, Any]:
+    rows, failed = live_price_rows(client, partner_skus, sleep)
+    if not rows:
+        raise ExportFailed("نون مارجّعش أسعار — السعر ماتحدّثش")
+    res = store.call("select public.apply_noon_live_prices(%s, %s::jsonb)", run, store.j(rows))
+    if failed:
+        res["not_asked"] = failed
+    return res
+
 # ---------------------------------------------------------------------------- database
 class NoonStore:
     def __init__(self, conn):
@@ -544,8 +587,12 @@ def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, tri
             warnings.append(f"catalog: {bad[0]} سطر في تقرير نون مكسور واتساب")
         res = store.call("select public.apply_noon_offers(%s, %s, %s::jsonb, %s)", run, yesterday, store.j(offers), complete)
         # products: new SKUs added, name / Noon price / category updated only if different; never the barcode
+        # a price read from Noon's Pricing API lately (0067) is newer than this report: the report doesn't overwrite it
+        fresh = {r[0].upper() for r in store.conn.execute(
+            "select sku from public.products where noon_price_checked_at > now() - interval '36 hours'").fetchall()}
         products = [{"row_no": i + 2, "sku": o["sku"], "partner_sku": o["partner_sku"], "product_name": o["title"],
-                     "noon_price": o["active_price"] or o["price"], "category": o["family"]} for i, o in enumerate(offers)]
+                     "noon_price": None if str(o["sku"]).upper() in fresh else (o["active_price"] or o["price"]),
+                     "category": o["family"]} for i, o in enumerate(offers)]
         imp = store.call("select public.import_noon_catalog('api', 'Noon API — الكتالوج اليومي', null, %s::jsonb, %s::jsonb)",
                          store.j({"sku": col, "product_name": "noon_title", "noon_price": "active_price", "category": "family_code"}),
                          store.j(products))
@@ -598,6 +645,11 @@ def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, tri
             return None
         return new
 
+    def live_prices():  # the price on Noon right now, every product (after the catalog: a sale running today counts)
+        pskus = [r[0] for r in store.conn.execute(
+            "select distinct btrim(partner_sku) from public.products where coalesce(btrim(partner_sku), '') <> '' order by 1").fetchall()]
+        return apply_live_prices(client, store, run, pskus, sleep)
+
     def pricing():  # every product's 15 % price again (Noon prices, sizes, the home contract dates)
         return {"products": store.call("select public.refresh_pricing()")}
 
@@ -605,7 +657,7 @@ def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, tri
         return {"products": store.call("select public.refresh_movement()")}
 
     for name, fn in (("catalog_start", catalog_start), ("stock", stock), ("listing", listing), ("sales", sales),
-                     ("orders", orders), ("fees", fees), ("catalog", catalog), ("listing_new", listing_new),
+                     ("orders", orders), ("fees", fees), ("catalog", catalog), ("live_prices", live_prices), ("listing_new", listing_new),
                      ("pricing", pricing), ("movement", movement)):
         if only is not None and name not in only:
             continue
@@ -629,7 +681,7 @@ def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, tri
 
 def render_summary(result: dict[str, Any]) -> str:
     names = {"catalog": "الكتالوج", "listing": "حالة كل منتج على نون وأسباب المشكلة", "sales": "المبيعات والزوار والـ Buy Box", "stock": "مخزون FBN",
-             "orders": "الطلبات", "fees": "الرسوم وصافي كل قطعة", "pricing": "التسعير (سعر الهدف لكل منتج)",
+             "orders": "الطلبات", "fees": "الرسوم وصافي كل قطعة", "live_prices": "سعر كل منتج على نون دلوقتي", "pricing": "التسعير (سعر الهدف لكل منتج)",
              "movement": "النمو والركود لكل منتج"}
     out = [f"# مزامنة Noon اليومية — #{result['run_id']} ({'✅' if result['status'] == 'completed' else '❌'})", ""]
     for k, label in names.items():

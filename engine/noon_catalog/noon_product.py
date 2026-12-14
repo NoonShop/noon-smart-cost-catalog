@@ -15,7 +15,7 @@ import sys
 from typing import Any
 
 from .noon_client import NoonClient, NoonCredentials, NoonError
-from .noon_sync import ExportFailed, NoonStore, check_listings
+from .noon_sync import ExportFailed, NoonStore, apply_live_prices, check_listings
 
 
 class ProductError(RuntimeError):
@@ -41,6 +41,10 @@ def sync_product(client, store: NoonStore, sku: str, today: dt.date | None = Non
         counts["listing"] = {k: v for k, v in res.items() if k != "without_partner_sku"}
         if not res.get("rows"):
             warnings.append("نون مارجّعش حالة للمنتج ده — جرّب تاني بعد شوية")
+        try:  # the price on Noon now (0067) — a failure here doesn't fail the button
+            counts["price"] = apply_live_prices(client, store, run, [psku])
+        except (ExportFailed, NoonError) as exc:
+            warnings.append(f"السعر: {exc}")
         store.call("select app_private.refresh_product_price(%s)", pid)
         counts["movement"] = {"products": store.call("select public.refresh_movement()")}
         status = "completed" if res.get("rows") else "failed"

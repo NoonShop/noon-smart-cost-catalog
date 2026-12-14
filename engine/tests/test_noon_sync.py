@@ -162,6 +162,9 @@ def test_daily_sync(dsn):
     typed = [k for k, v in info.items() if v[0] == "hair_dryer"]
     assert typed and c["listing"]["types_read"] == len(typed), (info, c["listing"])
     assert c["pricing"]["products"] == 2 and c["stock"]["sizes"] == 1, c
+    # the price on Noon now (0067): asked from the Pricing API; A1's sale runs today, so the sale price counts
+    assert c["live_prices"]["read"] >= 1 and any(x[0] == "pricing" and "P-A" in x[1] for x in client.calls), c
+    assert one(dsn, "select noon_price::text || ' ' || noon_price_basis from products where sku = 'A1'") == "21.40 sale"
     reads_day1 = client.calls.count(("content", "ZA"))
 
     # next day: sale price + end date changed, NEW1 gone from the live catalog, Buy Box lost, stock 5 → 4
