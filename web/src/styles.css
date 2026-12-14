@@ -244,3 +244,4 @@ th[data-sortable]::after { content: '↕'; font-size: .7rem; opacity: .3; margin
 th[data-sortable]:hover::after { opacity: .7; }
 th[data-dir='asc']::after { content: '▲'; opacity: 1; }
 th[data-dir='desc']::after { content: '▼'; opacity: 1; }
+.warn-note { color: var(--warn); margin-top: .2rem; max-width: 46ch; line-height: 1.5; }

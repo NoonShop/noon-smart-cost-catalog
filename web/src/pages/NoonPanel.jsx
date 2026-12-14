@@ -60,10 +60,19 @@ export default function NoonPanel({ sku, productName }) {
         <div className="noon-grid">
           {offer && (
             <dl className="kv">
-              <dt>السعر</dt><dd>{money(offer.price)}</dd>
+              <dt>السعر الأساسي (اللي حاطّينه)</dt><dd>{money(offer.price)}</dd>
               <dt>سعر العرض</dt>
               <dd>{offer.sale_price ? <>{money(offer.sale_price)} <small className="muted">({day(offer.sale_start)} ← {day(offer.sale_end)})</small></> : '—'}</dd>
-              <dt>السعر الفعلي دلوقتي</dt><dd><b>{money(offer.active_price)}</b></dd>
+              <dt>العميل بيدفع دلوقتي</dt>
+              <dd>
+                <b>{money(offer.active_price)}</b>
+                {offer.active_price !== null && offer.price !== null && Number(offer.active_price) < Number(offer.price) && !offer.sale_price && (
+                  <div className="small warn-note">
+                    أقل من السعر الأساسي بـ {Math.round((1 - offer.active_price / offer.price) * 1000) / 10}% ومفيش سعر عرض —
+                    ده خصم من حملة أو عرض ترويجي على نون (Deals / الحملات)، مش من خانة سعر العرض. نون بتحسب البيع والـ 25% على السعر ده.
+                  </div>
+                )}
+              </dd>
               <dt>حالة نون</dt><dd dir="ltr" className="mono">{offer.noon_status || '—'}</dd>
               <dt>الاسم على نون</dt><dd className="small">{offer.title || '—'}</dd>
               <dt>الماركة / الفئة</dt><dd>{offer.brand || '—'} / {offer.family || '—'}</dd>
