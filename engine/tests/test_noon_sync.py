@@ -162,10 +162,10 @@ def test_daily_sync(dsn):
     typed = [k for k, v in info.items() if v[0] == "hair_dryer"]
     assert typed and c["listing"]["types_read"] == len(typed), (info, c["listing"])
     assert c["pricing"]["products"] == 2 and c["stock"]["sizes"] == 1, c
-    # Noon's base price (0067/0068): asked from the Pricing API and kept apart; the customer price stays the report's
+    # Noon's final price (0070): asked from the Pricing API and it becomes «سعر Noon»
     assert c["live_prices"]["read"] >= 1 and any(x[0] == "pricing" and "P-A" in x[1] for x in client.calls), c
     assert one(dsn, "select price from noon_live_prices where partner_sku = 'P-A'") == 12
-    assert one(dsn, "select noon_price from products where sku = 'A1'") == Decimal("21.40")
+    assert one(dsn, "select noon_price from products where sku = 'A1'") == Decimal("12.00")
     reads_day1 = client.calls.count(("content", "ZA"))
 
     # next day: sale price + end date changed, NEW1 gone from the live catalog, Buy Box lost, stock 5 → 4

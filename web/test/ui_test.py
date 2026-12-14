@@ -929,7 +929,7 @@ with sync_playwright() as pw:
     p.screenshot(path=f"{OUT}/14_net_profit.png")
 
     # ---- 2026-12-14: the Noon price read from Noon (time shown)
-    p.goto(URL + "#/"); p.goto(URL + "#/product/N40292817B"); wait_text(p, "main", "السعر الأساسي على نون")
+    p.goto(URL + "#/"); p.goto(URL + "#/product/N40292817B"); wait_text(p, "main", "السعر النهائي من نون")
     b.close()
 srv.shutdown()
 real = [e for e in errors if "ERR_FAILED" not in e]  # blocked web-font requests

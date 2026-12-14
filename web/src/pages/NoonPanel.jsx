@@ -9,7 +9,7 @@ import { useLoad, Loading, ErrorBox, Empty } from '../ui.jsx'
 const SHOW = 60
 
 /** Everything about one product on Noon: offer, last 30 days, Buy Box, FBN stock, the sales chart for any period, history. */
-export default function NoonPanel({ sku, productName }) {
+export default function NoonPanel({ sku, productName, finalPrice = null }) {
   const { data, error, loading, reload } = useLoad(() => noonProduct(sku), [sku])
   if (loading && !data) return <section className="card"><h2>على نون</h2><Loading /></section>
   if (error) return <section className="card"><h2>على نون</h2><ErrorBox error={error} onRetry={reload} /></section>
@@ -60,17 +60,15 @@ export default function NoonPanel({ sku, productName }) {
         <div className="noon-grid">
           {offer && (
             <dl className="kv">
-              <dt>السعر الأساسي (اللي حاطّينه)</dt><dd>{money(offer.price)}</dd>
-              <dt>سعر العرض</dt>
+              {finalPrice !== null && <><dt>السعر النهائي (اللي العميل شايفه)</dt><dd><b>{money(finalPrice)}</b> <small className="muted">من نون مباشرة</small></dd></>}
+              <dt>السعر في تقرير الكتالوج</dt><dd>{money(offer.price)}</dd>
+              <dt>سعر العرض في التقرير</dt>
               <dd>{offer.sale_price ? <>{money(offer.sale_price)} <small className="muted">({day(offer.sale_start)} ← {day(offer.sale_end)})</small></> : '—'}</dd>
-              <dt>العميل بيدفع دلوقتي</dt>
+              <dt>السعر الفعّال في التقرير</dt>
               <dd>
-                <b>{money(offer.active_price)}</b>
-                {offer.active_price !== null && offer.price !== null && Number(offer.active_price) < Number(offer.price) && !offer.sale_price && (
-                  <div className="small warn-note">
-                    نون بتبيع بأقل من سعرك بـ {Math.round((1 - offer.active_price / offer.price) * 1000) / 10}% ومفيش سعر عرض.
-                    نون بتحسب البيع والـ 25% على السعر الأقل ده (من كشف نون المالي) — راجع المنتج على نون أو مع مدير الحساب.
-                  </div>
+                {money(offer.active_price)}
+                {finalPrice !== null && offer.active_price !== null && Number(offer.active_price) !== Number(finalPrice) && (
+                  <div className="small warn-note">مختلف عن السعر النهائي — التقرير بيتأخر في تحديث العروض والحملات اللي خلصت، والموقع بيحسب على السعر النهائي.</div>
                 )}
               </dd>
               <dt>حالة نون</dt><dd dir="ltr" className="mono">{offer.noon_status || '—'}</dd>

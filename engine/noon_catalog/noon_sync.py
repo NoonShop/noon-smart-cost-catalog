@@ -592,8 +592,12 @@ def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, tri
             warnings.append(f"catalog: تقرير نون فيه {len(offers)} منتج بس من {listed} — ماحدش اتعلّم إنه اتشال من نون")
         res = store.call("select public.apply_noon_offers(%s, %s, %s::jsonb, %s)", run, yesterday, store.j(offers), complete)
         # products: new SKUs added, name / Noon price / category updated only if different; never the barcode
+        # Noon's final price (Pricing API, 0070) read in the last 36 h is newer than this report: not overwritten
+        fresh = {r[0].upper() for r in store.conn.execute(
+            "select sku from public.products where noon_price_checked_at > now() - interval '36 hours'").fetchall()}
         products = [{"row_no": i + 2, "sku": o["sku"], "partner_sku": o["partner_sku"], "product_name": o["title"],
-                     "noon_price": o["active_price"] or o["price"], "category": o["family"]} for i, o in enumerate(offers)]
+                     "noon_price": None if str(o["sku"]).upper() in fresh else (o["active_price"] or o["price"]),
+                     "category": o["family"]} for i, o in enumerate(offers)]
         imp = store.call("select public.import_noon_catalog('api', 'Noon API — الكتالوج اليومي', null, %s::jsonb, %s::jsonb)",
                          store.j({"sku": col, "product_name": "noon_title", "noon_price": "active_price", "category": "family_code"}),
                          store.j(products))
@@ -648,7 +652,7 @@ def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, tri
             return None
         return new
 
-    def live_prices():  # Noon's BASE price now (Pricing API), kept apart — the customer price stays the report's active price
+    def live_prices():  # Noon's FINAL price now (السعر النهائي, Pricing API) → the product's «سعر Noon» (0070)
         pskus = [r[0] for r in store.conn.execute(
             "select distinct btrim(partner_sku) from public.products where coalesce(btrim(partner_sku), '') <> '' order by 1").fetchall()]
         return apply_live_prices(client, store, run, pskus, sleep)
@@ -684,7 +688,7 @@ def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, tri
 
 def render_summary(result: dict[str, Any]) -> str:
     names = {"catalog": "الكتالوج", "listing": "حالة كل منتج على نون وأسباب المشكلة", "sales": "المبيعات والزوار والـ Buy Box", "stock": "مخزون FBN",
-             "orders": "الطلبات", "fees": "الرسوم وصافي كل قطعة", "live_prices": "السعر الأساسي لكل منتج على نون", "pricing": "التسعير (سعر الهدف لكل منتج)",
+             "orders": "الطلبات", "fees": "الرسوم وصافي كل قطعة", "live_prices": "السعر النهائي لكل منتج على نون", "pricing": "التسعير (سعر الهدف لكل منتج)",
              "movement": "النمو والركود لكل منتج"}
     out = [f"# مزامنة Noon اليومية — #{result['run_id']} ({'✅' if result['status'] == 'completed' else '❌'})", ""]
     for k, label in names.items():
