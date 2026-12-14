@@ -7,26 +7,31 @@ import { readTable } from '../lib/importer.js'
 import { parseItems } from '../lib/team.js'
 import { ExportButtons, useExport, rowLink, ltr, sum, usePicker, PickCell, PickAll } from './toolkit.jsx'
 import { useSendToTeam } from './SendToTeam.jsx'
+import NetProfit from './NetProfit.jsx'
 import './NoonTools.css'
 
-const TABS = [['campaign', 'فحص أسعار الحملات'], ['profit', 'الربح الحقيقي'], ['returns', 'المرتجعات'], ['costs', 'زيادة التكلفة']]
+const TABS = [['net', 'صافي الربح'], ['campaign', 'فحص أسعار الحملات'], ['profit', 'الربح الحقيقي'], ['returns', 'المرتجعات'], ['costs', 'زيادة التكلفة']]
 const pctTxt = (v) => (v === null || v === undefined ? '—' : ltr(`${Number(v).toFixed(1)}%`))
 const money2 = (v) => (v === null || v === undefined ? '—' : ltr(Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })))
 
 /** الربح والأسعار: campaign check, real profit, returns, cost increases (database 0047). */
-export default function ProfitTools({ tab = 'campaign', profile }) {
-  const active = TABS.some(([k]) => k === tab) ? tab : 'campaign'
+export default function ProfitTools({ tab, profile }) {
+  const boss = can(profile, 'team_manage')   // صافي الربح: the admin and team managers only (like the money alerts)
+  const tabs = TABS.filter(([k]) => k !== 'net' || boss)
+  const active = tabs.some(([k]) => k === tab) ? tab : tabs[0][0]
   return (
     <>
       <header className="page-head">
         <h1>الربح والأسعار</h1>
-        <span className="muted">بنفس حاسبة التسعير: عقد 25%، والإعلانات والتخزين وباقي رسوم نون، ومن غير ضريبة على المنتجات الطبية</span>
+        <span className="muted">{active === 'net' ? 'من كشف نون الفعلي: اللي نون دفعته على كل قطعة، ناقص تكلفة البضاعة والإعلانات'
+          : 'بنفس حاسبة التسعير: عقد 25%، والإعلانات والتخزين وباقي رسوم نون، ومن غير ضريبة على المنتجات الطبية'}</span>
       </header>
       <div className="chips page-tabs tools-tabs" role="tablist">
-        {TABS.map(([k, label]) => (
+        {tabs.map(([k, label]) => (
           <button key={k} role="tab" aria-selected={active === k} className={active === k ? 'chip active' : 'chip'} onClick={() => go(`profit/${k}`)}>{label}</button>
         ))}
       </div>
+      {active === 'net' && <NetProfit />}
       {active === 'campaign' && <Campaign />}
       {active === 'profit' && <Profit />}
       {active === 'returns' && <Returns />}

@@ -556,3 +556,8 @@ export async function accessLog(limit = 30) {
 export async function setUserRole(userId, role, active) {
   return check(await sb.rpc('set_user_role', { p_user_id: userId, p_role: role, p_active: active }))
 }
+
+// صافي الربح (0065/0066): Noon's finance report − goods − ads, by day and product. Managers only.
+export async function netProfit(from = null, to = null) {
+  return check(await sb.rpc('net_profit', { p_from: from, p_to: to }))
+}

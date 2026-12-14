@@ -84,7 +84,7 @@ export default function App() {
     case 'check': page = <ProductsCheck />; break
     case 'review': page = <Review profile={profile} />; break
     case 'noon-tools': page = <NoonTools tab={param || 'restock'} profile={profile} />; break
-    case 'profit': page = <ProfitTools tab={param || 'campaign'} profile={profile} />; break
+    case 'profit': page = <ProfitTools tab={param} profile={profile} />; break
     case 'team': page = <TeamTasks key={query} tab={param || 'mine'} query={query} profile={profile} />; break
     case 'import': page = <Import profile={profile} />; break
     case 'exports': page = <Exports />; break

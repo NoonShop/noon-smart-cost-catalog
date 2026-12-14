@@ -1389,3 +1389,41 @@ export const runJob = (job) => {
   if (!['noon_full', 'noon_sales', 'notify'].includes(job)) return fail('مزامنة مش معروفة')
   return delay({ ok: true, message: job === 'notify' ? 'بدأ فحص الإشعارات وإرسال الإيميلات — دقيقة' : 'بدأت قراية مبيعات نون — حوالي 5 دقايق' })
 }
+
+// صافي الربح: a stable made-up month (same shape as public.net_profit)
+export const netProfit = (from, to) => {
+  if (!(role === 'admin')) return fail('صافي الربح للمديرين بس')
+  const last = '2026-12-12'; const cut = '2026-12-06'
+  const add = (s, k) => { const d = new Date(`${s}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + k); return d.toISOString().slice(0, 10) }
+  const t2 = to || last; const f2 = from || add(t2, -29)
+  const days = Math.round((Date.parse(t2) - Date.parse(f2)) / 864e5) + 1
+  const rnd = (i) => { const x = Math.sin(i * 9301 + 49297) * 233280; return x - Math.floor(x) }
+  const names = ['شامبو بالأرجان 400 مل', 'جهاز قياس ضغط', 'كريم مرطب للبشرة الجافة', 'مكواة شعر', 'مجفف شعر احترافي', 'فيتامين د 1000', 'ميزان حرارة رقمي',
+    'جل غسول وجه', 'مشط حراري', 'كمامات طبية 50', 'رباط ضاغط للركبة', 'زيت أرجان نقي', 'فرشاة أسنان كهربائية', 'جهاز استنشاق', 'واقي شمس 50']
+  const cats = ['العناية بالشعر', 'أجهزة طبية', 'العناية بالبشرة', 'مكملات', 'مستلزمات طبية']
+  const products = []; let S = 0, F = 0, A = 0, C = 0, AD = 0, NC = 0, NCN = 0
+  for (let i = 0; i < 48; i++) {
+    const units = Math.round(4 + rnd(i) * 140 * days / 30); const price = Math.round(25 + rnd(i + 99) * 140)
+    const sales = units * price; const noCost = i % 11 === 7
+    const feeP = 0.255 + rnd(i + 7) * (i % 9 === 3 ? 0.12 : 0.04)
+    const fees = -Math.round(sales * feeP); const adj = -Math.round(sales * 0.015 * rnd(i + 3))
+    const cost = noCost ? null : Math.round(sales * (0.32 + rnd(i + 5) * (i % 6 === 1 ? 0.5 : 0.25)))
+    const ads = Math.round(sales * 0.043)
+    const net = cost === null ? null : sales + fees + adj - cost - ads
+    if (cost === null) { NC += sales; NCN += 1 } else { S += sales; F += fees; A += adj; C += cost; AD += ads }
+    products.push({ product_id: 9000 + i, sku: `N${(70000000 + i * 1373).toString()}A`, name: `${names[i % names.length]}${i >= names.length ? ` (${Math.floor(i / names.length) + 1})` : ''}`,
+      category: cats[i % cats.length], units, sales, fees: fees + adj, cost, ads, net, fee_pct: Math.round(-1000 * (fees + adj) / sales) / 10, est: true, known: true })
+  }
+  products.sort((a, b) => b.sales - a.sales)
+  const daily = []; const netAll = S + F + A - C - AD
+  for (let k = 0; k < days; k++) {
+    const d = add(f2, k); const w = 0.75 + rnd(k + 400) * 0.5
+    daily.push({ d, sales: Math.round(S / days * w), net: Math.round(netAll / days * w * (k === 5 ? -0.3 : 1)), nc_sales: Math.round(NC / days), est: d > cut })
+  }
+  const estFrom = daily.find((x) => x.est)?.d || null
+  return delay({ from: f2, to: t2, days, last_actual_day: cut, last_sales_day: last, ads_pct: 4.3, contract_pct: 25, ads_estimated: true,
+    totals: { units: products.reduce((a, x) => a + x.units, 0), sales: S, fees: F, adj: A, cost: C, ads: AD, net: netAll, nc_sales: NC, nc_units: 40, nc_products: NCN, unmatched: 3,
+      est_sales: estFrom ? Math.round(S * 0.2) : 0, est_from: estFrom },
+    prev: { from: add(f2, -days), to: add(f2, -1), sales: Math.round(S * 0.93), net: Math.round(netAll * 0.9), has: true },
+    daily, products })
+}

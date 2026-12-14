@@ -654,7 +654,7 @@ with sync_playwright() as pw:
     p.locator("tr:has-text('N81005X') button:has-text('امسح')").click(); p.wait_for_selector("tr:has-text('N81005X')", state="detached")
     p.screenshot(path=f"{OUT}/33_tools_expiry.png", full_page=True)
     # profit & prices: campaign check from pasted lines
-    p.goto(URL + "#/profit"); p.wait_for_selector(".campaign-input")
+    p.goto(URL + "#/profit/campaign"); p.wait_for_selector(".campaign-input")
     p.fill(".campaign-input textarea", "N40292817A | 49.95\nN40292817B | 30\nNOPE | 10")
     p.click("button:has-text('افحص 3 منتج')"); p.wait_for_selector("table tbody tr")
     assert p.locator("tr.row-bad").count() == 1 and "هتخسر" in p.inner_text("tr.row-bad"), "loss flagged"
@@ -918,6 +918,15 @@ with sync_playwright() as pw:
       return pts.every(([x, y]) => !!document.elementFromPoint(x, y).closest('.bell-panel')) }""")
     assert top, "notifications panel is drawn above the page"
     p.screenshot(path=f"{OUT}/13_bell_on_top.png"); p.keyboard.press("Escape")
+
+    # ---- 2026-12-14: net profit (managers)
+    p.goto(URL + "#/"); p.goto(URL + "#/profit"); p.wait_for_selector(".np-ledger .np-total")
+    assert p.locator(".np-bar .np-s-net").count() == 1 and p.locator(".np-chart .np-b.est").count() > 0
+    p.click(".np-periods button:has-text('7 أيام')"); p.wait_for_function("document.querySelectorAll('.np-chart g').length === 7")
+    p.click(".np-products-head button:has-text('تصنيفات')"); p.wait_for_selector(".np-table tbody tr")
+    assert p.locator(".np-table tbody tr").count() == 5, "5 categories"
+    p.click(".chips button:has-text('بيخسر')")
+    p.screenshot(path=f"{OUT}/14_net_profit.png")
     b.close()
 srv.shutdown()
 real = [e for e in errors if "ERR_FAILED" not in e]  # blocked web-font requests
