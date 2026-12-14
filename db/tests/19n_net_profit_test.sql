@@ -6,11 +6,11 @@ insert into public.products (sku, product_name, barcode, unit_price, gross_cost,
   ('ZNP1', 'with cost', '6293333333333', 10, 10, 10),
   ('ZNP2', 'no cost', '6294444444444', null, null, null);
 insert into public.noon_item_fees (reference_nr, item_nr, transaction_type, order_nr, sku, order_date, transaction_date, net_proceeds, total) values
-  ('R1', 'I1', 'order', 'O1', 'ZNP1', '2030-01-09', '2030-01-10', 30, 21),
-  ('R1', 'I2', 'order', 'O1', 'znp1', '2030-01-09', '2030-01-10', 30, 21),
-  ('R2', 'I1', 'order_update', 'O1', 'ZNP1', '2030-01-09', '2030-01-10', 0, -5),
-  ('R3', 'I1', 'order', 'O2', 'ZNP2', '2030-01-09', '2030-01-10', 40, 28),
-  ('R4', 'I1', 'order', 'O3', 'ZNP1', '2030-01-08', '2030-01-09', 30, 21);
+  ('R1', 'I1', 'order', 'O1', 'ZNP1', '2030-01-10', '2030-01-14', 30, 21),   -- sold on the 10th, settled the 14th
+  ('R1', 'I2', 'order', 'O1', 'znp1', '2030-01-10', '2030-01-14', 30, 21),
+  ('R2', 'I1', 'order_update', 'O1', 'ZNP1', '2030-01-10', '2030-01-20', 0, -5),
+  ('R3', 'I1', 'order', 'O2', 'ZNP2', '2030-01-10', '2030-01-14', 40, 28),
+  ('R4', 'I1', 'order', 'O3', 'ZNP1', '2030-01-09', '2030-01-14', 30, 21);
 insert into public.noon_daily_sales (sku, day, shipped_units, revenue_shipped) values
   ('ZNP1', '2030-01-10', 2, 60),            -- the finance report covers this day: not used
   ('ZNP1', '2030-01-11', 1, 30);            -- after the report's last day: estimated
