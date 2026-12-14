@@ -930,6 +930,13 @@ with sync_playwright() as pw:
 
     # ---- 2026-12-14: the Noon price read from Noon (time shown)
     p.goto(URL + "#/"); p.goto(URL + "#/product/N40292817B"); wait_text(p, "main", "السعر النهائي من نون")
+
+    # ---- 2026-12-14: «العروض»
+    p.goto(URL + "#/"); p.goto(URL + "#/profit/offers"); p.wait_for_selector(".offers-table tbody tr")
+    assert p.locator(".offers-table tbody tr").count() == 2, "two running"
+    p.click(".offers .chips button:has-text('بتخسر')"); p.wait_for_function("document.querySelectorAll('.offers-table tbody tr').length === 1")
+    p.click(".offers .chips button:has-text('خلصت')"); wait_text(p, ".offers-table", "التقرير لسه شايله")
+    p.screenshot(path=f"{OUT}/15_offers.png")
     b.close()
 srv.shutdown()
 real = [e for e in errors if "ERR_FAILED" not in e]  # blocked web-font requests

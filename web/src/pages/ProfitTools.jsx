@@ -8,9 +8,11 @@ import { parseItems } from '../lib/team.js'
 import { ExportButtons, useExport, rowLink, ltr, sum, usePicker, PickCell, PickAll } from './toolkit.jsx'
 import { useSendToTeam } from './SendToTeam.jsx'
 import NetProfit from './NetProfit.jsx'
+import Offers from './Offers.jsx'
+import './NetProfit.css'
 import './NoonTools.css'
 
-const TABS = [['net', 'صافي الربح'], ['campaign', 'فحص أسعار الحملات'], ['profit', 'الربح الحقيقي'], ['returns', 'المرتجعات'], ['costs', 'زيادة التكلفة']]
+const TABS = [['net', 'صافي الربح'], ['offers', 'العروض'], ['campaign', 'فحص أسعار الحملات'], ['profit', 'الربح الحقيقي'], ['returns', 'المرتجعات'], ['costs', 'زيادة التكلفة']]
 const pctTxt = (v) => (v === null || v === undefined ? '—' : ltr(`${Number(v).toFixed(1)}%`))
 const money2 = (v) => (v === null || v === undefined ? '—' : ltr(Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })))
 
@@ -24,6 +26,7 @@ export default function ProfitTools({ tab, profile }) {
       <header className="page-head">
         <h1>الربح والأسعار</h1>
         <span className="muted">{active === 'net' ? 'من كشف نون الفعلي: اللي نون دفعته على كل قطعة، ناقص تكلفة البضاعة والإعلانات'
+          : active === 'offers' ? 'المنتجات اللي بتتباع بأقل من سعرك على نون، والمكسب على السعر النهائي'
           : 'بنفس حاسبة التسعير: عقد 25%، والإعلانات والتخزين وباقي رسوم نون، ومن غير ضريبة على المنتجات الطبية'}</span>
       </header>
       <div className="chips page-tabs tools-tabs" role="tablist">
@@ -32,6 +35,7 @@ export default function ProfitTools({ tab, profile }) {
         ))}
       </div>
       {active === 'net' && <NetProfit />}
+      {active === 'offers' && <Offers />}
       {active === 'campaign' && <Campaign />}
       {active === 'profit' && <Profit />}
       {active === 'returns' && <Returns />}

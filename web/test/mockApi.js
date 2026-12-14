@@ -1428,3 +1428,11 @@ export const netProfit = (from, to) => {
     daily, products })
 }
 export const noonBasePrice = (sku) => delay(sku === 'N40292817B' ? { price: 119, is_active: true, checked_at: '2026-12-14T10:03:00Z' } : null)
+export const runningOffers = () => delay([
+  { sku: 'N40292817B', product_name: 'شامبو بالأرجان', category: 'Hair Care', status: 'running', kind: 'campaign', own_price: 120, final_price: 99, discount_pct: 17.5,
+    report_price: 99, sale_price: null, sale_start: null, sale_end: null, profit: -2.1, margin: -2.5, target_price: 104.95, cost: 60, units_7: 4, units_prev_7: 1, live: true, noon_stock: 12 },
+  { sku: 'N60000002A', product_name: 'جهاز قياس ضغط', category: 'Health', status: 'running', kind: 'sale', own_price: 200, final_price: 180, discount_pct: 10,
+    report_price: 180, sale_price: 180, sale_start: '2026-12-10', sale_end: '2026-12-15', profit: 22.5, margin: 15.6, target_price: 170.45, cost: 90, units_7: 0, units_prev_7: 3, live: true, noon_stock: 4 },
+  { sku: 'Z832C7AA93E094C289AF5Z-1', product_name: 'ماتشا', category: 'Health', status: 'ended', kind: 'campaign', own_price: 109.9, final_price: 109.9, discount_pct: 12.6,
+    report_price: 96.03, sale_price: null, sale_start: null, sale_end: null, profit: 20.6, margin: 25, target_price: 98.45, cost: 50, units_7: 0, units_prev_7: 0, live: true, noon_stock: 10 },
+])

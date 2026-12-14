@@ -566,3 +566,8 @@ export async function noonBasePrice(sku) {
   const rows = check(await sb.rpc('product_noon_base_price', { p_sku: sku }))
   return rows?.[0] || null
 }
+
+// «العروض» (0072): products selling under their own price on Noon, with the profit at the final price
+export async function runningOffers() {
+  return check(await sb.rpc('running_offers'))
+}
