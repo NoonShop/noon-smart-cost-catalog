@@ -7,6 +7,7 @@ insert into public.products (sku, partner_sku, product_name, unit_price, gross_c
   ('ZLP1', 'zlp-1', 'campaign ended', 10, 10, 10, 96.03),
   ('ZLP2', 'ZLP-2', 'same', 10, 10, 10, 30),
   ('ZLP4', 'ZLP-4', 'unknown on Noon', 10, 10, 10, 40);
+insert into public.noon_offers (sku, partner_sku, price, active_price) values ('ZLP1', 'zlp-1', 109.9, 96.03);  -- report still on the ended campaign
 do $$
 declare j jsonb;
 begin
@@ -17,7 +18,7 @@ begin
   assert (j->>'changed')::int = 1 and (j->>'same')::int = 1 and (j->>'no_price')::int = 1, j::text;
   assert (select noon_price = 109.9 and noon_price_basis = 'live' and noon_price_checked_at is not null from public.products where sku = 'ZLP1'), 'final price taken';
   assert (select noon_price = 40 and noon_price_checked_at is null from public.products where sku = 'ZLP4'), 'no price from Noon → untouched';
-  assert (select current_price from public.product_prices pp join public.products p on p.id = pp.product_id where p.sku = 'ZLP1') = 109.9, 'pricing redone';
+  assert (select current_price from public.product_prices pp join public.products p on p.id = pp.product_id where p.sku = 'ZLP1') = 109.9, 'pricing uses the final price, not the report''s active price (0071)';
 end $$;
 select set_config('request.jwt.claim.role', 'authenticated', false),
        set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);

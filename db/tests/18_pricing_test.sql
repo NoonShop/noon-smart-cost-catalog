@@ -91,7 +91,7 @@ begin
 
   j := app_private.product_pricing_inputs((select id from public.products where sku = 'P100'));
   assert j->>'category_code' = 'health' and (j->>'vat_exempt')::boolean and j->>'contract' = 'health'
-     and (j->>'noon_price')::numeric = 16.45, format('P100 %s', j);
+     and (j->>'noon_price')::numeric = 14.95, format('P100 %s', j);   -- the product's own «سعر Noon» first (0071), not the report's 16.45
   j := app_private.product_pricing_inputs((select id from public.products where sku = 'P200'));
   assert j->>'category_code' = 'personal_generic' and not (j->>'vat_exempt')::boolean and j->>'size_code' = 'std_parcel_1000'
      and j->>'size_source' = 'noon', format('P200 %s', j);
@@ -99,7 +99,7 @@ begin
   assert j->>'category_code' = 'other' and j->>'size_code' = 'std_parcel_250' and j->>'size_source' = 'default', format('P300 %s', j);
 
   select * into r from public.product_prices where product_id = (select id from public.products where sku = 'P100');
-  assert r.base_price = 15.01 and r.display_price = 15.45 and r.current_price = 16.45 and r.margin_now > 0.15, format('cache P100 %s', r);
+  assert r.base_price = 15.01 and r.display_price = 15.45 and r.current_price = 14.95 and r.margin_now < 0.15, format('cache P100 %s', r);
   select * into r from public.product_prices where product_id = (select id from public.products where sku = 'P200');
   assert r.base_price is not null and r.current_price is null and r.margin_now is null, format('cache P200 %s', r);
 
@@ -118,11 +118,11 @@ do $$
 declare j jsonb; r record;
 begin
   j := public.product_pricing('P100');
-  assert (j->>'base_price')::numeric = 15.01 and (j->'at_current'->>'s')::numeric = 16.45, format('page %s', j);
+  assert (j->>'base_price')::numeric = 15.01 and (j->'at_current'->>'s')::numeric = 14.95, format('page %s', j);
   select * into r from public.search_products('{"pricing":"below_target"}') where sku = 'P300';
   assert found and r.price_margin_now < 0.15, format('P300 below target %s', r);
   assert exists (select 1 from public.search_products('{"pricing":"loss"}') where sku = 'P300'), 'P300 at a loss';
-  assert not exists (select 1 from public.search_products('{"pricing":"below_target"}') where sku = 'P100'), 'P100 at target';
+  assert exists (select 1 from public.search_products('{"pricing":"below_target"}') where sku = 'P100'), 'P100 at 14.95 is under its 15.01 target';
   assert exists (select 1 from public.search_products('{"pricing":"no_price"}') where sku = 'P200'), 'no current price';
   begin
     perform public.update_pricing_settings('{"target_pct": 20}');
