@@ -539,7 +539,7 @@ class NoonStore:
 def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, trigger: str = "scheduled",
          sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
          only: set[str] | None = None) -> dict[str, Any]:
-    """only: run just these steps (the afternoon catch-up runs sales, orders, movement: Noon finishes a day's sales
+    """only: run just these steps (the 12:03 and 21:03 catch-ups run sales, orders, the catalog (current customer prices), movement: Noon finishes a day's sales
     report hours after midnight, so the 02:00 run often ends a day early)."""
     today = today or dt.date.today()
     end_at = clock() + RUN_BUDGET_MIN * 60
