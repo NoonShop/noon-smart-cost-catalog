@@ -68,8 +68,8 @@ export default function NoonPanel({ sku, productName }) {
                 <b>{money(offer.active_price)}</b>
                 {offer.active_price !== null && offer.price !== null && Number(offer.active_price) < Number(offer.price) && !offer.sale_price && (
                   <div className="small warn-note">
-                    أقل من السعر الأساسي بـ {Math.round((1 - offer.active_price / offer.price) * 1000) / 10}% ومفيش سعر عرض —
-                    ده خصم من حملة أو عرض ترويجي على نون (Deals / الحملات)، مش من خانة سعر العرض. نون بتحسب البيع والـ 25% على السعر ده.
+                    نون بتبيع بأقل من سعرك بـ {Math.round((1 - offer.active_price / offer.price) * 1000) / 10}% ومفيش سعر عرض.
+                    نون بتحسب البيع والـ 25% على السعر الأقل ده (من كشف نون المالي) — راجع المنتج على نون أو مع مدير الحساب.
                   </div>
                 )}
               </dd>
