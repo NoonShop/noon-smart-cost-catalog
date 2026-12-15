@@ -9,7 +9,7 @@ import Candidates from './Candidates.jsx'
 import ProductTop from './ProductTop.jsx'
 import ProductTasks from './ProductTasks.jsx'
 import NoonPanel, { NoonHistoryTab } from './NoonPanel.jsx'
-import ProductTabs, { CostEquation } from './ProductTabs.jsx'
+import ProductTabs from './ProductTabs.jsx'
 import PricingPanel from './PricingPanel.jsx'
 import MovementPanel from './MovementPanel.jsx'
 import ProductJump from './ProductJump.jsx'
@@ -70,12 +70,34 @@ export default function Product({ sku, profile }) {
 
       {tab === 'overview' && (
         <div className="tab-pane">
+          <div className="overview-top">
+          <section className="card details-card">
+              <h2>بيانات المنتج</h2>
+              <dl className="kv">
+                <dt>SKU</dt><dd className="mono" dir="ltr">{p.sku}</dd>
+                <TextRow label="اسم المنتج" value={p.product_name} save={details('product_name')} msg="تم حفظ اسم المنتج" {...ed('product_name')} />
+                <TextRow label="Partner SKU" value={p.partner_sku} save={details('partner_sku')} ltr msg="تم حفظ الـ Partner SKU" {...ed('partner_sku')} />
+                <TextRow label="الباركود" value={p.barcode} save={details('barcode')} ltr inputMode="numeric" msg="تم حفظ الباركود"
+                  hint={!p.cost_locked ? 'تغيير الباركود: التكلفة الحالية هتفضل، والمنتج هيتعلّم للمراجعة لحد المزامنة الجاية.' : null} {...ed('barcode')} />
+                <TextRow label="التصنيف" value={p.category} save={details('category')} msg="تم حفظ التصنيف" {...ed('category')} />
+                <TextRow label="رابط Noon" value={p.noon_url} save={details('noon_url')} ltr type="url" placeholder="https://" msg="تم حفظ رابط Noon"
+                  display={p.noon_url ? <a href={p.noon_url} target="_blank" rel="noreferrer">فتح الصفحة ↗</a> : '—'} {...ed('noon_url')} />
+                <EditRow label="سعر Noon الحالي" {...ed('noon_price')}
+                  display={<>{money(p.noon_price)} <small className="muted">{p.noon_price_source ? `(${PRICE_SOURCE[p.noon_price_source]})` : ''}</small>
+                    {p.noon_price_checked_at && p.noon_price_basis === 'live' && (
+                      <div className="muted small">السعر النهائي من نون — اتقرا {dateTime(p.noon_price_checked_at)}</div>)}</>}>
+                  <InlineForm submit={(v) => setNoonPrice(p.sku, Number(v.price))} msg="تم تحديث سعر Noon" initial={{ price: p.noon_price ?? '' }} {...ed('noon_price')}
+                    note="تعديل سعر Noon لا يغيّر التكلفة ولا سجلها.">
+                    {(v, set) => <NumberField label="سعر البيع على Noon (ر.س)" value={v.price} onChange={(x) => set({ price: x })} step="0.01" required />}
+                  </InlineForm>
+                </EditRow>
+              </dl>
+            </section>
           <section className="card cost-card">
             <div className="card-head">
               <h2>التكلفة <small className="muted">{p.cost_locked ? 'يدوية مثبتة' : 'من آخر طلب شراء لفريق نون في Odoo'}</small></h2>
-              {(p.unit_price === null || p.unit_price === undefined) && <div className="big-number cost-final">{money(p.final_cost)}</div>}
+              <div className="cost-total"><span className="cost-final">{money(p.final_cost)}</span></div>
             </div>
-            <CostEquation p={p} />
             <div className="cost-cols">
               <div>
                 <h3 className="pp-sub">تعديل التكلفة</h3>
@@ -138,32 +160,9 @@ export default function Product({ sku, profile }) {
 
           </section>
 
-          <div className="overview-grid">
-            <PricingPanel key={`price-${p.sku}-${p.final_cost}-${p.quantity}-${p.noon_price}-${noonV}`} sku={p.sku} profile={profile} quantity={p.quantity} />
-        <section className="card details-card">
-              <h2>بيانات المنتج</h2>
-              <dl className="kv">
-                <dt>SKU</dt><dd className="mono" dir="ltr">{p.sku}</dd>
-                <TextRow label="اسم المنتج" value={p.product_name} save={details('product_name')} msg="تم حفظ اسم المنتج" {...ed('product_name')} />
-                <TextRow label="Partner SKU" value={p.partner_sku} save={details('partner_sku')} ltr msg="تم حفظ الـ Partner SKU" {...ed('partner_sku')} />
-                <TextRow label="الباركود" value={p.barcode} save={details('barcode')} ltr inputMode="numeric" msg="تم حفظ الباركود"
-                  hint={!p.cost_locked ? 'تغيير الباركود: التكلفة الحالية هتفضل، والمنتج هيتعلّم للمراجعة لحد المزامنة الجاية.' : null} {...ed('barcode')} />
-                <TextRow label="التصنيف" value={p.category} save={details('category')} msg="تم حفظ التصنيف" {...ed('category')} />
-                <TextRow label="رابط Noon" value={p.noon_url} save={details('noon_url')} ltr type="url" placeholder="https://" msg="تم حفظ رابط Noon"
-                  display={p.noon_url ? <a href={p.noon_url} target="_blank" rel="noreferrer">فتح الصفحة ↗</a> : '—'} {...ed('noon_url')} />
-                <EditRow label="سعر Noon الحالي" {...ed('noon_price')}
-                  display={<>{money(p.noon_price)} <small className="muted">{p.noon_price_source ? `(${PRICE_SOURCE[p.noon_price_source]})` : ''}</small>
-                    {p.noon_price_checked_at && p.noon_price_basis === 'live' && (
-                      <div className="muted small">السعر النهائي من نون — اتقرا {dateTime(p.noon_price_checked_at)}</div>)}</>}>
-                  <InlineForm submit={(v) => setNoonPrice(p.sku, Number(v.price))} msg="تم تحديث سعر Noon" initial={{ price: p.noon_price ?? '' }} {...ed('noon_price')}
-                    note="تعديل سعر Noon لا يغيّر التكلفة ولا سجلها.">
-                    {(v, set) => <NumberField label="سعر البيع على Noon (ر.س)" value={v.price} onChange={(x) => set({ price: x })} step="0.01" required />}
-                  </InlineForm>
-                </EditRow>
-              </dl>
-            </section>
-
           </div>
+
+          <PricingPanel key={`price-${p.sku}-${p.final_cost}-${p.quantity}-${p.noon_price}-${noonV}`} sku={p.sku} profile={profile} quantity={p.quantity} />
         </div>
       )}
 
