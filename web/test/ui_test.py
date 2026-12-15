@@ -937,6 +937,12 @@ with sync_playwright() as pw:
     p.click(".offers .chips button:has-text('بتخسر')"); p.wait_for_function("document.querySelectorAll('.offers-table tbody tr').length === 1")
     p.click(".offers .chips button:has-text('خلصت')"); wait_text(p, ".offers-table", "التقرير لسه شايله")
     p.screenshot(path=f"{OUT}/15_offers.png")
+
+    # ---- 2026-12-15: the price breakdown is folded until clicked
+    p.goto(URL + "#/"); p.goto(URL + "#/product/N40292817B"); p.wait_for_selector(".breakdown-wrap summary")
+    assert not p.locator(".breakdown-wrap .breakdown").first.is_visible(), "folded at first"
+    p.locator(".breakdown-wrap summary").first.click(); p.wait_for_selector(".breakdown-wrap[open] .breakdown")
+    p.locator(".breakdown-wrap").first.screenshot(path=f"{OUT}/16_breakdown_open.png")
     b.close()
 srv.shutdown()
 real = [e for e in errors if "ERR_FAILED" not in e]  # blocked web-font requests

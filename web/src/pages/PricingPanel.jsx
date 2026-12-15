@@ -156,9 +156,17 @@ function Breakdown({ r, p, title, compact }) {
       </tbody>
     </table>
   )
-  return compact
-    ? <details className="breakdown-wrap"><summary>{title}</summary>{table}</details>
-    : <div className="breakdown-wrap"><h3>{title}</h3>{table}</div>
+  // closed until clicked (the owner: the breakdown shouldn't always take the space); the profit shows on the closed line
+  return (
+    <details className="breakdown-wrap">
+      <summary>
+        <span className="bd-arrow" aria-hidden="true">◂</span>
+        <span className="bd-title">{title}</span>
+        <span className={`bd-result ${r.profit < 0 ? 'bad' : ''}`}>صافي الربح {money(r.profit)} ({pc(r.margin)})</span>
+      </summary>
+      {table}
+    </details>
+  )
 }
 
 const HIST = { true: 'نعم', false: 'لا' }
