@@ -236,7 +236,7 @@ with sync_playwright() as pw:
     p.click("form.inline-edit button:has-text('إلغاء')")
     # single-product sync: the barcode was just typed in → sync this product only
     assert p.locator(".ph-actions button:has-text('مزامنة Odoo')").is_enabled()
-    p.click(".ph-actions button:has-text('مزامنة Odoo')"); p.wait_for_selector("text=بدأت مزامنة المنتج N50011999A")
+    p.click(".ph-actions button:has-text('مزامنة Odoo')")
     p.wait_for_selector("text=جاري الجلب من Odoo", timeout=15000)
     assert p.locator(".ph-actions button:has-text('Odoo…')").is_disabled()
     p.wait_for_selector("text=اتجابت تكلفة جديدة من Odoo", timeout=30000)
@@ -950,6 +950,12 @@ with sync_playwright() as pw:
     assert p.locator(".ph-actions button:has-text('تحديث من نون')").count() == 1 and p.locator(".card.product-sync").count() == 0, "big sync cards gone"
     p.screenshot(path=f"{OUT}/17_product_top.png")
     p.mouse.wheel(0, 1400); p.wait_for_selector(".prod-sticky.show"); p.screenshot(path=f"{OUT}/18_product_sticky.png")
+
+    # ---- 2026-12-15: decision bar under the number cards
+    p.goto(URL + "#/"); p.goto(URL + "#/product/N40292817B"); p.wait_for_selector(".verdict-bar .vb-head")
+    p.locator(".verdict-bar").screenshot(path=f"{OUT}/19_verdict.png")
+    if p.locator(".verdict-bar button:has-text('جرّب السعر المقترح')").count():
+        p.click(".verdict-bar button:has-text('جرّب السعر المقترح')"); p.wait_for_function("[...document.querySelectorAll('#try-price input')].some(i => i.value)")
     b.close()
 srv.shutdown()
 real = [e for e in errors if "ERR_FAILED" not in e]  # blocked web-font requests

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { productPricing, setProductPricing, pricingLists } from '@api'
 import { money, dateTime } from '../lib/format.js'
 import { paramsOf, calc, solve, displayPrice } from '../lib/pricing.js'
@@ -94,6 +94,11 @@ export default function PricingPanel({ sku, profile, quantity }) {
 function TryBox({ p, current }) {
   const [pct, setPct] = useState('')
   const [price, setPrice] = useState('')
+  useEffect(() => {   // the decision banner's «جرّب السعر المقترح» (ProductVerdict)
+    const on = (e) => { setPrice(String(e.detail)); setPct('') }
+    window.addEventListener('try-price', on)
+    return () => window.removeEventListener('try-price', on)
+  }, [])
   const byPct = useMemo(() => {
     const t = parseFloat(pct)
     if (!Number.isFinite(t) || t < 0 || t > 80) return null
@@ -106,7 +111,7 @@ function TryBox({ p, current }) {
     return Number.isFinite(v) && v > 0 ? calc(v, p) : null
   }, [price, p])
   return (
-    <div className="try-box">
+    <div className="try-box" id="try-price">
       <div className="try-head"><b>جرّب</b> <span className="muted small">(تجربة بس — مش بتتحفظ، والتحديث بيرجّعها)</span></div>
       <div className="field-row">
         <label className="field">

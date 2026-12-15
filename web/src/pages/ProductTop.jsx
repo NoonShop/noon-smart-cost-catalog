@@ -4,6 +4,7 @@ import { money, plain, dateTime } from '../lib/format.js'
 import { useLoad, StatusBadge, can } from '../ui.jsx'
 import ProductSync from './ProductSync.jsx'
 import NoonProductSync from './NoonProductSync.jsx'
+import ProductVerdict from './ProductVerdict.jsx'
 
 // The top of the product page (owner's picks, 15 Dec): a header with the codes to copy, the status chips and every
 // action in one row; 5 number cards right under it; and a slim bar that stays at the top while scrolling.
@@ -121,6 +122,7 @@ export default function ProductTop({ p, profile, version, onSynced, onNoonSynced
           <div className="kpi-s">{s?.noon_stock === 0 ? 'خلص' : cover !== null ? `يكفي ~${int.format(cover)} يوم` : Number(s?.units_30) === 0 ? 'مفيش بيع في 30 يوم' : ''}</div>
         </div>
       </section>
+      <ProductVerdict p={p} />
       {sum.error && <div className="muted small">الأرقام اللي فوق ماتحمّلتش: {sum.error.message}</div>}
     </>
   )
