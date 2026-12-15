@@ -4,10 +4,9 @@ import {
   setQuantity, setDiscount, setNoonPrice, updateProductDetails, setManualCost, unlockManualCost, unpinQuantity, productBarcodeSiblings,
 } from '@api'
 import { money, plain, dateTime, discountText, CHANGE_TYPE, PRICE_SOURCE, DISCOUNT_TYPE } from '../lib/format.js'
-import { useLoad, Loading, ErrorBox, Notice, StatusBadge, Empty, can } from '../ui.jsx'
+import { useLoad, Loading, ErrorBox, Notice, Empty, can } from '../ui.jsx'
 import Candidates from './Candidates.jsx'
-import ProductSync from './ProductSync.jsx'
-import NoonProductSync from './NoonProductSync.jsx'
+import ProductTop from './ProductTop.jsx'
 import ProductTasks from './ProductTasks.jsx'
 import NoonPanel from './NoonPanel.jsx'
 import PricingPanel from './PricingPanel.jsx'
@@ -52,20 +51,11 @@ export default function Product({ sku, profile }) {
   return (
     <>
       {jump}
-      <header className="page-head">
-        <div>
-          <a href="#/catalog" className="back">→ الكتالوج</a>
-          <h1>{p.product_name || p.sku}</h1>
-          <div className="muted mono" dir="ltr">{p.sku}</div>
-        </div>
-        <StatusBadge status={p.match_status} />
-      </header>
+      <ProductTop p={p} profile={profile} version={noonV} onSynced={reload} onNoonSynced={() => { setNoonV((v) => v + 1); reload() }} />
 
       {p.cost_locked && <PinNotice p={p} lastRun={lastRun} />}
       {p.review_reason && p.match_status !== 'matched_outside_team' && <Notice tone="warn">{p.review_reason}</Notice>}
       {flash && <Notice>{flash}</Notice>}
-      {can(profile, 'sync_product') && <ProductSync key={`sync-${p.sku}`} p={p} onFinished={reload} />}
-      {can(profile, 'sync_product') && <NoonProductSync key={`noonsync-${p.sku}`} p={p} onFinished={() => { setNoonV((v) => v + 1); reload() }} />}
 
       <div className="grid-3">
         <section className="card">
@@ -152,7 +142,7 @@ export default function Product({ sku, profile }) {
       <PricingPanel key={`price-${p.sku}-${p.final_cost}-${p.quantity}-${p.noon_price}-${noonV}`} sku={p.sku} profile={profile} quantity={p.quantity} />
       <MovementPanel key={`move-${p.sku}-${noonV}`} sku={p.sku} />
       <NoonPanel key={`noon-${p.sku}-${noonV}`} sku={p.sku} productName={p.product_name} finalPrice={p.noon_price_basis === 'live' ? p.noon_price : null} />
-      <ProductTasks key={`tasks-${p.sku}`} sku={p.sku} product={p} profile={profile} />
+      <div id="product-tasks"><ProductTasks key={`tasks-${p.sku}`} sku={p.sku} product={p} profile={profile} /></div>
 
       {lastRun?.details?.candidates && (
         <section className="card">

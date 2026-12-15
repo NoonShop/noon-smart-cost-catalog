@@ -13,7 +13,7 @@ const RESULT_TEXT = {
 }
 
 /** "Sync this product from Odoo" — refreshes one SKU and reloads the page when done. */
-export default function ProductSync({ p, onFinished }) {
+export default function ProductSync({ p, onFinished, compact = false }) {
   const [status, setStatus] = useState(null)
   const [error, setError] = useState(null)
   const [msg, setMsg] = useState('')
@@ -60,6 +60,22 @@ export default function ProductSync({ p, onFinished }) {
   const res = status?.result
   const blocked = !p.barcode ? 'اكتب الباركود الأول واحفظه، وبعدين اعمل مزامنة'
     : p.cost_locked ? 'التكلفة يدوية ومثبتة — ألغِ التثبيت لو عايز تجيبها من Odoo' : ''
+
+  if (compact) {   // the product page header: one button; what it's doing (or just did) in a line under it
+    const last = run ? `آخر مزامنة: ${dateTime(run.finished_at || run.started_at)}${res ? ` — ${RESULT_TEXT[res.result] || ''}` : ''}` : 'بتجيب تكلفة المنتج ده بس من Odoo'
+    const note = error ? (error.message || 'حصل خطأ')
+      : phase === 'running' ? 'جاري الجلب من Odoo…' : phase === 'queued' ? 'اتطلب — دقيقتين تلاتة'
+      : justFinished && run?.status === 'failed' ? `فشلت: ${run.error_message || 'خطأ'}`
+      : justFinished && res ? RESULT_TEXT[res.result] : msg
+    return (
+      <span className="act">
+        <button className="btn" onClick={start} disabled={busy || active || !!blocked} title={blocked || last}>
+          {active ? <><span className="spinner inline" /> Odoo…</> : 'مزامنة Odoo'}
+        </button>
+        {note && <span className={`act-note ${error || run?.status === 'failed' ? 'bad-text' : ''}`}>{note}</span>}
+      </span>
+    )
+  }
 
   return (
     <section className="card product-sync">

@@ -1436,3 +1436,12 @@ export const runningOffers = () => delay([
   { sku: 'Z832C7AA93E094C289AF5Z-1', product_name: 'ماتشا', category: 'Health', status: 'ended', kind: 'campaign', own_price: 109.9, final_price: 109.9, discount_pct: 12.6,
     report_price: 96.03, sale_price: null, sale_start: null, sale_end: null, profit: 20.6, margin: 25, target_price: 98.45, cost: 50, units_7: 0, units_prev_7: 0, live: true, noon_stock: 10 },
 ])
+export const productSummary = (sku) => {
+  const p = products.find((x) => x.sku === sku)
+  if (!p) return delay(null)
+  const daily = Array.from({ length: 30 }, (_, i) => (i % 4 === 0 ? 0 : (i * 7) % 5))
+  return delay({ final_price: p.noon_price, price_basis: 'live', price_checked_at: '2026-12-15T07:03:00Z', own_price: p.noon_price ? Math.round(p.noon_price * 1.2) : null,
+    sale_end: '2026-12-18', discount_pct: p.noon_price ? 16.7 : null, cost: p.final_cost, unit_price: p.unit_price, quantity: p.quantity,
+    profit: p.final_cost ? 23.34 : null, margin: p.final_cost ? 27.1 : null, target_price: 80.17, target_pct: 15,
+    units_30: daily.reduce((a, b) => a + b, 0), units_prev_30: 31, buy_box_pct: 90, daily, sales_to: '2026-12-14', live: true, noon_stock: 12 })
+}

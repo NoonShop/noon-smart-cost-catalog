@@ -571,3 +571,8 @@ export async function noonBasePrice(sku) {
 export async function runningOffers() {
   return check(await sb.rpc('running_offers'))
 }
+
+// The top of the product page (0073): final price, cost, profit, 30-day sales by day, Noon stock, status
+export async function productSummary(sku) {
+  return check(await sb.rpc('product_summary', { p_sku: sku }))
+}

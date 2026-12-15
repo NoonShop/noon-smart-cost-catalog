@@ -7,7 +7,7 @@ import { phaseOf } from './SyncPanel.jsx'
 const POLL_MS = 6000
 
 /** "Update this product from Noon" — Noon's live status, reasons, stock and price for one SKU, then reloads. */
-export default function NoonProductSync({ p, onFinished }) {
+export default function NoonProductSync({ p, onFinished, compact = false }) {
   const [status, setStatus] = useState(null)
   const [error, setError] = useState(null)
   const [msg, setMsg] = useState('')
@@ -52,6 +52,22 @@ export default function NoonProductSync({ p, onFinished }) {
 
   const run = status?.lastRun
   const blocked = !p.partner_sku?.trim() ? 'المنتج مالوش Partner SKU — نون مابيعرفوش غير بيه' : ''
+
+  if (compact) {   // the product page header: the main button; what it's doing (or just did) in a line under it
+    const last = run ? `آخر تحديث من نون: ${dateTime(run.finished_at || run.started_at)}` : 'حالة المنتج على نون والمخزون والسعر النهائي دلوقتي'
+    const note = error ? (error.message || 'حصل خطأ')
+      : phase === 'running' ? 'جاري سؤال نون…' : phase === 'queued' ? 'اتطلب — حوالي دقيقة'
+      : justFinished && run?.status === 'failed' ? `فشل: ${run.error || 'خطأ'}`
+      : justFinished && run?.status === 'completed' ? 'اتحدّث من نون' : msg
+    return (
+      <span className="act">
+        <button className="btn btn-primary" onClick={start} disabled={busy || active || !!blocked} title={blocked || last}>
+          {active ? <><span className="spinner inline" /> جاري التحديث…</> : 'تحديث من نون'}
+        </button>
+        {note && <span className={`act-note ${error || run?.status === 'failed' ? 'bad-text' : ''}`}>{note}</span>}
+      </span>
+    )
+  }
 
   return (
     <section className="card product-sync">

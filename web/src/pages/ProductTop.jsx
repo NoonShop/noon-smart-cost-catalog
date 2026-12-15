@@ -1,0 +1,127 @@
+import { useEffect, useRef, useState } from 'react'
+import { productSummary } from '@api'
+import { money, plain, dateTime } from '../lib/format.js'
+import { useLoad, StatusBadge, can } from '../ui.jsx'
+import ProductSync from './ProductSync.jsx'
+import NoonProductSync from './NoonProductSync.jsx'
+
+// The top of the product page (owner's picks, 15 Dec): a header with the codes to copy, the status chips and every
+// action in one row; 5 number cards right under it; and a slim bar that stays at the top while scrolling.
+// Numbers come from public.product_summary (0073) — the same ones the rest of the page shows.
+
+const int = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
+const day = (s) => (s ? new Date(`${s}T00:00:00Z`).toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : '')
+
+function Copy({ text }) {
+  const [done, setDone] = useState(false)
+  if (!text) return null
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); setDone(true); setTimeout(() => setDone(false), 1400) } catch { /* no clipboard: nothing */ }
+  }
+  return (
+    <button type="button" className="code-chip" onClick={copy} title="انسخ" aria-label={`انسخ ${text}`}>
+      <span dir="ltr">{text}</span><span className="code-chip-ic" aria-hidden="true">{done ? '✓' : '⧉'}</span>
+    </button>
+  )
+}
+
+function Spark({ values }) {
+  if (!values?.length) return null
+  const max = Math.max(1, ...values); const W = 100; const H = 22; const bw = W / values.length
+  return (
+    <svg className="kpi-spark" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
+      {values.map((v, i) => {
+        const h = v ? Math.max(1.5, (v / max) * (H - 1)) : 0.8
+        return <rect key={i} x={W - (i + 1) * bw + 0.4} y={H - h} width={Math.max(bw - 0.8, 0.6)} height={h} className={v ? 'on' : ''} />
+      })}
+    </svg>
+  )
+}
+
+export default function ProductTop({ p, profile, version, onSynced, onNoonSynced }) {
+  const sum = useLoad(() => productSummary(p.sku), [p.sku, version, p.final_cost, p.noon_price, p.quantity])
+  const s = sum.data
+  const head = useRef(null)
+  const [stuck, setStuck] = useState(false)
+  useEffect(() => {
+    const el = head.current
+    if (!el || typeof IntersectionObserver === 'undefined') return undefined
+    const io = new IntersectionObserver(([e]) => setStuck(!e.isIntersecting), { rootMargin: '-10px 0px 0px 0px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [])
+
+  const profit = s?.profit !== null && s?.profit !== undefined ? Number(s.profit) : null
+  const below = profit !== null && s?.target_pct !== null && Number(s.margin) < Number(s.target_pct)
+  const cover = s && Number(s.units_30) > 0 && s.noon_stock !== null ? Math.round(Number(s.noon_stock) / (Number(s.units_30) / 30)) : null
+  const change = s && Number(s.units_prev_30) > 0 ? Math.round((Number(s.units_30) / Number(s.units_prev_30) - 1) * 100) : null
+  const goTasks = () => document.getElementById('product-tasks')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+
+  return (
+    <>
+      <div className={`prod-sticky ${stuck ? 'show' : ''}`} aria-hidden={!stuck}>
+        <span className="ps-name">{p.product_name || p.sku}</span>
+        <span className="ps-item">السعر <b>{money(s?.final_price ?? p.noon_price)}</b></span>
+        {profit !== null && <span className={`ps-item ${profit < 0 ? 'bad-text' : ''}`}>المكسب <b>{money(profit)}</b> ({s.margin}%)</span>}
+        <button type="button" className="btn btn-sm" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} tabIndex={stuck ? 0 : -1}>فوق ↑</button>
+      </div>
+
+      <header className="prod-head" ref={head}>
+        <div className="ph-main">
+          <a href="#/catalog" className="back">→ الكتالوج</a>
+          <h1>{p.product_name || p.sku}</h1>
+          <div className="ph-codes">
+            <Copy text={p.sku} />
+            {p.barcode && <Copy text={p.barcode} />}
+            {p.partner_sku && p.partner_sku !== p.sku && <Copy text={p.partner_sku} />}
+          </div>
+          <div className="ph-chips">
+            {s?.live === true && <span className="chip-s ok">Live على نون</span>}
+            {s?.live === false && <span className="chip-s bad">مش Live</span>}
+            {s?.buy_box_pct !== null && s?.buy_box_pct !== undefined && (
+              <span className={`chip-s ${Number(s.buy_box_pct) >= 80 ? 'ok' : Number(s.buy_box_pct) >= 50 ? 'warn' : 'bad'}`}>Buy Box {s.buy_box_pct}%</span>)}
+            {s?.discount_pct && <span className="chip-s warn">عرض شغال −{s.discount_pct}%{s.sale_end ? ` لحد ${day(s.sale_end)}` : ''}</span>}
+            <StatusBadge status={p.match_status} />
+            {p.cost_locked && <span className="chip-s">📌 تكلفة مثبتة</span>}
+          </div>
+        </div>
+        <div className="ph-actions">
+          {can(profile, 'sync_product') && <NoonProductSync key={`noonsync-${p.sku}`} p={p} compact onFinished={onNoonSynced} />}
+          {can(profile, 'sync_product') && <ProductSync key={`sync-${p.sku}`} p={p} compact onFinished={onSynced} />}
+          <button type="button" className="btn" onClick={goTasks}>ابعت لمهمة</button>
+          {p.noon_url && <a className="btn" href={p.noon_url} target="_blank" rel="noreferrer">فتح على نون ↗</a>}
+        </div>
+      </header>
+
+      <section className="kpis" aria-label="المنتج في أرقام">
+        <div className="kpi">
+          <div className="kpi-l">السعر النهائي</div>
+          <div className="kpi-v">{money(s?.final_price ?? p.noon_price)}</div>
+          <div className="kpi-s">{s?.discount_pct ? <>سعرك {money(s.own_price)} · −{s.discount_pct}%</> : s?.price_checked_at ? <>اتقرا من نون {dateTime(s.price_checked_at)}</> : 'من تقرير نون'}</div>
+        </div>
+        <div className="kpi">
+          <div className="kpi-l">التكلفة</div>
+          <div className="kpi-v">{money(p.final_cost)}</div>
+          <div className="kpi-s" dir="rtl">{p.unit_price !== null ? <>{plain(p.unit_price)} × {p.quantity}{p.discount_type ? ` − ${p.discount_type === 'percent' ? `${plain(p.discount_value)}%` : plain(p.discount_value)}` : ''}</> : 'مالوش تكلفة'}</div>
+        </div>
+        <div className={`kpi kpi-hero ${profit !== null && profit < 0 ? 'loss' : ''}`}>
+          <div className="kpi-l">المكسب في القطعة</div>
+          <div className="kpi-v">{profit === null ? '—' : money(profit)}</div>
+          <div className="kpi-s">{profit === null ? 'محتاج تكلفة وسعر' : <>هامش {s.margin}% · الهدف {plain(s.target_pct)}%{below && s.target_price ? ` (${money(s.target_price)})` : ''}</>}</div>
+        </div>
+        <div className="kpi">
+          <div className="kpi-l">مبيعات 30 يوم</div>
+          <div className="kpi-v">{s ? int.format(s.units_30) : '—'} <small>قطعة</small></div>
+          <Spark values={s?.daily} />
+          <div className="kpi-s">{change === null ? (s ? `قبلها ${int.format(s.units_prev_30)}` : '') : <span className={change >= 0 ? 'ok-text' : 'bad-text'}>{change >= 0 ? '▲' : '▼'} {Math.abs(change)}% عن الـ 30 اللي قبلها</span>}</div>
+        </div>
+        <div className="kpi">
+          <div className="kpi-l">مخزون نون</div>
+          <div className="kpi-v">{s?.noon_stock ?? '—'} <small>قطعة</small></div>
+          <div className="kpi-s">{s?.noon_stock === 0 ? 'خلص' : cover !== null ? `يكفي ~${int.format(cover)} يوم` : Number(s?.units_30) === 0 ? 'مفيش بيع في 30 يوم' : ''}</div>
+        </div>
+      </section>
+      {sum.error && <div className="muted small">الأرقام اللي فوق ماتحمّلتش: {sum.error.message}</div>}
+    </>
+  )
+}
