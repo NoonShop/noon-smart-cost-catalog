@@ -35,6 +35,12 @@ for row in [["sku", "partner_sku", "title", "barcode", "price", "family", "url"]
 ws["E11"].data_type = "s"   # "#N/A" as text, the way it comes in Noon's CSV export
 wb.save(XLSX)
 errors = []
+
+def go_tab(pg, name, sub=None):
+    pg.wait_for_selector(".ptabs button")
+    pg.click(f".ptabs button:has-text('{name}')"); pg.wait_for_timeout(250)
+    if sub: pg.click(f".seg-switch button:has-text('{sub}')"); pg.wait_for_timeout(250)
+
 def pen(p, label):
     p.click(f"button[aria-label='تعديل {label}']"); p.wait_for_selector("form.inline-edit")
 
@@ -196,7 +202,7 @@ with sync_playwright() as pw:
     p.click(".chip >> text=كل المنتجات"); p.wait_for_timeout(300)
     p.click("text=التالي"); p.wait_for_timeout(300); assert "صفحة 2 من 2" in p.inner_text(".pager")
     # product details + edits
-    p.goto(URL + "#/product/N40292817B"); p.wait_for_selector("text=سجل تغييرات التكلفة")
+    p.goto(URL + "#/product/N40292817B"); p.wait_for_selector(".cost-final")
     p.screenshot(path=f"{OUT}/03_product.png", full_page=True)
     # no edit boxes until a pencil is pressed
     assert p.locator("form.inline-edit").count() == 0 and p.locator("text=تعديل يدوي").count() == 0
@@ -205,14 +211,14 @@ with sync_playwright() as pw:
     wait_text(p, "form.inline-edit .sib-note", "N40292817A")   # the same barcode gets the discount too
     p.screenshot(path=f"{OUT}/03a_pencil_discount.png", full_page=False)
     p.fill("form.inline-edit input[type=number]", "10"); save(p)
-    p.wait_for_selector("text=تم حفظ الخصم"); wait_text(p, ".big-number", "33.30")
+    p.wait_for_selector("text=تم حفظ الخصم"); wait_text(p, ".cost-final", "33.30")
     wait_text(p, "main", "واتطبق على 1 منتج تاني بنفس الباركود")
     assert p.locator("form.inline-edit").count() == 0, "form closes after save"
     pen(p, "عدد القطع"); p.fill("form.inline-edit input", "3"); save(p)
-    p.wait_for_selector("text=تم حفظ عدد القطع"); wait_text(p, ".big-number", "49.95")
+    p.wait_for_selector("text=تم حفظ عدد القطع"); wait_text(p, ".cost-final", "49.95")
     # cancel closes without saving
     pen(p, "عدد القطع"); p.fill("form.inline-edit input", "9"); p.click("form.inline-edit button:has-text('إلغاء')")
-    assert p.locator("form.inline-edit").count() == 0; wait_text(p, ".big-number", "49.95")
+    assert p.locator("form.inline-edit").count() == 0; wait_text(p, ".cost-final", "49.95")
     # fixed discount larger than cost → error from rules, form stays open
     pen(p, "الخصم"); p.select_option("form.inline-edit select", "fixed"); p.fill("form.inline-edit input[type=number]", "500")
     wait_text(p, "form.inline-edit", "مش هيتحفظ"); save(p)
@@ -220,6 +226,7 @@ with sync_playwright() as pw:
     p.click("form.inline-edit button:has-text('إلغاء')")
     pen(p, "سعر Noon الحالي"); p.fill("form.inline-edit input", "105"); save(p); p.wait_for_selector("text=تم تحديث سعر Noon")
     wait_text(p, "main", "105.00 ر.س")
+    go_tab(p, "السجل")
     p.wait_for_function("[...document.querySelectorAll('section.card')].find((c) => c.querySelector('h2')?.innerText === 'سجل تغييرات التكلفة').querySelectorAll('tbody tr').length === 4")
     p.screenshot(path=f"{OUT}/04_product_after_edits.png", full_page=True)
     # edit product details (logged; SKU not editable)
@@ -240,7 +247,7 @@ with sync_playwright() as pw:
     p.wait_for_selector("text=جاري الجلب من Odoo", timeout=15000)
     assert p.locator(".ph-actions button:has-text('Odoo…')").is_disabled()
     p.wait_for_selector("text=اتجابت تكلفة جديدة من Odoo", timeout=30000)
-    wait_text(p, ".prod-head", "تكلفة معتمدة"); wait_text(p, ".big-number", "20.00"); wait_text(p, "main", "P05000")
+    wait_text(p, ".prod-head", "تكلفة معتمدة"); wait_text(p, ".cost-final", "20.00"); wait_text(p, "main", "P05000")
     p.screenshot(path=f"{OUT}/04a_product_sync.png", full_page=False)
     # dashboard: single-product run shows as such and does not count as a catalog sync
     p.goto(URL + "#/settings/health"); p.wait_for_selector(".sh-row")
@@ -252,12 +259,14 @@ with sync_playwright() as pw:
     wait_text(p, "form.inline-edit", "42.50")
     p.screenshot(path=f"{OUT}/04c_pencil_manual_cost.png", full_page=False)
     save(p); p.wait_for_selector("text=تم حفظ التكلفة اليدوية")
-    wait_text(p, ".prod-head", "تكلفة يدوية مثبتة"); wait_text(p, ".big-number", "42.50")
+    wait_text(p, ".prod-head", "تكلفة يدوية مثبتة"); wait_text(p, ".cost-final", "42.50")
+    go_tab(p, "السجل")
     assert p.locator("td:has-text('تكلفة يدوية (مثبتة)')").count() == 1 and p.locator("td:has-text('سعر المورد')").count() == 1
     p.screenshot(path=f"{OUT}/04b_manual_cost.png", full_page=True)
+    go_tab(p, "نظرة عامة")
     assert p.locator(".ph-actions button:has-text('مزامنة Odoo')").is_disabled(), "locked manual cost → no product sync"
     pen(p, "تكلفة يدوية"); p.click("button:has-text('إلغاء التثبيت')"); p.wait_for_selector("text=تم إلغاء التثبيت")
-    wait_text(p, ".prod-head", "لم يُفحص بعد"); wait_text(p, ".big-number", "42.50")
+    wait_text(p, ".prod-head", "لم يُفحص بعد"); wait_text(p, ".cost-final", "42.50")
     # fixed discount bigger than the manual cost is refused
     p.goto(URL + "#/product/N60000002A"); wait_text(p, ".prod-head", "N60000002A"); p.wait_for_selector(".edit-pen")
     pen(p, "تكلفة يدوية"); p.fill("label:has-text('تكلفة الوحدة') input", "0.5"); wait_text(p, "main", "عدّل الخصم الأول")
@@ -368,7 +377,7 @@ with sync_playwright() as pw:
     # vendor + cost from outside the team (accepted, with a note, not on the review page)
     p.goto(URL + "#/product/N40292817A"); p.wait_for_selector(".vendor-name")
     assert "مؤسسة الأرجان للتجارة" in p.inner_text(".vendor-name")
-    p.goto(URL + "#/product/N40292817B"); p.wait_for_selector("text=سجل تغييرات التكلفة")
+    p.goto(URL + "#/product/N40292817B"); go_tab(p, "السجل"); p.wait_for_selector("text=سجل تغييرات التكلفة")
     p.wait_for_selector("td:has-text('مؤسسة الأرجان للتجارة')")   # vendor column in the cost history
     p.goto(URL + "#/product/N60000009A"); p.wait_for_selector(".outside-note")
     note = p.inner_text(".outside-note")
@@ -379,11 +388,11 @@ with sync_playwright() as pw:
     p.goto(URL + "#/review"); p.wait_for_selector("table tbody tr")
     assert p.locator("text=N60000009A").count() == 0
     # ---------------- Noon: product page (offer, 30 days, Buy Box, stock, chart, history like "سجل المنتج")
-    p.goto(URL + "#/product/N40292817A"); p.wait_for_selector("[aria-label='سجل المنتج على نون'] table tbody tr")
-    noon = p.inner_text("[aria-label='على نون']")
+    p.goto(URL + "#/product/N40292817A"); go_tab(p, "السجل", "تغييرات نون"); p.wait_for_selector("[aria-label='سجل المنتج على نون'] table tbody tr")
+    go_tab(p, "نون"); noon = p.inner_text("[aria-label='على نون']")
     for t in ["مبيعات آخر 30 يوم", "42", "صاحب الـ Buy Box", "مخزون FBN", "18", "▲ 40%", "متوسط الصافي للقطعة", "42.01"]:
         assert t in noon, (t, noon)
-    hist = p.locator("[aria-label='سجل المنتج على نون'] table tbody tr"); assert hist.count() == 7, hist.count()
+    go_tab(p, "السجل", "تغييرات نون"); hist = p.locator("[aria-label='سجل المنتج على نون'] table tbody tr"); assert hist.count() == 7, hist.count()
     assert "متقاسم الـ Buy Box" in p.inner_text("[aria-label='سجل المنتج على نون']")
     p.click("[aria-label='سجل المنتج على نون'] button:has-text('الـ Buy Box (2)')")
     p.wait_for_function("document.querySelectorAll(\"[aria-label='سجل المنتج على نون'] table tbody tr\").length === 2")
@@ -394,7 +403,7 @@ with sync_playwright() as pw:
     fh = f"{OUT}/noon_history_product.xlsx"; dl.value.save_as(fh)
     hd = list(openpyxl.load_workbook(fh)["Data"].values)
     assert list(hd[0]) == ["SKU", "Product Name", "Day", "Item", "From", "To"] and len(hd) == 4 and hd[1][0] == "N40292817A", hd
-    p.wait_for_selector(".noon-chart svg g:nth-of-type(85)")
+    go_tab(p, "نون"); p.wait_for_selector(".noon-chart svg g:nth-of-type(85)")
     p.hover(".noon-chart svg g:nth-of-type(85)"); wait_text(p, ".chart-tip", "اتباع")
     assert "عن الفترة اللي قبلها" in p.inner_text(".range-sum")
     # any period: a year goes weekly, a custom range follows the dates
@@ -415,17 +424,17 @@ with sync_playwright() as pw:
     n_pin = p.locator(".pinned-table tbody tr").count()
     p.once("dialog", lambda d: d.accept()); p.locator(".pinned-table tbody tr >> nth=0 >> button:has-text('ألغِ التثبيت')").click()
     p.wait_for_function(f"document.querySelectorAll('.pinned-table tbody tr').length === {n_pin - 1}")
-    p.goto(URL + "#/product/N70000003A"); wait_text(p, ".prod-head", "N70000003A"); wait_text(p, "[aria-label='على نون']", "لسه ما اتفحصش على نون")
-    p.goto(URL + "#/product/N60000001A"); wait_text(p, "[aria-label='على نون']", "اختفى من كتالوج نون")
+    p.goto(URL + "#/product/N70000003A"); wait_text(p, ".prod-head", "N70000003A"); go_tab(p, "نون"); wait_text(p, "[aria-label='على نون']", "لسه ما اتفحصش على نون")
+    p.goto(URL + "#/product/N60000001A"); go_tab(p, "نون"); wait_text(p, "[aria-label='على نون']", "اختفى من كتالوج نون")
     # ---------------- Noon: not live + Noon's reasons, for products outside the live catalog too
-    p.goto(URL + "#/product/N50011999A"); wait_text(p, ".prod-head", "N50011999A"); wait_text(p, "[aria-label='حالة المنتج على نون']", "Brand restricted")
+    p.goto(URL + "#/product/N50011999A"); wait_text(p, ".prod-head", "N50011999A"); go_tab(p, "نون"); wait_text(p, "[aria-label='حالة المنتج على نون']", "Brand restricted")
     st = p.inner_text("[aria-label='حالة المنتج على نون']")
     for t in ["مش Live على نون", "Brand restricted", "Brand approval needed", "INVALID_BRAND", "QC مرفوض: Wrong image", "خانة ناقصة: size", "اكتمال المحتوى"]:
         assert t in st, (t, st)
     p.screenshot(path=f"{OUT}/18_noon_problem.png", full_page=True)
-    p.goto(URL + "#/product/N60000001A"); wait_text(p, ".prod-head", "N60000001A"); wait_text(p, "[aria-label='حالة المنتج على نون']", "Out of stock")
+    p.goto(URL + "#/product/N60000001A"); wait_text(p, ".prod-head", "N60000001A"); go_tab(p, "نون"); wait_text(p, "[aria-label='حالة المنتج على نون']", "Out of stock")
     assert "Out of stock" in p.inner_text("[aria-label='حالة المنتج على نون']")
-    wait_text(p, "[aria-label='سجل المنتج على نون']", "سبب المشكلة على نون")
+    go_tab(p, "السجل", "تغييرات نون"); wait_text(p, "[aria-label='سجل المنتج على نون']", "سبب المشكلة على نون")
     p.goto(URL + "#/catalog"); p.wait_for_selector("table tbody tr")
     p.click("button:has-text('فيها مشكلة على نون')"); wait_text(p, ".filter-summary", "فيه مشكلة على نون")
     p.wait_for_function("!document.querySelector('.table-wrap.dim') && document.querySelectorAll('table tbody tr').length === 2")
@@ -531,7 +540,7 @@ with sync_playwright() as pw:
     p.click("button:has-text('راكد')")
     p.wait_for_function("!document.querySelector('.table-wrap.dim') && (document.querySelector('table tbody tr') || document.querySelector('.empty'))")
     p.screenshot(path=f"{OUT}/24_catalog_stagnant.png")
-    p.locator("table tbody tr").first.click(); p.wait_for_selector(".movement-panel .price-value")
+    p.locator("table tbody tr").first.click(); go_tab(p, "حركة المنتج"); p.wait_for_selector(".movement-panel .mv-t")
     assert "الركود" in p.inner_text(".movement-panel") and "الإجراء" in p.inner_text(".movement-panel")
     p.locator(".movement-panel").screenshot(path=f"{OUT}/25_product_movement.png")
     # settings: the admin changes the target, others only see it
@@ -543,14 +552,14 @@ with sync_playwright() as pw:
     # mobile
     pm = page_with(b, w=390, h=844); pm.goto(URL + "#/catalog"); pm.wait_for_selector("table tbody tr")
     pm.screenshot(path=f"{OUT}/10_mobile.png")
-    pm.goto(URL + "#/product/N40292817A"); pm.wait_for_selector("[aria-label='سجل المنتج على نون'] table")
+    pm.goto(URL + "#/product/N40292817A"); go_tab(pm, "السجل", "تغييرات نون"); pm.wait_for_selector("[aria-label='سجل المنتج على نون'] table")
     assert pm.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"), "no sideways scroll on the phone"
     pm.screenshot(path=f"{OUT}/17_mobile_noon.png", full_page=True)
     # viewer: no import, no edits
     pv = page_with(b, {"mockRole": "viewer"}); pv.wait_for_selector(".stat-value")
     assert pv.locator("text=استيراد كتالوج Noon").count() == 0
     assert pv.locator("button:has-text('مزامنة الآن')").count() == 0
-    pv.goto(URL + "#/product/N40292817A"); pv.wait_for_selector("text=سجل تغييرات التكلفة")
+    pv.goto(URL + "#/product/N40292817A"); pv.wait_for_selector(".cost-final")
     assert pv.locator(".edit-pen").count() == 0 and pv.locator("form.inline-edit").count() == 0, "viewer: no pencils"
     pv.goto(URL + "#/import"); pv.wait_for_selector("text=ليس لديك صلاحية استيراد")
     assert pv.locator("button:has-text('تعديل الفئة / الحجم / الضريبة')").count() == 0, "viewer: no pricing corrections"
@@ -562,7 +571,7 @@ with sync_playwright() as pw:
     # editor with limited permissions: only matching pencils / buttons
     pe = page_with(b, {"mockRole": "editor", "mockPerms": '["edit_quantity_discount"]'}); pe.wait_for_selector(".stat-value")
     assert pe.locator("button:has-text('مزامنة الآن')").count() == 0 and pe.locator("nav >> text=استيراد كتالوج Noon").count() == 0
-    pe.goto(URL + "#/product/N40292817A"); pe.wait_for_selector("text=سجل تغييرات التكلفة")
+    pe.goto(URL + "#/product/N40292817A"); pe.wait_for_selector(".cost-final")
     assert pe.locator("button[aria-label='تعديل عدد القطع']").count() == 1 and pe.locator("button[aria-label='تعديل الخصم']").count() == 1
     assert pe.locator(".edit-pen").count() == 2, pe.locator(".edit-pen").count()
     assert pe.locator(".ph-actions button:has-text('مزامنة Odoo')").count() == 0
@@ -870,12 +879,12 @@ with sync_playwright() as pw:
     assert p.locator(".timeline.log li").count() == 1
     p.screenshot(path=f"{OUT}/46_team_log.png")
     # product page lists the task and links to a prefilled composer
-    p.goto(URL + "#/product/N81009X"); p.wait_for_selector("text=تاريخ المنتج في مهام الفريق")
+    p.goto(URL + "#/product/N81009X"); go_tab(p, "المهام"); p.wait_for_selector("text=تاريخ المنتج في مهام الفريق")
     p.wait_for_selector(".sku-tasks li:has-text('تخزين')")
-    p.goto(URL + "#/product/N40292817A"); p.wait_for_selector("text=تاريخ المنتج في مهام الفريق")
+    p.goto(URL + "#/product/N40292817A"); go_tab(p, "المهام"); p.wait_for_selector("text=تاريخ المنتج في مهام الفريق")
     p.wait_for_selector(".sku-tasks li:has-text('تعديل السعر')")
     p.click("button:has-text('ابعت لقسم')"); p.wait_for_selector(".send-team select"); p.click(".send-team button[aria-label='اقفل']")
-    p.goto(URL + "#/product/N81009X"); p.wait_for_selector("a[href='#/team/tasks?new=N81009X']")
+    p.goto(URL + "#/product/N81009X"); go_tab(p, "المهام"); p.wait_for_selector("a[href='#/team/tasks?new=N81009X']")
     p.click("a:has-text('+ مهمة عامة')"); p.wait_for_function("location.hash.includes('team/tasks?new=N81009X')"); p.wait_for_selector(".composer:not(.send-team) textarea")
     assert p.input_value(".composer:not(.send-team) textarea >> nth=0").startswith("N81009X"), "composer prefilled with the SKU"
     p.click(".composer button[aria-label='اقفل']")

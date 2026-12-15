@@ -28,8 +28,11 @@ export default function ProductVerdict({ p }) {
   const send = () => team.open([{ product_id: it.product_id, sku: it.sku, name: it.name, section: main?.section || undefined,
     reason: checks.filter((x) => x.level !== 'ok' && x.level !== 'info').map((x) => x.text).join(' · ').slice(0, 1000) }], 'product_page')
   const tryIt = () => {
-    window.dispatchEvent(new CustomEvent('try-price', { detail: sug.price }))
-    document.getElementById('try-price')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    window.dispatchEvent(new CustomEvent('product-tab', { detail: 'overview' }))
+    setTimeout(() => {   // the pricing panel may only now be mounting: give it a moment, then fill and show it
+      window.dispatchEvent(new CustomEvent('try-price', { detail: sug.price }))
+      document.getElementById('try-price')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }, 400)
   }
 
   return (

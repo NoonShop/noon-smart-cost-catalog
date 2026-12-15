@@ -9,7 +9,7 @@ import { useLoad, Loading, ErrorBox, Empty } from '../ui.jsx'
 const SHOW = 60
 
 /** Everything about one product on Noon: offer, last 30 days, Buy Box, FBN stock, the sales chart for any period, history. */
-export default function NoonPanel({ sku, productName, finalPrice = null }) {
+export default function NoonPanel({ sku, productName, finalPrice = null, withHistory = true }) {
   const { data, error, loading, reload } = useLoad(() => noonProduct(sku), [sku])
   if (loading && !data) return <section className="card"><h2>على نون</h2><Loading /></section>
   if (error) return <section className="card"><h2>على نون</h2><ErrorBox error={error} onRetry={reload} /></section>
@@ -22,7 +22,7 @@ export default function NoonPanel({ sku, productName, finalPrice = null }) {
           {listing ? <ListingStatus listing={listing} />
             : <Empty>المنتج ده لسه ما اتفحصش على نون (المزامنة اليومية بتفحص كل منتج ليه Partner SKU، وبتسحب الكتالوج والمبيعات والمخزون).</Empty>}
         </section>
-        {changes.length > 0 && <NoonHistory sku={sku} productName={productName} changes={changes} />}
+        {withHistory && changes.length > 0 && <NoonHistory sku={sku} productName={productName} changes={changes} />}
       </>
     )
   }
@@ -59,6 +59,7 @@ export default function NoonPanel({ sku, productName, finalPrice = null }) {
 
         <div className="noon-grid">
           {offer && (
+            <div className="noon-box"><h3 className="pp-sub">الأسعار والكتالوج</h3>
             <dl className="kv">
               {finalPrice !== null && <><dt>السعر النهائي (اللي العميل شايفه)</dt><dd><b>{money(finalPrice)}</b> <small className="muted">من نون مباشرة</small></dd></>}
               <dt>السعر في تقرير الكتالوج</dt><dd>{money(offer.price)}</dd>
@@ -75,23 +76,32 @@ export default function NoonPanel({ sku, productName, finalPrice = null }) {
               <dt>الاسم على نون</dt><dd className="small">{offer.title || '—'}</dd>
               <dt>الماركة / الفئة</dt><dd>{offer.brand || '—'} / {offer.family || '—'}</dd>
               <dt>ظهر أول مرة في المزامنة</dt><dd>{day(offer.first_seen_at)}</dd>
-            </dl>
+            </dl></div>
           )}
+          <div className="noon-box"><h3 className="pp-sub">الطلبات والرسوم (90 يوم)</h3>
           <dl className="kv">
             <dt>طلبات آخر 90 يوم</dt><dd>{count(orders?.items)} قطعة</dd>
             <dt>اتلغت / مرتجع</dt><dd>{count(orders?.cancelled)} / {count(orders?.returned)}</dd>
             <dt>صافي نون (90 يوم)</dt><dd>{money(fees?.net_proceeds)} <small className="muted">لـ {count(fees?.items)} قطعة</small></dd>
             <dt>متوسط الصافي للقطعة</dt><dd><b>{netPerItem === null ? '—' : money(netPerItem)}</b></dd>
             <dt>عمولة نون / رسوم FBN</dt><dd>{money(fees?.referral_fee)} / {money(fees?.fulfillment_fee)}</dd>
-          </dl>
+          </dl></div>
         </div>
 
         <SalesChart sku={sku} daily={daily} lastDay={s.sales_last_day} />
       </section>
 
-      <NoonHistory sku={sku} productName={productName} changes={changes} />
+      {withHistory && <NoonHistory sku={sku} productName={productName} changes={changes} />}
     </>
   )
+}
+
+/** The product page's «السجل» tab: Noon's changes alone. */
+export function NoonHistoryTab({ sku, productName }) {
+  const { data, error, loading, reload } = useLoad(() => noonProduct(sku), [sku])
+  if (loading && !data) return <section className="card"><h2>سجل المنتج على نون</h2><Loading /></section>
+  if (error) return <section className="card"><h2>سجل المنتج على نون</h2><ErrorBox error={error} onRetry={reload} /></section>
+  return <NoonHistory sku={sku} productName={productName} changes={data?.changes || []} />
 }
 
 /** Live on Noon or not, and Noon's reasons (offer issues + content / QC / brand problems). */

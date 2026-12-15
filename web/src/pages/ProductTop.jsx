@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { productSummary } from '@api'
 import { money, plain, dateTime } from '../lib/format.js'
-import { useLoad, StatusBadge, can } from '../ui.jsx'
+import { StatusBadge, can } from '../ui.jsx'
 import ProductSync from './ProductSync.jsx'
 import NoonProductSync from './NoonProductSync.jsx'
 import ProductVerdict from './ProductVerdict.jsx'
@@ -39,8 +38,7 @@ function Spark({ values }) {
   )
 }
 
-export default function ProductTop({ p, profile, version, onSynced, onNoonSynced }) {
-  const sum = useLoad(() => productSummary(p.sku), [p.sku, version, p.final_cost, p.noon_price, p.quantity])
+export default function ProductTop({ p, profile, summary: sum, onSynced, onNoonSynced }) {
   const s = sum.data
   const head = useRef(null)
   const [stuck, setStuck] = useState(false)
@@ -56,7 +54,10 @@ export default function ProductTop({ p, profile, version, onSynced, onNoonSynced
   const below = profit !== null && s?.target_pct !== null && Number(s.margin) < Number(s.target_pct)
   const cover = s && Number(s.units_30) > 0 && s.noon_stock !== null ? Math.round(Number(s.noon_stock) / (Number(s.units_30) / 30)) : null
   const change = s && Number(s.units_prev_30) > 0 ? Math.round((Number(s.units_30) / Number(s.units_prev_30) - 1) * 100) : null
-  const goTasks = () => document.getElementById('product-tasks')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const goTasks = () => {
+    window.dispatchEvent(new CustomEvent('product-tab', { detail: 'tasks' }))
+    setTimeout(() => document.getElementById('product-tasks')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60)
+  }
 
   return (
     <>

@@ -42,20 +42,28 @@ export default function MovementPanel({ sku }) {
         </div>
       </div>
 
-      <dl className="kv">
-        <dt>مخزون نون الحالي</dt><dd>{count(m.stock_qty)}</dd>
-        <dt>آخر تحويل وارد لنون</dt><dd>{m.last_in_day ? <>{day(m.last_in_day)} — {count(m.last_in_qty)} قطعة · من {count(m.days_since_in)} يوم</> : '—'}</dd>
+      <div className="mv-tiles">
+        <div className="mv-t"><span className="l">مخزون نون دلوقتي</span><span className="v">{count(m.stock_qty)}</span><span className="s">قطعة</span></div>
+        <div className="mv-t"><span className="l">آخر وارد لنون</span><span className="v">{m.last_in_day ? count(m.last_in_qty) : '—'}</span>
+          <span className="s">{m.last_in_day ? `${day(m.last_in_day)} · من ${count(m.days_since_in)} يوم` : 'مفيش تحويل'}</span></div>
         {judged && <>
-          <dt>اتباع من آخر تحويل</dt><dd>{count(m.sold_since_in)} قطعة{m.sales_partial ? <small className="muted"> (من أول يوم عندنا في تقرير المبيعات)</small> : null}</dd>
-          <dt>سرعة البيع</dt><dd>{m.daily_rate === null ? '—' : `${Number(m.daily_rate).toFixed(2)} قطعة في اليوم`}</dd>
-          <dt>المخزون يكفي</dt><dd>{m.cover_days === null ? '—' : `${Math.round(Number(m.cover_days))} يوم`}</dd>
+          <div className="mv-t"><span className="l">اتباع من آخر وارد</span><span className="v">{count(m.sold_since_in)}</span>
+            <span className="s">{m.sales_partial ? 'من أول يوم عندنا في التقرير' : 'قطعة'}</span></div>
+          <div className="mv-t"><span className="l">سرعة البيع</span><span className="v">{m.daily_rate === null ? '—' : Number(m.daily_rate).toFixed(2)}</span><span className="s">قطعة في اليوم</span></div>
+          <div className={`mv-t ${m.cover_days !== null && Number(m.cover_days) > 60 ? 'warn' : ''}`}><span className="l">المخزون يكفي</span>
+            <span className="v">{m.cover_days === null ? '—' : Math.round(Number(m.cover_days))}</span><span className="s">يوم</span></div>
         </>}
-        <dt>آخر بيع</dt><dd>{m.last_sale_day ? <>{day(m.last_sale_day)} <small className="muted">(من {count(m.days_no_sale)} يوم)</small></> : '—'}</dd>
-        {m.last_out_day && <><dt>آخر رجوع من نون لصالة العرض</dt><dd>{day(m.last_out_day)}</dd></>}
-        {m.same_barcode_skus?.length > 0 && <>
-          <dt>نفس الباركود</dt><dd className="small">بيشترك مع <span className="mono" dir="ltr">{m.same_barcode_skus.join('، ')}</span> — كل تحويل بيتقسم عليهم حسب مبيعات كل واحد في الـ 90 يوم اللي قبله</dd>
-        </>}
-      </dl>
+        <div className={`mv-t ${m.days_no_sale > 14 ? 'warn' : ''}`}><span className="l">آخر بيع</span><span className="v">{m.last_sale_day ? day(m.last_sale_day) : '—'}</span>
+          <span className="s">{m.last_sale_day ? `من ${count(m.days_no_sale)} يوم` : 'مابعش'}</span></div>
+      </div>
+      {(m.last_out_day || m.same_barcode_skus?.length > 0) && (
+        <dl className="kv mv-notes">
+          {m.last_out_day && <><dt>آخر رجوع من نون لصالة العرض</dt><dd>{day(m.last_out_day)}</dd></>}
+          {m.same_barcode_skus?.length > 0 && <>
+            <dt>نفس الباركود</dt><dd className="small">بيشترك مع <span className="mono" dir="ltr">{m.same_barcode_skus.join('، ')}</span> — كل تحويل بيتقسم عليهم حسب مبيعات كل واحد في الـ 90 يوم اللي قبله</dd>
+          </>}
+        </dl>
+      )}
 
       {m.transfers?.length > 0 && (
         <details className="pricing-history">

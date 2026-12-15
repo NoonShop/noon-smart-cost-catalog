@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
-  getProduct, costHistory, lastRunResults,
+  getProduct, costHistory, lastRunResults, productSummary,
   setQuantity, setDiscount, setNoonPrice, updateProductDetails, setManualCost, unlockManualCost, unpinQuantity, productBarcodeSiblings,
 } from '@api'
 import { money, plain, dateTime, discountText, CHANGE_TYPE, PRICE_SOURCE, DISCOUNT_TYPE } from '../lib/format.js'
@@ -8,7 +8,8 @@ import { useLoad, Loading, ErrorBox, Notice, Empty, can } from '../ui.jsx'
 import Candidates from './Candidates.jsx'
 import ProductTop from './ProductTop.jsx'
 import ProductTasks from './ProductTasks.jsx'
-import NoonPanel from './NoonPanel.jsx'
+import NoonPanel, { NoonHistoryTab } from './NoonPanel.jsx'
+import ProductTabs, { CostEquation } from './ProductTabs.jsx'
 import PricingPanel from './PricingPanel.jsx'
 import MovementPanel from './MovementPanel.jsx'
 import ProductJump from './ProductJump.jsx'
@@ -24,8 +25,16 @@ export default function Product({ sku, profile }) {
   // one field is edited at a time; the pencil opens it, save/cancel closes it
   const [editing, setEditing] = useState(null)
   const [flash, setFlash] = useState('')
-  const [noonV, setNoonV] = useState(0)   // bumped after "update from Noon" → Noon / movement / price panels reload
-  useEffect(() => { setEditing(null); setFlash('') }, [sku])
+  const [tab, setTab] = useState('overview')
+  const [logView, setLogView] = useState('cost')
+  useEffect(() => {   // other parts of the page open a tab: the header's «ابعت لمهمة», the decision bar's «جرّب»
+    const on = (e) => setTab(e.detail)
+    window.addEventListener('product-tab', on)
+    return () => window.removeEventListener('product-tab', on)
+  }, [])
+  const [noonV, setNoonV] = useState(0)
+  const summary = useLoad(() => (data?.p ? productSummary(data.p.sku) : Promise.resolve(null)), [data?.p?.sku, data?.p?.final_cost, data?.p?.noon_price, data?.p?.quantity, noonV])   // bumped after "update from Noon" → Noon / movement / price panels reload
+  useEffect(() => { setEditing(null); setFlash(''); setTab('overview'); setLogView('cost') }, [sku])   // another product opens on its overview
 
   const jump = <ProductJump current={sku} />
   if (loading && !data) return <>{jump}<Loading /></>
@@ -51,139 +60,171 @@ export default function Product({ sku, profile }) {
   return (
     <>
       {jump}
-      <ProductTop p={p} profile={profile} version={noonV} onSynced={reload} onNoonSynced={() => { setNoonV((v) => v + 1); reload() }} />
+      <ProductTop p={p} profile={profile} summary={summary} onSynced={reload} onNoonSynced={() => { setNoonV((v) => v + 1); reload() }} />
 
       {p.cost_locked && <PinNotice p={p} lastRun={lastRun} />}
       {p.review_reason && p.match_status !== 'matched_outside_team' && <Notice tone="warn">{p.review_reason}</Notice>}
       {flash && <Notice>{flash}</Notice>}
 
-      <div className="grid-3">
-        <section className="card">
-          <h2>بيانات المنتج</h2>
-          <dl className="kv">
-            <dt>SKU</dt><dd className="mono" dir="ltr">{p.sku}</dd>
-            <TextRow label="اسم المنتج" value={p.product_name} save={details('product_name')} msg="تم حفظ اسم المنتج" {...ed('product_name')} />
-            <TextRow label="Partner SKU" value={p.partner_sku} save={details('partner_sku')} ltr msg="تم حفظ الـ Partner SKU" {...ed('partner_sku')} />
-            <TextRow label="الباركود" value={p.barcode} save={details('barcode')} ltr inputMode="numeric" msg="تم حفظ الباركود"
-              hint={!p.cost_locked ? 'تغيير الباركود: التكلفة الحالية هتفضل، والمنتج هيتعلّم للمراجعة لحد المزامنة الجاية.' : null} {...ed('barcode')} />
-            <TextRow label="التصنيف" value={p.category} save={details('category')} msg="تم حفظ التصنيف" {...ed('category')} />
-            <TextRow label="رابط Noon" value={p.noon_url} save={details('noon_url')} ltr type="url" placeholder="https://" msg="تم حفظ رابط Noon"
-              display={p.noon_url ? <a href={p.noon_url} target="_blank" rel="noreferrer">فتح الصفحة ↗</a> : '—'} {...ed('noon_url')} />
-            <EditRow label="سعر Noon الحالي" {...ed('noon_price')}
-              display={<>{money(p.noon_price)} <small className="muted">{p.noon_price_source ? `(${PRICE_SOURCE[p.noon_price_source]})` : ''}</small>
-                {p.noon_price_checked_at && p.noon_price_basis === 'live' && (
-                  <div className="muted small">السعر النهائي من نون — اتقرا {dateTime(p.noon_price_checked_at)}</div>)}</>}>
-              <InlineForm submit={(v) => setNoonPrice(p.sku, Number(v.price))} msg="تم تحديث سعر Noon" initial={{ price: p.noon_price ?? '' }} {...ed('noon_price')}
-                note="تعديل سعر Noon لا يغيّر التكلفة ولا سجلها.">
-                {(v, set) => <NumberField label="سعر البيع على Noon (ر.س)" value={v.price} onChange={(x) => set({ price: x })} step="0.01" required />}
-              </InlineForm>
-            </EditRow>
-          </dl>
-        </section>
+      <ProductTabs tab={tab} setTab={setTab} p={p} summary={summary.data} historyCount={history.length} />
 
-        <section className="card">
-          <h2>التكلفة الحالية</h2>
-          <div className="big-number">{money(p.final_cost)}</div>
+      {tab === 'overview' && (
+        <div className="tab-pane">
+          <section className="card cost-card">
+            <div className="card-head">
+              <h2>التكلفة <small className="muted">{p.cost_locked ? 'يدوية مثبتة' : 'من آخر طلب شراء لفريق نون في Odoo'}</small></h2>
+              {(p.unit_price === null || p.unit_price === undefined) && <div className="big-number cost-final">{money(p.final_cost)}</div>}
+            </div>
+            <CostEquation p={p} />
+            <div className="cost-cols">
+              <div>
+                <h3 className="pp-sub">تعديل التكلفة</h3>
           <dl className="kv">
-            <EditRow label={p.cost_locked ? 'سعر الوحدة (يدوي — مثبت)' : 'سعر الوحدة من Odoo'} {...ed('manual_cost')} pen="تكلفة يدوية"
-              display={<>{money(p.unit_price)}{p.uom_name ? <small className="muted"> / {p.uom_name}</small> : null}</>}>
-              <ManualCostForm p={p} {...ed('manual_cost')} />
-            </EditRow>
-            <EditRow label="عدد القطع" display={<QtyDisplay p={p} canEdit={can(profile, PERM.quantity)} onDone={ed('quantity').onDone} />} {...ed('quantity')}>
-              <InlineForm submit={(v) => setQuantity(p.sku, parseInt(v.qty, 10))} msg="تم حفظ عدد القطع وتثبيته — مش هيتغير لوحده"
-                initial={{ qty: String(p.quantity) }} {...ed('quantity')}>
-                {(v, set) => (
-                  <>
-                    <NumberField label="عدد القطع داخل الـ SKU" value={v.qty} onChange={(x) => set({ qty: x })} step="1" min="1" required />
-                    <CostPreview unit={p.unit_price} qty={v.qty} dValue={p.discount_value} dType={p.discount_type} />
-                  </>
-                )}
-              </InlineForm>
-            </EditRow>
-            <dt>إجمالي قبل الخصم</dt><dd>{money(p.gross_cost)}</dd>
-            <EditRow label="الخصم" {...ed('discount')}
-              display={<>{discountText(p)} {p.discount_type ? <small className="muted">({DISCOUNT_TYPE[p.discount_type]})</small> : null}</>}>
-              <DiscountForm p={p} {...ed('discount')} />
-            </EditRow>
-          </dl>
-        </section>
-
-        <section className="card" id="cost-source">
-          <h2>مصدر التكلفة</h2>
-          {p.cost_locked ? (
-            <dl className="kv">
-              <dt>المصدر</dt><dd><b>تكلفة يدوية مثبتة</b></dd>
-              {manualNote && <><dt>ملاحظة</dt><dd>{manualNote}</dd></>}
-              <dt>آخر تحديث</dt><dd>{dateTime(p.cost_updated_at)}</dd>
-              <dt>منتج Odoo</dt><dd>{p.odoo_product_ref || '—'}</dd>
-            </dl>
-          ) : p.cost_source_po ? (
-            <>
-            {p.match_status === 'matched_outside_team' && (
-              <div className="outside-note">
-                <Notice tone="info"><b>ملحوظة:</b> {p.review_reason || 'مفيش طلب شراء من فريق Noon — التكلفة من آخر طلب شراء من خارج الفريق بكمية كبيرة.'}</Notice>
+                <EditRow label={p.cost_locked ? 'سعر الوحدة (يدوي — مثبت)' : 'سعر الوحدة من Odoo'} {...ed('manual_cost')} pen="تكلفة يدوية"
+                  display={<>{money(p.unit_price)}{p.uom_name ? <small className="muted"> / {p.uom_name}</small> : null}</>}>
+                  <ManualCostForm p={p} {...ed('manual_cost')} />
+                </EditRow>
+                <EditRow label="عدد القطع" display={<QtyDisplay p={p} canEdit={can(profile, PERM.quantity)} onDone={ed('quantity').onDone} />} {...ed('quantity')}>
+                  <InlineForm submit={(v) => setQuantity(p.sku, parseInt(v.qty, 10))} msg="تم حفظ عدد القطع وتثبيته — مش هيتغير لوحده"
+                    initial={{ qty: String(p.quantity) }} {...ed('quantity')}>
+                    {(v, set) => (
+                      <>
+                        <NumberField label="عدد القطع داخل الـ SKU" value={v.qty} onChange={(x) => set({ qty: x })} step="1" min="1" required />
+                        <CostPreview unit={p.unit_price} qty={v.qty} dValue={p.discount_value} dType={p.discount_type} />
+                      </>
+                    )}
+                  </InlineForm>
+                </EditRow>
+                <dt>إجمالي قبل الخصم</dt><dd>{money(p.gross_cost)}</dd>
+                <EditRow label="الخصم" {...ed('discount')}
+                  display={<>{discountText(p)} {p.discount_type ? <small className="muted">({DISCOUNT_TYPE[p.discount_type]})</small> : null}</>}>
+                  <DiscountForm p={p} {...ed('discount')} />
+                </EditRow>
+              </dl>
               </div>
+              <div className="cost-src" id="cost-source">
+                <h3 className="pp-sub">مصدر التكلفة</h3>
+          {p.cost_locked ? (
+                <dl className="kv">
+                  <dt>المصدر</dt><dd><b>تكلفة يدوية مثبتة</b></dd>
+                  {manualNote && <><dt>ملاحظة</dt><dd>{manualNote}</dd></>}
+                  <dt>آخر تحديث</dt><dd>{dateTime(p.cost_updated_at)}</dd>
+                  <dt>منتج Odoo</dt><dd>{p.odoo_product_ref || '—'}</dd>
+                </dl>
+              ) : p.cost_source_po ? (
+                <>
+                {p.match_status === 'matched_outside_team' && (
+                  <div className="outside-note">
+                    <Notice tone="info"><b>ملحوظة:</b> {p.review_reason || 'مفيش طلب شراء من فريق Noon — التكلفة من آخر طلب شراء من خارج الفريق بكمية كبيرة.'}</Notice>
+                  </div>
+                )}
+                <dl className="kv">
+                  <dt>طلب الشراء</dt><dd className="mono" dir="ltr">{p.cost_source_po}</dd>
+                  <dt>المورد</dt><dd className="vendor-name">{p.cost_vendor_name || '—'}</dd>
+                  <dt>المشتري</dt><dd>{p.cost_buyer_name || '—'}{p.match_status === 'matched_outside_team' ? <small className="muted"> (من خارج الفريق)</small> : null}</dd>
+                  {p.cost_po_qty != null && <><dt>الكمية في الطلب</dt><dd>{plain(p.cost_po_qty)}{p.uom_name ? <small className="muted"> {p.uom_name}</small> : null}</dd></>}
+                  <dt>تاريخ التأكيد</dt><dd>{dateTime(p.cost_order_date)}</dd>
+                  <dt>منتج Odoo</dt><dd>{p.odoo_product_ref || '—'} {p.odoo_product_id ? <small className="muted">#{p.odoo_product_id}</small> : null}</dd>
+                  <dt>آخر تحديث</dt><dd>{dateTime(p.cost_updated_at)}</dd>
+                </dl>
+                </>
+              ) : <Empty>لم يتم العثور على تكلفة لهذا المنتج بعد.</Empty>}
+              <div className="muted small">آخر فحص: {dateTime(p.last_checked_at)}</div>
+              </div>
+            </div>
+            {lastRun?.details?.candidates && (
+              <details className="breakdown-wrap"><summary><span className="bd-arrow" aria-hidden="true">◂</span><span className="bd-title">تفاصيل آخر فحص في Odoo</span></summary><Candidates details={lastRun.details} /></details>
             )}
-            <dl className="kv">
-              <dt>طلب الشراء</dt><dd className="mono" dir="ltr">{p.cost_source_po}</dd>
-              <dt>المورد</dt><dd className="vendor-name">{p.cost_vendor_name || '—'}</dd>
-              <dt>المشتري</dt><dd>{p.cost_buyer_name || '—'}{p.match_status === 'matched_outside_team' ? <small className="muted"> (من خارج الفريق)</small> : null}</dd>
-              {p.cost_po_qty != null && <><dt>الكمية في الطلب</dt><dd>{plain(p.cost_po_qty)}{p.uom_name ? <small className="muted"> {p.uom_name}</small> : null}</dd></>}
-              <dt>تاريخ التأكيد</dt><dd>{dateTime(p.cost_order_date)}</dd>
-              <dt>منتج Odoo</dt><dd>{p.odoo_product_ref || '—'} {p.odoo_product_id ? <small className="muted">#{p.odoo_product_id}</small> : null}</dd>
-              <dt>آخر تحديث</dt><dd>{dateTime(p.cost_updated_at)}</dd>
-            </dl>
-            </>
-          ) : <Empty>لم يتم العثور على تكلفة لهذا المنتج بعد.</Empty>}
-          <div className="muted small">آخر فحص: {dateTime(p.last_checked_at)}</div>
-        </section>
-      </div>
 
-      <PricingPanel key={`price-${p.sku}-${p.final_cost}-${p.quantity}-${p.noon_price}-${noonV}`} sku={p.sku} profile={profile} quantity={p.quantity} />
-      <MovementPanel key={`move-${p.sku}-${noonV}`} sku={p.sku} />
-      <NoonPanel key={`noon-${p.sku}-${noonV}`} sku={p.sku} productName={p.product_name} finalPrice={p.noon_price_basis === 'live' ? p.noon_price : null} />
-      <div id="product-tasks"><ProductTasks key={`tasks-${p.sku}`} sku={p.sku} product={p} profile={profile} /></div>
+          </section>
 
-      {lastRun?.details?.candidates && (
-        <section className="card">
-          <h2>تفاصيل آخر فحص</h2>
-          <Candidates details={lastRun.details} />
-        </section>
+          <div className="overview-grid">
+            <PricingPanel key={`price-${p.sku}-${p.final_cost}-${p.quantity}-${p.noon_price}-${noonV}`} sku={p.sku} profile={profile} quantity={p.quantity} />
+        <section className="card details-card">
+              <h2>بيانات المنتج</h2>
+              <dl className="kv">
+                <dt>SKU</dt><dd className="mono" dir="ltr">{p.sku}</dd>
+                <TextRow label="اسم المنتج" value={p.product_name} save={details('product_name')} msg="تم حفظ اسم المنتج" {...ed('product_name')} />
+                <TextRow label="Partner SKU" value={p.partner_sku} save={details('partner_sku')} ltr msg="تم حفظ الـ Partner SKU" {...ed('partner_sku')} />
+                <TextRow label="الباركود" value={p.barcode} save={details('barcode')} ltr inputMode="numeric" msg="تم حفظ الباركود"
+                  hint={!p.cost_locked ? 'تغيير الباركود: التكلفة الحالية هتفضل، والمنتج هيتعلّم للمراجعة لحد المزامنة الجاية.' : null} {...ed('barcode')} />
+                <TextRow label="التصنيف" value={p.category} save={details('category')} msg="تم حفظ التصنيف" {...ed('category')} />
+                <TextRow label="رابط Noon" value={p.noon_url} save={details('noon_url')} ltr type="url" placeholder="https://" msg="تم حفظ رابط Noon"
+                  display={p.noon_url ? <a href={p.noon_url} target="_blank" rel="noreferrer">فتح الصفحة ↗</a> : '—'} {...ed('noon_url')} />
+                <EditRow label="سعر Noon الحالي" {...ed('noon_price')}
+                  display={<>{money(p.noon_price)} <small className="muted">{p.noon_price_source ? `(${PRICE_SOURCE[p.noon_price_source]})` : ''}</small>
+                    {p.noon_price_checked_at && p.noon_price_basis === 'live' && (
+                      <div className="muted small">السعر النهائي من نون — اتقرا {dateTime(p.noon_price_checked_at)}</div>)}</>}>
+                  <InlineForm submit={(v) => setNoonPrice(p.sku, Number(v.price))} msg="تم تحديث سعر Noon" initial={{ price: p.noon_price ?? '' }} {...ed('noon_price')}
+                    note="تعديل سعر Noon لا يغيّر التكلفة ولا سجلها.">
+                    {(v, set) => <NumberField label="سعر البيع على Noon (ر.س)" value={v.price} onChange={(x) => set({ price: x })} step="0.01" required />}
+                  </InlineForm>
+                </EditRow>
+              </dl>
+            </section>
+
+          </div>
+        </div>
       )}
 
-      <section className="card">
-        <h2>سجل تغييرات التكلفة</h2>
-        {history.length === 0 ? <Empty>لا توجد تغييرات مسجلة بعد.</Empty> : (
-          <div className="table-wrap">
-            <table className="table table-compact">
-              <thead>
-                <tr>
-                  <th>التاريخ</th><th>نوع التغيير</th><th>سعر الوحدة (قبل ← بعد)</th><th>عدد القطع</th><th>الخصم</th>
-                  <th>التكلفة النهائية (قبل ← بعد)</th><th>طلب الشراء</th><th>المورد</th><th>المشتري</th><th>تاريخ الطلب</th><th>الوحدة</th><th>ملاحظة</th>
-                </tr>
-              </thead>
-              <tbody>
-                {history.map((h) => (
-                  <tr key={h.id}>
-                    <td>{dateTime(h.created_at)}</td>
-                    <td>{CHANGE_TYPE[h.change_type]}</td>
-                    <td>{plain(h.previous_unit_price)} ← <b>{plain(h.new_unit_price)}</b></td>
-                    <td>{h.previous_quantity !== h.quantity && h.previous_quantity ? `${h.previous_quantity} ← ` : ''}<b>{h.quantity}</b></td>
-                    <td>{discountText(h)}</td>
-                    <td>{plain(h.previous_final_cost)} ← <b>{plain(h.new_final_cost)}</b></td>
-                    <td className="mono" dir="ltr">{h.source_po || '—'}</td>
-                    <td>{h.vendor_name || '—'}</td>
-                    <td>{h.buyer_name || '—'}</td>
-                    <td>{dateTime(h.order_date)}</td>
-                    <td>{h.uom_name || '—'}</td>
-                    <td className="reason">{h.note || ''}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      {tab === 'noon' && (
+        <div className="tab-pane">
+          <NoonPanel key={`noon-${p.sku}-${noonV}`} sku={p.sku} productName={p.product_name} withHistory={false}
+            finalPrice={p.noon_price_basis === 'live' ? p.noon_price : null} />
+        </div>
+      )}
+
+      {tab === 'movement' && (
+        <div className="tab-pane"><MovementPanel key={`move-${p.sku}-${noonV}`} sku={p.sku} /></div>
+      )}
+
+      {tab === 'tasks' && (
+        <div className="tab-pane" id="product-tasks"><ProductTasks key={`tasks-${p.sku}`} sku={p.sku} product={p} profile={profile} /></div>
+      )}
+
+      {tab === 'log' && (
+        <div className="tab-pane">
+          <div className="seg-switch" role="tablist" aria-label="السجل">
+            <button type="button" role="tab" aria-selected={logView === 'cost'} className={logView === 'cost' ? 'on' : ''} onClick={() => setLogView('cost')}>تغييرات التكلفة <span>{history.length}</span></button>
+            <button type="button" role="tab" aria-selected={logView === 'noon'} className={logView === 'noon' ? 'on' : ''} onClick={() => setLogView('noon')}>تغييرات نون</button>
           </div>
-        )}
-      </section>
+          {logView === 'noon' ? <NoonHistoryTab key={`nh-${p.sku}-${noonV}`} sku={p.sku} productName={p.product_name} /> : (
+      <section className="card">
+            <h2>سجل تغييرات التكلفة</h2>
+            {history.length === 0 ? <Empty>لا توجد تغييرات مسجلة بعد.</Empty> : (
+              <div className="table-wrap">
+                <table className="table table-compact">
+                  <thead>
+                    <tr>
+                      <th>التاريخ</th><th>نوع التغيير</th><th>سعر الوحدة (قبل ← بعد)</th><th>عدد القطع</th><th>الخصم</th>
+                      <th>التكلفة النهائية (قبل ← بعد)</th><th>طلب الشراء</th><th>المورد</th><th>المشتري</th><th>تاريخ الطلب</th><th>الوحدة</th><th>ملاحظة</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {history.map((h) => (
+                      <tr key={h.id}>
+                        <td>{dateTime(h.created_at)}</td>
+                        <td>{CHANGE_TYPE[h.change_type]}</td>
+                        <td>{plain(h.previous_unit_price)} ← <b>{plain(h.new_unit_price)}</b></td>
+                        <td>{h.previous_quantity !== h.quantity && h.previous_quantity ? `${h.previous_quantity} ← ` : ''}<b>{h.quantity}</b></td>
+                        <td>{discountText(h)}</td>
+                        <td>{plain(h.previous_final_cost)} ← <b>{plain(h.new_final_cost)}</b></td>
+                        <td className="mono" dir="ltr">{h.source_po || '—'}</td>
+                        <td>{h.vendor_name || '—'}</td>
+                        <td>{h.buyer_name || '—'}</td>
+                        <td>{dateTime(h.order_date)}</td>
+                        <td>{h.uom_name || '—'}</td>
+                        <td className="reason">{h.note || ''}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+          )}
+        </div>
+      )}
 
     </>
   )

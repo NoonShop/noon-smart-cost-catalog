@@ -159,3 +159,52 @@
 @media (max-width: 1100px) { .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .prod-sticky .ps-item:nth-of-type(2) { display: none; } }
 @media (prefers-reduced-motion: reduce) { .prod-sticky { transition: none; } }
+
+/* ---- product page tabs (15 Dec: big buttons with their number under them) */
+.ptabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .4rem; background: var(--card); border: 1px solid var(--line);
+  border-radius: 12px; padding: .4rem; margin-bottom: 1rem; position: sticky; top: 2.8rem; z-index: 15; }
+.ptabs button { all: unset; box-sizing: border-box; cursor: pointer; text-align: center; padding: .55rem .4rem; border-radius: 9px;
+  font-weight: 700; color: var(--ink-2); font-size: .95rem; line-height: 1.3; }
+.ptabs button small { display: block; font-weight: 400; font-size: .76rem; color: var(--muted); margin-top: .1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ptabs button:hover { background: var(--mute-bg); }
+.ptabs button.on { background: #26272b; color: #fff; }
+.ptabs button.on small { color: #c9cbd0; }
+.ptabs button:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+.tab-pane { animation: pane-in .14s ease-out; }
+@keyframes pane-in { from { opacity: .4; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .tab-pane { animation: none; } }
+@media (max-width: 760px) { .ptabs { grid-template-columns: repeat(3, minmax(0, 1fr)); top: 0; } }
+.pp-sub { font-size: .88rem; font-weight: 700; color: var(--ink-2); margin: 0 0 .5rem; }
+
+/* overview: one cost card (equation, edits, source), then pricing beside the product details */
+.cost-card .card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: .8rem; }
+.cost-card .card-head h2 { margin: 0; } .cost-card .card-head h2 small { font-family: inherit; font-weight: 400; font-size: .8rem; margin-inline-start: .4rem; }
+.cost-card .big-number { margin: 0; }
+.cost-eq { display: flex; align-items: stretch; gap: .55rem; margin-bottom: 1.1rem; flex-wrap: wrap; }
+.ce-term { flex: 1 1 110px; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; padding: .55rem .8rem; background: #fbfbfc; }
+.ce-term .l { font-size: .78rem; color: var(--muted); } .ce-term .s { font-size: .74rem; color: var(--ink-2); }
+.ce-term .v { font-family: var(--display); font-weight: 700; font-size: 1.3rem; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.ce-res { background: #26272b; border-color: #26272b; color: #fff; } .ce-res .l, .ce-res .s { color: #c9cbd0; }
+.ce-op { align-self: center; font-size: 1.3rem; color: var(--muted); }
+.cost-cols { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 1.6rem; }
+.cost-src { border-inline-start: 1px solid var(--line); padding-inline-start: 1.4rem; }
+.overview-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 1rem; align-items: start; }
+.overview-grid > .card { margin-bottom: 0; }
+@media (max-width: 1100px) { .overview-grid, .cost-cols { grid-template-columns: 1fr; } .cost-src { border: 0; padding: 0; } }
+
+/* log: one switch between the cost changes and Noon's */
+.seg-switch { display: inline-flex; gap: 2px; background: var(--mute-bg); border-radius: 9px; padding: 3px; margin-bottom: .8rem; }
+.seg-switch button { all: unset; cursor: pointer; padding: .35rem .9rem; border-radius: 7px; font-size: .9rem; color: var(--ink-2); }
+.seg-switch button span { font-size: .75rem; opacity: .7; margin-inline-start: .3rem; }
+.seg-switch button.on { background: var(--card); color: var(--ink); font-weight: 700; box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
+.seg-switch button:focus-visible { outline: 2px solid var(--link); }
+
+/* noon tab: the two lists as boxes with titles */
+.noon-box { border: 1px solid var(--line); border-radius: 10px; padding: .8rem 1rem; }
+/* movement tab: numbers as tiles */
+.mv-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .6rem; margin: 1rem 0; }
+.mv-t { background: #f7f8fa; border-radius: 9px; padding: .6rem .8rem; display: flex; flex-direction: column; }
+.mv-t .l { font-size: .78rem; color: var(--muted); } .mv-t .s { font-size: .75rem; color: var(--ink-2); }
+.mv-t .v { font-family: var(--display); font-weight: 700; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.mv-t.warn { background: var(--warn-bg); } .mv-t.warn .v { color: var(--warn); }
+@media (max-width: 1100px) { .mv-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
