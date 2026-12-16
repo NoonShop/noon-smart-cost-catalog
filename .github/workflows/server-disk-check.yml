@@ -1,0 +1,46 @@
+name: Server disk check
+# Read-only: free disk, RAM and CPU on the server, and how much the catalog and Docker use.
+# Runs when pushed to its own branch, and saves the result as server-disk-report.txt on that branch.
+on:
+  push:
+    branches: [claude/server-disk-check]
+    paths: [.github/workflows/server-disk-check.yml]
+  workflow_dispatch:
+permissions: { contents: write }
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SERVER_HOST: ${{ secrets.SERVER_HOST }}
+      SERVER_USER: ${{ secrets.SERVER_USER || 'deploy' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: SSH
+        env:
+          KEY: ${{ secrets.SERVER_SSH_KEY }}
+          KNOWN: ${{ secrets.SERVER_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          k=$(printf '%s' "$KEY" | tr -d '\r')
+          case "$k" in *"BEGIN OPENSSH PRIVATE KEY"*) printf '%s\n' "$k" ;; *) printf '%s' "$k" | tr -d ' \n' | base64 -d ;; esac > ~/.ssh/catalog_server
+          chmod 600 ~/.ssh/catalog_server
+          if [ -n "$KNOWN" ]; then printf '%s\n' "$KNOWN" >> ~/.ssh/known_hosts; else ssh-keyscan -t ed25519 "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null; fi
+          printf 'Host server\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/catalog_server\n  BatchMode yes\n  ConnectTimeout 25\n' "$SERVER_HOST" "$SERVER_USER" > ~/.ssh/config
+          for i in 1 2 3; do ssh server true && exit 0; sleep $((i * 20)); done; exit 1
+      - name: Check
+        run: |
+          ssh server 'bash -s' > server-disk-report.txt 2>&1 <<'SH' || true
+          echo "--- disk"; df -h -x tmpfs -x devtmpfs -x overlay 2>/dev/null
+          echo "--- memory"; free -m
+          echo "--- cpu"; nproc; uptime
+          echo "--- catalog folder"; du -sh /opt/noon-catalog 2>/dev/null
+          echo "--- docker"; docker system df 2>/dev/null
+          echo "--- containers"; docker stats --no-stream --format '{{.Name}} {{.MemUsage}} {{.CPUPerc}}' 2>/dev/null
+          SH
+          cat server-disk-report.txt
+      - name: Save
+        run: |
+          git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
+          git add server-disk-report.txt && git commit -m "Server disk report" && git push
