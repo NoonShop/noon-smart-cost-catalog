@@ -56,7 +56,7 @@ function CatalogHealth({ stats, counts }) {
         <button type="button" className="dash-total-n" onClick={() => go('catalog')}><span className="stat-value">{stats.total_products.toLocaleString('en-US')}</span> منتج</button>
         <span className="dash-total-p"><b>{pct(stats.with_cost, total)}%</b> ليها تكلفة</span>
       </div>
-      <div className="seg" role="img" aria-label={parts.map((x) => `${x.label} ${x.n}`).join('، ')}>
+      <div className="ov-seg" role="img" aria-label={parts.map((x) => `${x.label} ${x.n}`).join('، ')}>
         {parts.map((x) => x.n > 0 && <span key={x.key} style={{ flexGrow: x.n, background: x.color }} />)}
       </div>
       <div className="seg-legend">
@@ -97,7 +97,7 @@ function MovementSummary({ m }) {
     return (
       <div className="dash-move">
         <h3 className="dash-sub">{title}</h3>
-        <div className="seg" role="img" aria-label={parts.map((x) => `${x.v.label} ${x.n}`).join('، ')}>
+        <div className="ov-seg" role="img" aria-label={parts.map((x) => `${x.v.label} ${x.n}`).join('، ')}>
           {parts.map((x) => <span key={x.k} style={{ flexGrow: x.n, background: colors[x.k] }} title={`${x.v.label}: ${x.n}`} />)}
         </div>
         <ul className="seg-legend">

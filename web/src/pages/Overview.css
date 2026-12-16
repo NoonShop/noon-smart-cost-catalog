@@ -127,8 +127,8 @@
 .dash-total-p b { font-family: var(--display); color: #157f3b; font-size: 1.05rem; }
 
 /* stacked bars */
-.seg { display: flex; height: 12px; border-radius: 999px; overflow: hidden; background: #eef0f2; gap: 2px; }
-.seg span { display: block; min-width: 3px; }
+.ov-seg { display: flex; height: 12px; border-radius: 999px; overflow: hidden; background: #eef0f2; gap: 2px; }
+.ov-seg span { display: block; min-width: 3px; }
 .seg-legend { list-style: none; margin: .55rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: .3rem .9rem; }
 .seg-legend button, .seg-legend .chip { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; gap: .35rem;
   font-size: .8rem; color: var(--ink-2); padding: .15rem .1rem; border-radius: 4px; }

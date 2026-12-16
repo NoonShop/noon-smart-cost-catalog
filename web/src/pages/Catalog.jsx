@@ -201,23 +201,31 @@ export default function Catalog({ initialFilter = '' }) {
 
       {showAdv && (
         <section className="card filters-panel" aria-label="فلاتر متقدمة">
+          <div className="fp-head">
+            <h2>فلاتر متقدمة</h2>
+            <span className="muted small">كل الفلاتر بتشتغل مع بعض، والتصدير بيطلع نفس المنتجات اللي ظاهرة.</span>
+            <button type="button" className="btn btn-sm" onClick={() => { setAdv(BLANK); setPage(0) }} disabled={!advCount}>مسح الفلاتر{advCount ? ` (${advCount})` : ''}</button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setShowAdv(false)} aria-label="قفل الفلاتر">✕</button>
+          </div>
           <div className="filters-grid">
-            <fieldset>
-              <legend>الحالة</legend>
-              <div className="check-list">
-                {Object.entries(STATUS).map(([k, v]) => (
-                  <label key={k}><input type="checkbox" checked={adv.statuses.includes(k)} onChange={() => toggle('statuses', k)} /> {v.label}</label>
-                ))}
-              </div>
-            </fieldset>
-            <fieldset>
-              <legend>المشكلات</legend>
-              <div className="check-list">
-                {Object.entries(PROBLEM).map(([k, v]) => (
-                  <label key={k}><input type="checkbox" checked={adv.problems.includes(k)} onChange={() => toggle('problems', k)} /> {v}</label>
-                ))}
-              </div>
-            </fieldset>
+            <div className="fp-col">
+              <fieldset>
+                <legend>الحالة</legend>
+                <div className="fp-pills">
+                  {Object.entries(STATUS).map(([k, v]) => (
+                    <label key={k} className="fp-pill"><input type="checkbox" checked={adv.statuses.includes(k)} onChange={() => toggle('statuses', k)} /> {v.label}</label>
+                  ))}
+                </div>
+              </fieldset>
+              <fieldset>
+                <legend>المشكلات</legend>
+                <div className="fp-pills">
+                  {Object.entries(PROBLEM).map(([k, v]) => (
+                    <label key={k} className="fp-pill"><input type="checkbox" checked={adv.problems.includes(k)} onChange={() => toggle('problems', k)} /> {v}</label>
+                  ))}
+                </div>
+              </fieldset>
+            </div>
             <fieldset>
               <legend>التكلفة</legend>
               <label className="field">وجود التكلفة
@@ -237,39 +245,33 @@ export default function Catalog({ initialFilter = '' }) {
                   {Object.entries(QTY_SOURCE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 </select>
               </label>
-              <div className="field-row">
+              <div className="fp-dates">
+                <span className="fp-dlabel">تاريخ الإضافة</span>
                 <label className="field">أُضيف من<input type="date" value={adv.added_from} onChange={(e) => set({ added_from: e.target.value })} /></label>
-                <label className="field">إلى<input type="date" value={adv.added_to} onChange={(e) => set({ added_to: e.target.value })} /></label>
+                <label className="field">إلى<input type="date" value={adv.added_to} onChange={(e) => set({ added_to: e.target.value })} aria-label="أضيف إلى" /></label>
               </div>
-              <div className="field-row">
+              <div className="fp-dates">
+                <span className="fp-dlabel">آخر تحديث للتكلفة</span>
                 <label className="field">التكلفة اتحدّثت من<input type="date" value={adv.cost_updated_from} onChange={(e) => set({ cost_updated_from: e.target.value })} aria-label="التكلفة اتحدثت من" /></label>
                 <label className="field">إلى<input type="date" value={adv.cost_updated_to} onChange={(e) => set({ cost_updated_to: e.target.value })} aria-label="التكلفة اتحدثت إلى" /></label>
               </div>
             </fieldset>
             <fieldset>
-              <legend>نون</legend>
+              <legend>نون والتسعير</legend>
               <NoonSelect label="على نون" value={adv.noon_listing} options={NOON_LISTING} onChange={(v) => set({ noon_listing: v })} />
               <NoonSelect label="المبيعات" value={adv.noon_sales} options={NOON_SALES} onChange={(v) => set({ noon_sales: v })} />
               <NoonSelect label="الـ Buy Box" value={adv.buy_box} options={BUY_BOX_FILTER} onChange={(v) => set({ buy_box: v })} />
               <NoonSelect label="مخزون FBN" value={adv.fbn_stock} options={FBN_STOCK} onChange={(v) => set({ fbn_stock: v })} />
-              <div className="muted small">«30 يوم» = آخر 30 يوم وصلت من نون. الـ Buy Box = آخر يوم فيه زيارات خلال 7 أيام.</div>
-            </fieldset>
-            <fieldset>
-              <legend>التسعير</legend>
               <NoonSelect label="الربح بسعر نون الحالي" value={adv.pricing} options={PRICING} onChange={(v) => set({ pricing: v })} />
-              <div className="muted small">بحاسبة نون شوب: أقل سعر يحقق نسبة الربح المحددة في إعدادات التسعير.</div>
+              <div className="muted small fp-note">«30 يوم» = آخر 30 يوم وصلت من نون. الـ Buy Box = آخر يوم فيه زيارات خلال 7 أيام. الربح بحاسبة نون شوب وهدف إعدادات التسعير.</div>
             </fieldset>
             <fieldset>
               <legend>حركة المنتج</legend>
               <NoonSelect label="النمو (آخر 30 يوم قدام اللي قبلها)" value={adv.growth} options={GROWTH_FILTER} onChange={(v) => set({ growth: v })} />
               <NoonSelect label="الركود" value={adv.stagnation} options={STAG_FILTER} onChange={(v) => set({ stagnation: v })} />
-              <label><input type="checkbox" checked={adv.below_usual} onChange={(e) => set({ below_usual: e.target.checked })} /> أقل من معدله المعتاد</label>
-              <div className="muted small">الركود بس للي ليه مخزون على نون وتحويل وارد من صالة العرض في Odoo.</div>
+              <label className="fp-pill fp-wide"><input type="checkbox" checked={adv.below_usual} onChange={(e) => set({ below_usual: e.target.checked })} /> أقل من معدله المعتاد</label>
+              <div className="muted small fp-note">الركود بس للي ليه مخزون على نون وتحويل وارد من صالة العرض في Odoo.</div>
             </fieldset>
-          </div>
-          <div className="row-gap">
-            <button type="button" className="btn btn-sm" onClick={() => { setAdv(BLANK); setPage(0) }} disabled={!advCount}>مسح الفلاتر</button>
-            <span className="muted small">كل الفلاتر بتشتغل مع بعض، والتصدير بيطلع نفس المنتجات اللي ظاهرة.</span>
           </div>
         </section>
       )}
