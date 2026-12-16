@@ -1,0 +1,61 @@
+name: Server inventory
+# Read-only: lists what runs on the server (containers, images, volumes, domains, ports, folders).
+# Changes nothing. Saves the result as server-inventory.txt on this branch.
+on:
+  push:
+    branches: [claude/server-inventory]
+    paths: [.github/workflows/server-inventory.yml]
+permissions: { contents: write }
+
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SERVER_HOST: ${{ secrets.SERVER_HOST }}
+      SERVER_USER: ${{ secrets.SERVER_USER || 'deploy' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: SSH
+        env:
+          KEY: ${{ secrets.SERVER_SSH_KEY }}
+          KNOWN: ${{ secrets.SERVER_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          k=$(printf '%s' "$KEY" | tr -d '\r')
+          case "$k" in *"BEGIN OPENSSH PRIVATE KEY"*) printf '%s\n' "$k" ;; *) printf '%s' "$k" | tr -d ' \n' | base64 -d ;; esac > ~/.ssh/catalog_server
+          chmod 600 ~/.ssh/catalog_server
+          if [ -n "$KNOWN" ]; then printf '%s\n' "$KNOWN" >> ~/.ssh/known_hosts; else ssh-keyscan -t ed25519 "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null; fi
+          printf 'Host server\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/catalog_server\n  BatchMode yes\n  ConnectTimeout 25\n' "$SERVER_HOST" "$SERVER_USER" > ~/.ssh/config
+          for i in 1 2 3; do ssh server true && exit 0; sleep $((i * 20)); done; exit 1
+      - name: Inventory
+        run: |
+          ssh server 'bash -s' > server-inventory.txt 2>&1 <<'SH' || true
+          echo "=== OS"; . /etc/os-release; echo "$PRETTY_NAME"; uptime -p
+          echo; echo "=== CONTAINERS (all, incl. stopped)"
+          docker ps -a --format '{{.Names}}|{{.Image}}|{{.Status}}|{{.CreatedAt}}|{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.project.working_dir"}}' | column -t -s'|'
+          echo; echo "=== CONTAINER DOMAINS (traefik rules)"
+          for c in $(docker ps -aq); do n=$(docker inspect -f '{{.Name}}' $c); docker inspect -f '{{range $k,$v := .Config.Labels}}{{$k}}={{$v}}{{"\n"}}{{end}}' $c | grep -E 'traefik.http.routers.*rule|traefik.enable' | sed "s|^|$n  |"; done
+          echo; echo "=== IMAGES (used = a container is made from it)"
+          used=$(docker ps -a --format '{{.Image}}' ; docker ps -aq | xargs -r docker inspect -f '{{.Image}}')
+          docker images -a --format '{{.ID}}|{{.Repository}}:{{.Tag}}|{{.Size}}|{{.CreatedSince}}' | while IFS='|' read id name size age; do
+            full=$(docker inspect -f '{{.Id}}' $id 2>/dev/null)
+            if echo "$used" | grep -qE "^($name|$full)$"; then u=USED; else u=unused; fi
+            echo "$u|$name|$size|$age"; done | sort | column -t -s'|'
+          echo; echo "=== IMAGES grouped by name (count, unused count)"
+          docker images --format '{{.Repository}}' | sort | uniq -c | sort -rn | head -60
+          echo; echo "=== DANGLING (untagged leftovers)"; docker images -f dangling=true -q | wc -l
+          echo; echo "=== VOLUMES"
+          docker system df -v 2>/dev/null | sed -n '/Local Volumes space usage/,/Build cache usage/p'
+          echo; echo "=== DOCKER TOTALS"; docker system df
+          echo; echo "=== COMPOSE PROJECTS"; docker compose ls -a 2>/dev/null
+          echo; echo "=== LISTENING PORTS"; (ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null) | awk 'NR==1 || /LISTEN/' | awk '{print $4, $6}' | sort -u
+          echo; echo "=== WEB SERVERS ON HOST"; for s in nginx apache2 caddy traefik hestia; do systemctl is-active $s 2>/dev/null | sed "s|^|$s: |"; done
+          echo; echo "=== FOLDERS (size)"; du -sh /opt/* /srv/* /home/* /root 2>/dev/null | sort -rh | head -30
+          echo; echo "=== CRON"; ls /etc/cron.d 2>/dev/null; crontab -l 2>/dev/null | grep -v '^#'
+          SH
+          wc -l server-inventory.txt
+      - name: Save
+        run: |
+          git config user.name github-actions; git config user.email github-actions@users.noreply.github.com
+          git add server-inventory.txt && git commit -m "Server inventory" && git push
