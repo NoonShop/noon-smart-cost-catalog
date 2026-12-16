@@ -1,0 +1,152 @@
+=== DOMAINS -> where they go (nginx / Hestia)
+--- /etc/nginx/conf.d/domains/app.ellovora.com.conf
+--- /etc/nginx/conf.d/domains/app.ellovora.com.ssl.conf
+--- /etc/nginx/conf.d/domains/be-care.com.conf
+--- /etc/nginx/conf.d/domains/be-care.com.ssl.conf
+--- /etc/nginx/conf.d/domains/ellovora.com.conf
+--- /etc/nginx/conf.d/domains/ellovora.com.ssl.conf
+--- /etc/nginx/conf.d/domains/enath.net.conf
+--- /etc/nginx/conf.d/domains/enath.net.ssl.conf
+--- /etc/nginx/conf.d/domains/herbibaby.com.conf
+--- /etc/nginx/conf.d/domains/herbibaby.com.ssl.conf
+--- /etc/nginx/conf.d/domains/lufora.shop.conf
+--- /etc/nginx/conf.d/domains/lufora.shop.ssl.conf
+--- /etc/nginx/conf.d/domains/mangness.com.conf
+--- /etc/nginx/conf.d/domains/mangness.com.ssl.conf
+--- /etc/nginx/conf.d/domains/manzolin.net.conf
+--- /etc/nginx/conf.d/domains/manzolin.net.ssl.conf
+--- /etc/nginx/conf.d/domains/nuzula.com.conf
+--- /etc/nginx/conf.d/domains/nuzula.com.ssl.conf
+--- /etc/nginx/conf.d/domains/osamaselim.com.conf
+--- /etc/nginx/conf.d/domains/osamaselim.com.ssl.conf
+--- /etc/nginx/conf.d/domains/system-api-stage.ellovora.com.conf
+--- /etc/nginx/conf.d/domains/system-api-stage.ellovora.com.ssl.conf
+--- /etc/nginx/conf.d/domains/system-api.ellovora.com.conf
+--- /etc/nginx/conf.d/domains/system-api.ellovora.com.ssl.conf
+--- /etc/nginx/conf.d/domains/system-stage.ellovora.com.conf
+--- /etc/nginx/conf.d/domains/system-stage.ellovora.com.ssl.conf
+--- /etc/nginx/conf.d/domains/system.ellovora.com.conf
+--- /etc/nginx/conf.d/domains/system.ellovora.com.ssl.conf
+--- /etc/nginx/conf.d/domains/system.usamaselim.com.conf
+--- /etc/nginx/conf.d/domains/system.usamaselim.com.ssl.conf
+--- /etc/nginx/conf.d/domains/targetlin.com.conf
+--- /etc/nginx/conf.d/domains/targetlin.com.ssl.conf
+--- /etc/nginx/conf.d/domains/usama-selim.com.conf
+--- /etc/nginx/conf.d/domains/usama-selim.com.ssl.conf
+--- /etc/nginx/conf.d/domains/webmail.be-care.com.conf
+--- /etc/nginx/conf.d/domains/webmail.be-care.com.ssl.conf
+--- /etc/nginx/conf.d/domains/webmail.becarestore.com.conf
+--- /etc/nginx/conf.d/domains/webmail.becarestore.com.ssl.conf
+--- /etc/nginx/conf.d/domains/webmail.ellovora.com.conf
+--- /etc/nginx/conf.d/domains/webmail.ellovora.com.ssl.conf
+--- /etc/nginx/conf.d/domains/webmail.enath.net.conf
+--- /etc/nginx/conf.d/domains/webmail.enath.net.ssl.conf
+--- /etc/nginx/conf.d/domains/webmail.enath.shop.conf
+--- /etc/nginx/conf.d/domains/webmail.enath.shop.ssl.conf
+--- /etc/nginx/conf.d/domains/webmail.herbibaby.com.conf
+--- /etc/nginx/conf.d/domains/webmail.herbibaby.com.ssl.conf
+--- /etc/nginx/conf.d/domains/webmail.lufora.shop.conf
+--- /etc/nginx/conf.d/domains/webmail.lufora.shop.ssl.conf
+--- /etc/nginx/conf.d/domains/webmail.mangness.com.conf
+--- /etc/nginx/conf.d/domains/webmail.mangness.com.ssl.conf
+--- /etc/nginx/conf.d/domains/webmail.manzolin.com.conf
+--- /etc/nginx/conf.d/domains/webmail.manzolin.com.ssl.conf
+--- /etc/nginx/conf.d/domains/webmail.manzolin.net.conf
+--- /etc/nginx/conf.d/domains/webmail.manzolin.net.ssl.conf
+--- /etc/nginx/conf.d/domains/webmail.nuzula.com.conf
+--- /etc/nginx/conf.d/domains/webmail.nuzula.com.ssl.conf
+--- /etc/nginx/conf.d/domains/webmail.osamaselim.com.conf
+--- /etc/nginx/conf.d/domains/webmail.osamaselim.com.ssl.conf
+--- /etc/nginx/conf.d/domains/webmail.system-api-stage.ellovora.com.conf
+--- /etc/nginx/conf.d/domains/webmail.system-api.ellovora.com.conf
+--- /etc/nginx/conf.d/domains/webmail.system-stage.ellovora.com.conf
+--- /etc/nginx/conf.d/domains/webmail.system.ellovora.com.conf
+--- /etc/nginx/conf.d/domains/webmail.targetlin.com.conf
+--- /etc/nginx/conf.d/domains/webmail.targetlin.com.ssl.conf
+--- /etc/nginx/conf.d/domains/webmail.usama-selim.com.conf
+--- /etc/nginx/conf.d/domains/webmail.usamaselim.com.conf
+
+=== HESTIA web domains
+
+=== HESTIA templates
+docker-frontend.stpl
+docker-frontend.tpl
+docker.stpl
+docker.tpl
+ellovora-odoo.stpl
+ellovora-odoo.tpl
+noon-catalog.stpl
+noon-catalog.tpl
+proxy_ip.tpl
+suspended.stpl
+suspended.tpl
+
+=== docker-pro compose (ports, labels, images; secrets hidden)
+13:    image: hadyhd12315/workspace-frontend:runtime
+14:    container_name: frontend-ellovora
+21:    ports:
+22:      - "127.0.0.1:9080:80"
+27:    image: hadyhd12315/workspace-backend:runtime
+28:    container_name: backend-ellovora
+37:    ports:
+38:      - "127.0.0.1:9300:3000"
+43:    image: postgres:17
+44:    container_name: postgres-ellovora
+55:    image: redis:7-alpine
+56:    container_name: redis-ellovora
+58:    command: redis-server --appendonly yes
+61:    ports:
+62:      - "127.0.0.1:6379:6379"
+0
+1
+all-sql-files.tar.gz
+deploy.sh
+docker-compose.yml
+ellovora
+ellovora_backup_20261124_1914.dump
+ellovora_backup_20261125.dump
+ellovora_backup_20261125_2100.dump
+ellovora_backup_20261130_193805.dump
+ellovora_backup_20261202_160212.dump
+ellovora_backup_20261202_223110.dump
+ellovora_before_balance_cleanup_20261126.dump
+ellovora_before_local_restore.dump
+ellovora_db_before_cleanup.dump
+ellovora_uploads_backup
+ellv-pro.sql
+env
+letsencrypt
+sql-files
+total 34204
+drwxr-xr-x  6 root root     4096 May  6  2026 .
+drwxr-xr-x 13 root root     4096 Oct 29 08:58 ..
+-rw-r--r--  1 user user 34998005 May  3  2026 backup.sql
+drwxr-xr-x  2 root root     4096 May  2  2026 certbot
+drwxr-xr-x  7 root root     4096 Dec  2 22:31 docker-pro
+drwxr-xr-x  2 root root     4096 Apr  1  2026 document_errors
+drwxr-xr-x  2 root root     4096 Apr  1  2026 html
+
+=== ellovora-system compose (ports, images; secrets hidden)
+
+=== published container ports
+supabase-edge-functions  
+noon-runner  
+supabase-auth  
+supabase-rest  3000/tcp
+noon-caddy  443/tcp, 2019/tcp, 443/udp, 127.0.0.1:8090->80/tcp
+supabase-db  127.0.0.1:54322->5432/tcp
+supabase-envoy  10000/tcp
+backend-ellovora  127.0.0.1:9300->3000/tcp
+postgres-ellovora  5432/tcp
+redis-ellovora  127.0.0.1:6379->6379/tcp
+frontend-ellovora  127.0.0.1:9080->80/tcp
+ellovora-system-odoo-1  127.0.0.1:8069->8069/tcp, 127.0.0.1:8072->8072/tcp, 8071/tcp
+ellovora-system-db-1  5432/tcp
+traefik  80/tcp
+
+=== odoo databases
+ellovora
+ellovora_test
+postgres
+template0
+template1
