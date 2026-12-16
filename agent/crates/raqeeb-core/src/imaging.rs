@@ -51,7 +51,7 @@ pub fn blur(img: &Rgb, factor: u32) -> Rgb {
     let small_w = (img.width / f).max(1);
     // RGB → BGRA so we can reuse the area-average downscale
     let mut bgra = Vec::with_capacity((img.width * img.height * 4) as usize);
-    for p in img.data.chunks_exact(3) {
+    for p in img.data.as_chunks::<3>().0.iter() {
         bgra.extend_from_slice(&[p[2], p[1], p[0], 255]);
     }
     let small = downscale_bgra(&bgra, img.width, img.height, img.width as usize * 4, small_w);
@@ -76,7 +76,7 @@ fn luma(p: &[u8]) -> u32 {
 /// dHash: 9×8 grayscale, one bit per "left brighter than right".
 pub fn dhash(img: &Rgb) -> u64 {
     let mut bgra = Vec::with_capacity((img.width * img.height * 4) as usize);
-    for p in img.data.chunks_exact(3) {
+    for p in img.data.as_chunks::<3>().0.iter() {
         bgra.extend_from_slice(&[p[2], p[1], p[0], 255]);
     }
     // two steps: area-average to 9 wide keeps the aspect, then sample 8 rows
@@ -106,7 +106,7 @@ pub fn is_black(img: &Rgb) -> bool {
     let n = (img.data.len() / 3).max(1) as u64;
     let mut sum = 0u64;
     let mut bright = 0u64;
-    for p in img.data.chunks_exact(3) {
+    for p in img.data.as_chunks::<3>().0.iter() {
         let l = luma(p) as u64;
         sum += l;
         if l > 40 {
