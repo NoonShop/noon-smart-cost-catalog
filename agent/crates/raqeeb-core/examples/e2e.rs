@@ -8,16 +8,40 @@ fn main() {
     let (url, code) = (&args[1], &args[2]);
     let api = Api::new(url);
     let key = DeviceKey::generate();
-    let r = api.enroll(code, &key, serde_json::json!({ "hostname": "E2E-PC", "os": "Windows 10", "agent_version": "1.0.0" })).expect("enroll");
+    let r =
+        api.enroll(code, &key, serde_json::json!({ "hostname": "E2E-PC", "os": "Windows 10", "agent_version": "1.0.0" })).expect("enroll");
     println!("enrolled {} config {}", r.device_id, r.config.version);
     let d = r.device_id;
 
-    let hb = api.heartbeat(&d, &key, &HeartbeatBody { agent_version: "1.0.0".into(), hostname: "E2E-PC".into(), local_time: raqeeb_core::now_ms(), ..Default::default() }).expect("heartbeat");
+    let hb = api
+        .heartbeat(
+            &d,
+            &key,
+            &HeartbeatBody {
+                agent_version: "1.0.0".into(),
+                hostname: "E2E-PC".into(),
+                local_time: raqeeb_core::now_ms(),
+                ..Default::default()
+            },
+        )
+        .expect("heartbeat");
     assert_eq!(hb.config_version, r.config.version);
     println!("heartbeat ok, {} command(s), update {:?}", hb.commands.len(), hb.update.as_ref().map(|u| &u.version));
 
     let now = chrono::Utc::now().timestamp().div_euclid(60) * 60;
-    let minute = |i: i64| serde_json::to_value(MinuteRow { t: raqeeb_core::minute::minute_iso(now / 60 - i), sid: Some("S-1-5-21-9".into()), user: Some("E2E\\u".into()), m: 10, k: 20, a: 30, app: Some("excel.exe".into()), ..Default::default() }).unwrap();
+    let minute = |i: i64| {
+        serde_json::to_value(MinuteRow {
+            t: raqeeb_core::minute::minute_iso(now / 60 - i),
+            sid: Some("S-1-5-21-9".into()),
+            user: Some("E2E\\u".into()),
+            m: 10,
+            k: 20,
+            a: 30,
+            app: Some("excel.exe".into()),
+            ..Default::default()
+        })
+        .unwrap()
+    };
     let batch = uuid::Uuid::new_v4().to_string();
     let minutes = vec![minute(3), minute(2)];
     let events = vec![serde_json::json!({ "t": chrono::Utc::now().to_rfc3339(), "kind": "logon", "data": {} })];
