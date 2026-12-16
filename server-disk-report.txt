@@ -1,0 +1,35 @@
+--- disk
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sda1        96G   64G   32G  67% /
+/dev/sda16      881M  117M  702M  15% /boot
+/dev/sda15      105M  6.2M   99M   6% /boot/efi
+--- memory
+               total        used        free      shared  buff/cache   available
+Mem:            7940        3844         486         570        4470        4096
+Swap:           4095         553        3542
+--- cpu
+2
+ 17:32:03 up 59 days, 18:20,  1 user,  load average: 0.16, 0.23, 0.24
+--- catalog folder
+2.5M	/opt/noon-catalog
+--- docker
+TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
+Images          282       17        40.4GB    18GB (44%)
+Containers      14        14        646.3MB   0B (0%)
+Local Volumes   11        11        954.9MB   0B (0%)
+Build Cache     10        0         3.32GB    0B
+--- containers
+supabase-edge-functions 79.73MiB / 512MiB 0.16%
+noon-runner 215.5MiB / 2GiB 0.02%
+supabase-auth 22.02MiB / 256MiB 0.08%
+supabase-rest 46.82MiB / 256MiB 3.64%
+noon-caddy 26.92MiB / 128MiB 0.00%
+supabase-db 224.5MiB / 1.5GiB 9.10%
+supabase-envoy 16.75MiB / 256MiB 0.44%
+backend-ellovora 136.9MiB / 7.755GiB 0.01%
+postgres-ellovora 149.2MiB / 7.755GiB 0.00%
+redis-ellovora 3.184MiB / 7.755GiB 0.40%
+frontend-ellovora 3.191MiB / 7.755GiB 0.00%
+ellovora-system-odoo-1 551.4MiB / 7.755GiB 0.00%
+ellovora-system-db-1 207.5MiB / 7.755GiB 0.00%
+traefik 20.59MiB / 7.755GiB 0.05%
