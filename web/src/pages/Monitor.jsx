@@ -9,9 +9,12 @@ import {
 import './Monitor.css'
 
 const Admin = lazy(() => import('./monitor/MonitorAdmin.jsx'))
+const Alerts = lazy(() => import('./monitor/MonitorAlerts.jsx'))
+const AlertCard = lazy(() => import('./monitor/MonitorAlerts.jsx').then((m) => ({ default: m.AlertCard })))
 
 const TABS = [
   ['live', 'الآن', 'view'],
+  ['alerts', 'التنبيهات', 'alerts'],
   ['shots', 'لقطات الشاشة', 'shots'],
   ['attendance', 'الحضور', 'view'],
   ['apps', 'البرامج والمواقع', 'view'],
@@ -27,6 +30,7 @@ export function monitorAccess(profile) {
   return {
     view: manage || can(profile, 'monitor_view_all') || can(profile, 'monitor_view_group'),
     shots: can(profile, 'monitor_screenshots'),
+    alerts: can(profile, 'monitor_alerts'),
     manage,
   }
 }
@@ -36,7 +40,7 @@ export default function Monitor({ param, query, profile }) {
   const access = monitorAccess(profile)
   const [tab, id] = (param || '').split('/')
   const q = new URLSearchParams(query)
-  const tabs = TABS.filter(([, , need]) => access[need] && (need !== 'shots' || access.view))
+  const tabs = TABS.filter(([, , need]) => access[need])
   if (!access.view) {
     return <><header className="page-head"><h1>متابعة الأجهزة</h1></header><Empty>الصفحة دي محتاجة صلاحية متابعة من المدير.</Empty></>
   }
@@ -52,7 +56,8 @@ export default function Monitor({ param, query, profile }) {
           <button key={k} role="tab" aria-selected={active === k} className={active === k ? 'chip active' : 'chip'} onClick={() => go(`monitor/${k}`)}>{label}</button>
         ))}
       </div>
-      {active === 'live' && <Live />}
+      {active === 'live' && <Live access={access} />}
+      {active === 'alerts' && <Suspense fallback={<Loading />}><Alerts access={access} sub={id} /></Suspense>}
       {active === 'day' && <Day key={`${id}-${q.get('d')}`} employeeId={Number(id)} day={q.get('d') || cairoToday()} access={access} />}
       {active === 'shots' && <Shots employeeId={q.get('e') ? Number(q.get('e')) : null} day={q.get('d') || cairoToday()} />}
       {active === 'attendance' && <Attendance from={q.get('from')} to={q.get('to')} />}
@@ -65,9 +70,15 @@ export default function Monitor({ param, query, profile }) {
 }
 
 // ================================================================ الآن
-function Live() {
+function Live({ access }) {
   const [tick, setTick] = useState(0)
   const { data, error, loading, reload } = useLoad(() => monitor.live(), [tick])
+  const alerts = useLoad(() => (access.alerts ? monitor.alerts('open') : Promise.resolve([])), [tick])
+  const openBy = useMemo(() => {
+    const m = {}
+    for (const a of alerts.data || []) if (a.employee_id) m[a.employee_id] = [...(m[a.employee_id] || []), a]
+    return m
+  }, [alerts.data])
   useEffect(() => {
     const t = setInterval(() => { if (!document.hidden) setTick((x) => x + 1) }, 30000)
     return () => clearInterval(t)
@@ -108,6 +119,7 @@ function Live() {
                 <span>النشاط <b>{pct(x.today?.activity)}</b></span>
                 <span>من <b>{clock(x.today?.first)}</b></span>
                 {x.today?.suspicious > 0 && <span className="badge badge-bad">مشبوه {dur(x.today.suspicious)}</span>}
+                {openBy[x.id] && <span className="badge badge-bad" title={openBy[x.id].map((a) => a.label).join('\n')}>⚠ {openBy[x.id].length} تنبيه</span>}
               </span>
             </button>
           ))}
@@ -120,6 +132,7 @@ function Live() {
 // ================================================================ يوم موظف
 function Day({ employeeId, day, access }) {
   const { data, error, reload } = useLoad(() => monitor.day(employeeId, day), [employeeId, day])
+  const alerts = useLoad(() => (access.alerts ? monitor.alerts('all', employeeId, day, day) : Promise.resolve([])), [employeeId, day])
   const today = cairoToday()
   const nav = (d) => go(`monitor/day/${employeeId}?d=${d}`)
   if (error) return <ErrorBox error={error} onRetry={reload} />
@@ -141,6 +154,11 @@ function Day({ employeeId, day, access }) {
       <p className="muted small">
         {dayLabel(day)} · المواعيد {data.shift?.start}–{data.shift?.end}{data.shift?.work_day ? '' : ' · يوم إجازة'}
       </p>
+      {alerts.data?.length > 0 && (
+        <Suspense fallback={null}>
+          <div className="mon-alerts mon-day-alerts">{alerts.data.map((a) => <AlertCard key={a.id} a={a} compact onChanged={alerts.reload} />)}</div>
+        </Suspense>
+      )}
       <div className="stats">
         <Stat label="وقت الشغل" value={dur(s.work)} tone="ok" />
         <Stat label="نسبة النشاط" value={pct(s.activity)} />

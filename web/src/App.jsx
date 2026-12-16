@@ -27,7 +27,7 @@ const NAV = [
   { group: 'نون', path: 'noon-tools', label: 'قرارات المخزون', icon: '◫' },
   { group: 'نون', path: 'profit', label: 'الربح والأسعار', icon: '٪', count: 'offers_losing', bad: true },
   { group: 'الفريق', path: 'team', label: 'مهام الفريق', icon: '☑', count: 'team' },
-  { group: 'الفريق', path: 'monitor', label: 'متابعة الأجهزة', icon: '◉', perms: ['monitor_view_all', 'monitor_view_group', 'monitor_manage'] },
+  { group: 'الفريق', path: 'monitor', label: 'متابعة الأجهزة', icon: '◉', count: 'monitor_alerts', bad: true, perms: ['monitor_view_all', 'monitor_view_group', 'monitor_manage'] },
   { group: 'البيانات', path: 'import', label: 'استيراد كتالوج Noon', icon: '⇪', perm: 'import' },
   { group: 'البيانات', path: 'exports', label: 'التقارير والتصدير', icon: '⇩' },
   { group: 'البيانات', path: 'settings', label: 'الإعدادات', icon: '⚙' },

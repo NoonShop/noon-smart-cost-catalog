@@ -72,6 +72,7 @@ export const EVENT = {
   screenshots_dropped: ['لقطات اتمسحت لأن الجهاز كان أوفلاين كتير', 'warn'],
   screenshot_asked: ['لقطة بطلب من المدير', 'muted'],
   uninstall: ['إزالة البرنامج بأمر من المدير', 'bad'],
+  clock_skew: ['ساعة الجهاز اتغيّرت', 'warn'],
 }
 export const eventLabel = (k) => EVENT[k]?.[0] || k
 export const eventTone = (k) => EVENT[k]?.[1] || 'muted'

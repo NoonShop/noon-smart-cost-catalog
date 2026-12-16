@@ -625,6 +625,13 @@ export const monitor = {
   setRelease: (version, ring, rollout, yanked) =>
     rpc('monitor_release_set', { p_version: version, p_ring: ring, p_rollout: rollout, p_yanked: yanked }),
   command: (deviceId, kind, payload = {}) => rpc('monitor_command', { p_device: deviceId, p_kind: kind, p_payload: payload }),
+  alerts: (status = 'open', employeeId = null, from = null, to = null, limit = 200) =>
+    rpc('monitor_alerts', { p_status: status, p_employee: employeeId, p_from: from, p_to: to, p_limit: limit }),
+  handleAlert: (id, status, note = null) => rpc('monitor_alert_handle', { p_id: id, p_status: status, p_note: note }),
+  alertRules: () => rpc('monitor_alert_rules'),
+  setAlertRule: (kind, enabled, severity, params) =>
+    rpc('monitor_alert_rule_set', { p_kind: kind, p_enabled: enabled, p_severity: severity, p_params: params }),
+  scanNow: () => rpc('monitor_scan_now'),
   /** One screenshot as an object URL (revoke it when done). full = opened big → written to the audit log. */
   async shotUrl(id, full = false) {
     const { data } = await sb.auth.getSession()

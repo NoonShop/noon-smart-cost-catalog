@@ -43,8 +43,32 @@ with sync_playwright() as pw:
     p.screenshot(path=f"{OUT}/m01_live.png", full_page=True)
     p.click(".stat:has-text('حركة مشبوهة')"); check(p.locator(".mon-card").count() == 1, "filter suspicious")
 
+    check("⚠ 1 تنبيه" in p.inner_text(".mon-card:has-text('سارة يوسف')"), "open alert on the live card")
+    check(p.locator(".nav-item:has-text('متابعة الأجهزة') .nav-count").inner_text() == "3", "sidebar alert count")
+
+    # التنبيهات
+    p.goto(URL + "#/monitor/alerts"); p.wait_for_selector(".mon-alert")
+    check(p.locator(".mon-alert").count() == 3, "three open alerts")
+    p.screenshot(path=f"{OUT}/m10_alerts.png", full_page=True)
+    card = p.locator(".mon-alert:has-text('ماوس بيتحرك')")
+    card.locator("button:has-text('اتعامل معاه')").click()
+    card.locator("input[aria-label='ملاحظة']").fill("كان بيتفرج على فيديو تدريب")
+    card.locator("button:has-text('مش مشكلة')").click()
+    p.wait_for_function("document.querySelectorAll('.mon-alert').length === 2")
+    p.click(".chip:has-text('مش مشكلة')"); p.wait_for_selector(".mon-alert:has-text('فيديو تدريب')")
+    p.select_option("select[aria-label='الأهمية']", "high"); p.click(".chip:has-text('مفتوحة')"); p.wait_for_timeout(200)
+    check(p.locator(".mon-alert").count() == 1, "severity filter")
+    p.goto(URL + "#/monitor/alerts/rules"); p.wait_for_selector(".mon-rule")
+    check(p.locator(".mon-rule").count() == 9, "nine rules")
+    rule = p.locator(".mon-rule:has-text('من برنامج')")
+    rule.locator("input[type=number]").fill("3"); rule.locator("button:has-text('حفظ')").click()
+    rule.locator(".alert-ok").wait_for()
+    p.screenshot(path=f"{OUT}/m11_rules.png", full_page=True)
+
     # يوم موظف
+    p.goto(URL + "#/monitor"); p.wait_for_selector(".mon-card")
     p.click(".mon-card:has-text('سارة يوسف')"); p.wait_for_selector(".mon-tl-m")
+    p.wait_for_selector(".mon-day-alerts .mon-alert")
     check(p.locator(".mon-tl-m").count() > 300, "timeline minutes")
     box = p.locator(".mon-tl").bounding_box(); p.mouse.move(box["x"] + box["width"] * 0.3, box["y"] + 20); p.wait_for_timeout(100)
     check("EXCEL.EXE" in p.inner_text(".mon-tl-hover") or "chrome.exe" in p.inner_text(".mon-tl-hover"), "hover shows the minute")
@@ -103,7 +127,7 @@ with sync_playwright() as pw:
     p2 = page_with(b, {"mockRole": "editor", "mockPerms": '["monitor_view_group"]'})
     p2.goto(URL + "#/monitor"); p2.wait_for_selector(".mon-card")
     tabs = p2.inner_text(".page-tabs")
-    check("لقطات" not in tabs and "الإعدادات" not in tabs and "الحضور" in tabs, f"supervisor tabs: {tabs}")
+    check("لقطات" not in tabs and "الإعدادات" not in tabs and "التنبيهات" not in tabs and "الحضور" in tabs, f"supervisor tabs: {tabs}")
     # an editor with no monitor permission: no link
     p3 = page_with(b, {"mockRole": "editor", "mockPerms": '["import"]'})
     p3.wait_for_selector(".sidebar")

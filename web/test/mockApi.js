@@ -1447,7 +1447,7 @@ export const productSummary = (sku) => {
     profit: p.final_cost ? 23.34 : null, margin: p.final_cost ? 27.1 : null, target_price: 80.17, target_pct: 15,
     units_30: daily.reduce((a, b) => a + b, 0), units_prev_30: 31, buy_box_pct: 90, daily, sales_to: '2026-12-14', live: true, noon_stock: 12 })
 }
-export const navCounts = () => delay({ catalog: products.length, noon_at: '2026-12-15T10:03:00Z', losing: 259, review: 12, offers_losing: 56, team: 5 })
+export const navCounts = () => delay({ catalog: products.length, noon_at: '2026-12-15T10:03:00Z', losing: 259, review: 12, offers_losing: 56, team: 5, monitor_alerts: mon.alerts.filter((a) => a.status === 'open').length })
 const IMG = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#e8f0fe"/><circle cx="20" cy="17" r="8" fill="#3866df"/><rect x="10" y="28" width="20" height="5" rx="2" fill="#3866df"/></svg>')
 export const productImages = (skus) => delay(Object.fromEntries((skus || []).filter((s, i) => i % 3 !== 2).map((s) => [s.toUpperCase(), IMG])))
 export const productsCheckAll = () => productsCheck(products.map((p) => p.sku)).then((r) => ({ ...r, not_found: [], whole_catalog: true }))
@@ -1493,7 +1493,23 @@ const mon = (() => {
   const audit = [{ id: 3, at: '2026-12-16T09:40:00Z', actor: 'Osama', action: 'screenshot_viewed', target: shots[0].id, detail: { employee_id: 4, taken_at: shots[0].at } },
     { id: 2, at: '2026-12-15T09:00:00Z', actor: 'Osama', action: 'policy_set', target: 'group:2', detail: { screenshots_per_hour: 2 } },
     { id: 1, at: '2026-12-10T08:00:00Z', actor: null, action: 'device_enrolled', target: 'd-1', detail: { hostname: 'PC-01' } }]
-  return { today, groups, employees, live, minutes, shots, devices, levels, releases, audit }
+  const A = (id, kind, label, severity, employee_id, device, title, extra = {}) => ({ id, kind, label, severity, employee_id, employee: names[employee_id - 1],
+    group: employees[employee_id - 1].group, device_id: `d-${employee_id}`, device, day: today, started_at: at(today, '11:10'), ended_at: at(today, '11:57'),
+    title, detail: {}, status: 'open', handled_by: null, handled_at: null, note: null, created_at: at(today, '11:20'), updated_at: at(today, '11:58'), ...extra })
+  const alerts = [
+    A(1, 'injected_input', 'حركة ماوس أو كيبورد من برنامج', 'high', 4, 'PC-04', '47 دقيقة فيها حركة من برنامج مش من إيد (من 11:10 لـ 11:56)'),
+    A(2, 'mouse_only', 'ماوس بيتحرك من غير كيبورد لفترة طويلة', 'medium', 3, 'PC-03', '52 دقيقة ورا بعض الماوس بيتحرك ومفيش ولا زرار اتداس، على نفس الشاشة (chrome.exe) من 13:02 لـ 13:53'),
+    A(3, 'offline_in_hours', 'الجهاز وقف يبعت وقت الشغل', 'medium', 5, 'PC-05', 'PC-05 مبعتش أي حاجة من 08:10 (وقت الشغل)', { ended_at: null }),
+    A(4, 'clock_changed', 'ساعة الجهاز متغيّرة', 'medium', 3, 'PC-03', 'ساعة PC-03 متقدمة بـ 7 دقيقة عن الوقت الحقيقي',
+      { status: 'dismissed', handled_by: 'Osama', handled_at: at(today, '12:00'), note: 'اتظبطت' }),
+  ]
+  const rules = [['injected_input', 'حركة ماوس أو كيبورد من برنامج', true, 'high', { min_minutes: 5 }], ['mouse_only', 'ماوس بيتحرك من غير كيبورد لفترة طويلة', true, 'medium', { min_minutes: 45 }],
+    ['frozen_screen', 'الشاشة نفس الصورة كذا مرة ورا بعض', true, 'medium', { min_repeats: 3 }], ['service_tamper', 'حد حاول يوقف برنامج المتابعة', true, 'high', {}],
+    ['offline_in_hours', 'الجهاز وقف يبعت وقت الشغل', true, 'medium', { min_minutes: 20 }], ['clock_changed', 'ساعة الجهاز متغيّرة', true, 'medium', { min_minutes: 5 }],
+    ['collector_unstable', 'جامع البيانات بيقف كتير', true, 'low', { min_count: 5 }], ['late_start', 'تأخير في بداية اليوم', false, 'low', { grace_minutes: 15 }],
+    ['idle_long', 'خمول طويل وقت الشغل', false, 'low', { min_minutes: 45 }]]
+    .map(([kind, label, enabled, severity, params]) => ({ kind, label, enabled, severity, params, open: alerts.filter((a) => a.kind === kind && a.status === 'open').length }))
+  return { today, groups, employees, live, minutes, shots, devices, levels, releases, audit, alerts, rules }
 })()
 const shotSvg = (id) => `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"><rect width="1280" height="720" fill="#dfe6f1"/><rect width="1280" height="48" fill="#2b5797"/><rect x="40" y="90" width="760" height="560" fill="#fff"/><g fill="#c8d1de">${Array.from({ length: 14 }, (_, i) => `<rect x="60" y="${110 + i * 38}" width="${300 + ((i * 97 + id.length * 13) % 420)}" height="18"/>`).join('')}</g><rect x="840" y="90" width="400" height="300" fill="#fff"/><text x="860" y="140" font-size="28" fill="#2b5797">${id.slice(-3)}</text></svg>`)}`
 export const monitor = {
@@ -1561,4 +1577,13 @@ export const monitor = {
   setRelease: (v, ring, rollout, yanked) => { Object.assign(mon.releases.find((r) => r.version === v), { ring, rollout_percent: rollout, yanked }); return delay(null) },
   command: () => delay(7),
   shotUrl: (id) => delay(shotSvg(id)),
+  alerts: (status = 'open', e = null, from = null) => delay(mon.alerts.filter((a) => (status === 'all' || a.status === status)
+    && (!e || a.employee_id === Number(e)) && (!from || a.day === from))),
+  handleAlert: (id, status, note) => {
+    Object.assign(mon.alerts.find((a) => a.id === id), { status, note, handled_by: status === 'open' ? null : 'Osama', handled_at: status === 'open' ? null : now() })
+    return delay(null)
+  },
+  alertRules: () => delay(mon.rules),
+  setAlertRule: (kind, enabled, severity, params) => { Object.assign(mon.rules.find((r) => r.kind === kind), { enabled, severity, params }); return delay(null) },
+  scanNow: () => delay(0),
 }

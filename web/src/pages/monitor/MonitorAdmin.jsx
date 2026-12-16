@@ -569,6 +569,7 @@ const ACTION = {
   screenshot_viewed: 'فتح لقطة شاشة', device_enrolled: 'تسجيل جهاز', device_set: 'تعديل جهاز', device_user_set: 'ربط حساب ويندوز',
   policy_set: 'تغيير الإعدادات', release_published: 'نشر نسخة', release_set: 'تعديل نسخة', command: 'أمر لجهاز',
   group_saved: 'حفظ قسم', employee_saved: 'حفظ موظف', enroll_code_created: 'عمل كود تسجيل',
+  alert_handled: 'التعامل مع تنبيه', alert_rule_set: 'تعديل قاعدة تنبيه',
 }
 function Audit() {
   const [pages, setPages] = useState([])
