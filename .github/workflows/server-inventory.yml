@@ -1,6 +1,6 @@
 name: Server inventory
 # Read-only: lists what runs on the server (containers, images, volumes, domains, ports, folders).
-# Changes nothing. Saves the result as server-inventory.txt on this branch.
+# Changes nothing. (run 2: domains) Saves the result as server-inventory.txt on this branch.
 on:
   push:
     branches: [claude/server-inventory]
@@ -31,28 +31,23 @@ jobs:
       - name: Inventory
         run: |
           ssh server 'bash -s' > server-inventory.txt 2>&1 <<'SH' || true
-          echo "=== OS"; . /etc/os-release; echo "$PRETTY_NAME"; uptime -p
-          echo; echo "=== CONTAINERS (all, incl. stopped)"
-          docker ps -a --format '{{.Names}}|{{.Image}}|{{.Status}}|{{.CreatedAt}}|{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.project.working_dir"}}' | column -t -s'|'
-          echo; echo "=== CONTAINER DOMAINS (traefik rules)"
-          for c in $(docker ps -aq); do n=$(docker inspect -f '{{.Name}}' $c); docker inspect -f '{{range $k,$v := .Config.Labels}}{{$k}}={{$v}}{{"\n"}}{{end}}' $c | grep -E 'traefik.http.routers.*rule|traefik.enable' | sed "s|^|$n  |"; done
-          echo; echo "=== IMAGES (used = a container is made from it)"
-          used=$(docker ps -a --format '{{.Image}}' ; docker ps -aq | xargs -r docker inspect -f '{{.Image}}')
-          docker images -a --format '{{.ID}}|{{.Repository}}:{{.Tag}}|{{.Size}}|{{.CreatedSince}}' | while IFS='|' read id name size age; do
-            full=$(docker inspect -f '{{.Id}}' $id 2>/dev/null)
-            if echo "$used" | grep -qE "^($name|$full)$"; then u=USED; else u=unused; fi
-            echo "$u|$name|$size|$age"; done | sort | column -t -s'|'
-          echo; echo "=== IMAGES grouped by name (count, unused count)"
-          docker images --format '{{.Repository}}' | sort | uniq -c | sort -rn | head -60
-          echo; echo "=== DANGLING (untagged leftovers)"; docker images -f dangling=true -q | wc -l
-          echo; echo "=== VOLUMES"
-          docker system df -v 2>/dev/null | sed -n '/Local Volumes space usage/,/Build cache usage/p'
-          echo; echo "=== DOCKER TOTALS"; docker system df
-          echo; echo "=== COMPOSE PROJECTS"; docker compose ls -a 2>/dev/null
-          echo; echo "=== LISTENING PORTS"; (ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null) | awk 'NR==1 || /LISTEN/' | awk '{print $4, $6}' | sort -u
-          echo; echo "=== WEB SERVERS ON HOST"; for s in nginx apache2 caddy traefik hestia; do systemctl is-active $s 2>/dev/null | sed "s|^|$s: |"; done
-          echo; echo "=== FOLDERS (size)"; du -sh /opt/* /srv/* /home/* /root 2>/dev/null | sort -rh | head -30
-          echo; echo "=== CRON"; ls /etc/cron.d 2>/dev/null; crontab -l 2>/dev/null | grep -v '^#'
+          hide() { grep -viE 'pass|secret|key|token|pwd|auth' ; }
+          echo "=== DOMAINS -> where they go (nginx / Hestia)"
+          for f in $(ls /etc/nginx/conf.d/domains/*.conf /home/*/conf/web/*/nginx*.conf /etc/nginx/sites-enabled/* 2>/dev/null; sudo -n ls /home/*/conf/web/*/nginx*.conf 2>/dev/null); do
+            echo "--- $f"; (cat "$f" 2>/dev/null || sudo -n cat "$f" 2>/dev/null) | grep -E 'server_name|proxy_pass|listen|root ' | sed 's/^ *//' | sort -u | hide; done
+          echo; echo "=== HESTIA web domains"; ls -d /home/*/web/* 2>/dev/null; sudo -n ls -d /home/*/web/* 2>/dev/null
+          echo; echo "=== HESTIA templates"; ls /usr/local/hestia/data/templates/web/nginx/ 2>/dev/null | grep -v -E '^(default|basedir|caching|hosting|disabled|php)'
+          echo; echo "=== docker-pro compose (ports, labels, images; secrets hidden)"
+          grep -nE 'image:|ports:|- "?[0-9.]*:?[0-9]+:[0-9]+|traefik|Host\(|container_name|command:|entrypoints|api.insecure|dashboard' /var/www/docker-pro/docker-compose.yml 2>/dev/null | hide
+          ls /var/www/docker-pro 2>/dev/null; ls -la /var/www 2>/dev/null
+          for t in /var/www/docker-pro/traefik*.y*ml /var/www/docker-pro/traefik/*; do [ -f "$t" ] && { echo "--- $t"; hide < "$t"; }; done
+          echo; echo "=== ellovora-system compose (ports, images; secrets hidden)"
+          grep -nE 'image:|ports:|- "?[0-9.]*:?[0-9]+:[0-9]+|container_name|build' /opt/ellovora-system/docker-compose.yml 2>/dev/null | hide
+          ls -la /opt/ellovora-system 2>/dev/null
+          echo; echo "=== published container ports"
+          docker ps --format '{{.Names}}  {{.Ports}}'
+          echo; echo "=== odoo databases"
+          docker exec ellovora-system-db-1 psql -U odoo -l -t 2>/dev/null | cut -d'|' -f1 | sed 's/ //g' | grep -v '^$'
           SH
           wc -l server-inventory.txt
       - name: Save
