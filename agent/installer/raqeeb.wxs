@@ -4,6 +4,7 @@
     wix build -arch x64 -ext WixToolset.Util.wixext -d RaqeebVersion=1.0.0 -d BinDir=agent\target\release installer\raqeeb.wxs
   First install (by the manager, as administrator):
     msiexec /i raqeeb-1.0.0.msi ENROLL_CODE=ABCDE-FGHJK          (or Install-Raqeeb.cmd, which asks for the code)
+  MSI tables use code page 1252, so every text in this file is English (the Arabic is in the tray icon and the .cmd).
   Updates come by themselves (the service runs msiexec with RAQEEB_UPDATE=1); the guard task restarts the service if it
   stops and rolls a failed update back. There is no Remove / Change / Repair in "Apps & features": uninstall is from
   the dashboard (command «uninstall») or by an administrator with: msiexec /x {ProductCode}
@@ -30,17 +31,17 @@
     <Property Id="ENROLL_CODE" Secure="yes" Hidden="yes" />
     <Property Id="RAQEEB_UPDATE" Secure="yes" />
 
-    <Launch Condition="VersionNT64" Message="رقيب محتاج ويندوز 64 بت." />
-    <Launch Condition="Privileged" Message="التثبيت محتاج صلاحية مدير (Administrator)." />
+    <Launch Condition="VersionNT64" Message="Raqeeb needs 64-bit Windows." />
+    <Launch Condition="Privileged" Message="Run the installer as an Administrator." />
     <Launch Condition="Installed OR ENROLL_CODE OR RAQEEB_UPDATE OR WIX_UPGRADE_DETECTED"
-            Message="اكتب كود التسجيل من لوحة رقيب: msiexec /i raqeeb.msi ENROLL_CODE=XXXXX-XXXXX (أو شغّل Install-Raqeeb.cmd)" />
+            Message="Enrollment code missing. Use Install-Raqeeb.cmd, or: msiexec /i raqeeb.msi ENROLL_CODE=XXXXX-XXXXX" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="Raqeeb">
         <Component Id="ServiceComponent" Bitness="always64">
           <File Id="ServiceExe" Source="$(var.BinDir)\raqeeb-service.exe" KeyPath="yes" />
           <ServiceInstall Id="RaqeebService" Name="Raqeeb" DisplayName="Raqeeb"
-                          Description="متابعة وقت الشغل على الجهاز (رقيب)" Type="ownProcess" Start="auto"
+                          Description="Raqeeb: work-time monitoring of this PC (the company is informed and the employee knows)" Type="ownProcess" Start="auto"
                           Account="LocalSystem" ErrorControl="normal" Vital="yes">
             <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart"
                                 ThirdFailureActionType="restart" RestartServiceDelayInSeconds="10" ResetPeriodInDays="1" />
