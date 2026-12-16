@@ -13,8 +13,11 @@ update public.profiles set role = 'editor', active = true where email = 'editor2
 do $$
 begin
   -- existing / promoted editors keep every permission they had before
-  -- (0043: every permission except «يتابع ويدير كل مهام الفريق», which the admin gives by hand)
-  assert (select permissions = array_remove(app_private.all_permissions(), 'team_manage') from public.profiles where email = 'editor@test'),
+  -- (0043: every permission except «يتابع ويدير كل مهام الفريق», which the admin gives by hand;
+  --  0075: and none of the monitor_* ones)
+  assert (select permissions = array(select x from unnest(app_private.all_permissions()) x
+                                      where x <> 'team_manage' and x not like 'monitor\_%')
+            from public.profiles where email = 'editor@test'),
     'existing editor has all permissions';
 end $$;
 
