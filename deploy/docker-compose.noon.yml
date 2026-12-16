@@ -2,8 +2,9 @@
 # docker-compose.noon-standalone.yml (server of its own) or docker-compose.noon-hestia.yml (shared server with HestiaCP).
 # Copied to /opt/noon-catalog/supabase by deploy.sh — edit it here, not on the server.
 #
-# Only what the catalog uses runs: db, auth, rest, functions, api-gw (+ Caddy for the site).
-# Realtime, storage, imgproxy and the pooler are off; Studio (+ meta) only with: docker compose --profile studio up -d
+# Only what the catalog uses runs: db, auth, rest, functions, api-gw, storage (+ Caddy for the site).
+# Storage keeps the «رقيب» screenshots (private bucket monitor-shots, files on this server's disk, no image resizing).
+# Realtime, imgproxy and the pooler are off; Studio (+ meta) only with: docker compose --profile studio up -d
 # Every container has a memory cap, so on a shared server the catalog slows down before anything else is hurt.
 services:
   api-gw:
@@ -41,7 +42,15 @@ services:
   realtime:
     profiles: ["off"]
   storage:
-    profiles: ["off"]
+    mem_limit: 256m
+    depends_on: !override          # imgproxy is off: storage must not wait for it
+      db:
+        condition: service_healthy
+      rest:
+        condition: service_started
+    environment:
+      ENABLE_IMAGE_TRANSFORMATION: "false"
+      FILE_SIZE_LIMIT: 52428800
   imgproxy:
     profiles: ["off"]
   supavisor:
