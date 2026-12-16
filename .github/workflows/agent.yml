@@ -1,0 +1,170 @@
+name: Raqeeb agent
+
+# «رقيب» — the Windows agent (agent/) and its server door (supabase/functions/agent).
+#   * every push / PR that touches them: tests (Rust core + the Edge Function) and a Windows build of the installer.
+#   * a release, by hand: Actions → Raqeeb agent → Run workflow → version (e.g. 1.0.1), ring, publish.
+#     Builds the MSI with that version, signs it with the release key, attaches it to a GitHub release
+#     «raqeeb-v<version>», and with «publish» registers it in the database so the PCs in that ring update themselves.
+# Needs (only for a release): variable RAQEEB_RELEASE_PUBKEY, secret RAQEEB_RELEASE_SIGNING_KEY
+#   (make both once with: cargo run -p raqeeb-release -- keygen). Guide: agent/README.md
+on:
+  push:
+    branches: [main]
+    paths: ["agent/**", "supabase/functions/agent/**", ".github/workflows/agent.yml"]
+  pull_request:
+    paths: ["agent/**", "supabase/functions/agent/**", ".github/workflows/agent.yml"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 1.0.1). Empty = build only"
+        required: false
+      ring:
+        description: "Who gets it first"
+        type: choice
+        options: [pilot, stable]
+        default: pilot
+      publish:
+        description: "Register it in the database (the PCs start updating)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-${{ github.ref }}-${{ inputs.version || 'build' }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: agent
+      - name: Rust core tests
+        working-directory: agent
+        run: |
+          cargo fmt --check
+          cargo test --workspace
+          cargo clippy --workspace --all-targets -- -D warnings
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Edge Function tests
+        run: deno test supabase/functions/agent/handler_test.ts
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    permissions:
+      contents: write   # the GitHub release
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.sign.outputs.release }}
+      asset_url: ${{ steps.gh_release.outputs.asset_url }}
+    env:
+      RAQEEB_RELEASE_PUBKEY: ${{ vars.RAQEEB_RELEASE_PUBKEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: agent
+      - name: Version
+        id: version
+        shell: bash
+        env:
+          WANT: ${{ inputs.version }}
+        run: |
+          if [ -n "$WANT" ]; then
+            [[ "$WANT" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must look like 1.2.3"; exit 1; }
+            sed -i -E "0,/^version = \".*\"/s//version = \"$WANT\"/" agent/Cargo.toml
+          fi
+          v=$(grep -m1 -E '^version = ' agent/Cargo.toml | cut -d'"' -f2)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Raqeeb $v"
+          if [ -n "$WANT" ] && [ -z "$RAQEEB_RELEASE_PUBKEY" ]; then
+            echo "::error::RAQEEB_RELEASE_PUBKEY variable is missing: a release without it could never update itself"; exit 1
+          fi
+      - name: Build
+        working-directory: agent
+        run: |
+          cargo clippy --workspace --all-targets --release -- -D warnings
+          cargo build --workspace --release
+      - name: Installer (MSI)
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 4.0.5
+          wix extension add -g WixToolset.Util.wixext/4.0.5
+          $v = "${{ steps.version.outputs.version }}"
+          New-Item -ItemType Directory -Force out | Out-Null
+          wix build -arch x64 -ext WixToolset.Util.wixext -d RaqeebVersion=$v -d BinDir=agent\target\release `
+            agent\installer\raqeeb.wxs -o out\raqeeb-$v.msi
+          Copy-Item agent\installer\Install-Raqeeb.cmd out\
+          Get-ChildItem out
+      - name: Sign the release
+        id: sign
+        if: inputs.version != ''
+        shell: bash
+        env:
+          RAQEEB_RELEASE_SIGNING_KEY: ${{ secrets.RAQEEB_RELEASE_SIGNING_KEY }}
+        run: |
+          v="${{ steps.version.outputs.version }}"
+          [ -n "$RAQEEB_RELEASE_SIGNING_KEY" ] || { echo "::error::RAQEEB_RELEASE_SIGNING_KEY secret is missing"; exit 1; }
+          agent/target/release/raqeeb-release.exe sign "out/raqeeb-$v.msi" "$v" > out/release.json
+          cat out/release.json
+          echo "release=$(cat out/release.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: raqeeb-${{ steps.version.outputs.version }}
+          path: out/
+      - name: GitHub release
+        id: gh_release
+        if: inputs.version != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${{ steps.version.outputs.version }}"
+          gh release create "raqeeb-v$v" "out/raqeeb-$v.msi" out/Install-Raqeeb.cmd out/release.json \
+            --title "رقيب $v" --notes "ring: ${{ inputs.ring }}" --target "${{ github.sha }}"
+          url=$(gh api "repos/${{ github.repository }}/releases/tags/raqeeb-v$v" --jq '.assets[] | select(.name | endswith(".msi")) | .url')
+          echo "asset_url=$url" >> "$GITHUB_OUTPUT"
+          echo "# رقيب $v" >> "$GITHUB_STEP_SUMMARY"
+          echo "المثبّت: $url" >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    needs: windows
+    if: inputs.publish && inputs.version != ''
+    runs-on: [self-hosted, noon-server]   # next to the database
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/server-db-tunnel
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          user: ${{ secrets.SERVER_USER }}
+          ssh-key: ${{ secrets.SERVER_SSH_KEY }}
+          known-hosts: ${{ secrets.SERVER_KNOWN_HOSTS }}
+      - name: Register the release
+        env:
+          RELEASE: ${{ needs.windows.outputs.release }}
+          URL: ${{ needs.windows.outputs.asset_url }}
+          RING: ${{ inputs.ring }}
+        run: |
+          v=$(jq -r .version <<<"$RELEASE"); sha=$(jq -r .sha256 <<<"$RELEASE")
+          size=$(jq -r .size <<<"$RELEASE"); sig=$(jq -r .signature <<<"$RELEASE")
+          psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 --single-transaction \
+            -v v="$v" -v url="$URL" -v sha="$sha" -v size="$size" -v sig="$sig" -v ring="$RING" <<'SQL'
+          select set_config('request.jwt.claim.role', 'service_role', true);
+          select public.monitor_release_publish(:'v', :'url', :'sha', :'size'::bigint, :'sig', :'ring', 100, 'GitHub Actions');
+          SQL
+          echo "# ✅ رقيب $v اتسجّل (${RING})" >> "$GITHUB_STEP_SUMMARY"

@@ -160,9 +160,14 @@ mod tests {
 
     #[test]
     fn guard() {
-        let p = PendingUpdate { target: "1.1.0".into(), previous: "1.0.0".into(), started_ms: 1_000_000, previous_msi: Some("x.msi".into()) };
+        let p =
+            PendingUpdate { target: "1.1.0".into(), previous: "1.0.0".into(), started_ms: 1_000_000, previous_msi: Some("x.msi".into()) };
         let base = |now, running, last_ok: Option<i64>, installed, pending| GuardInput {
-            now_ms: now, service_running: running, last_ok_ms: last_ok, installed_version: installed, pending,
+            now_ms: now,
+            service_running: running,
+            last_ok_ms: last_ok,
+            installed_version: installed,
+            pending,
         };
         assert_eq!(guard_decision(&base(0, true, Some(0), "1.0.0", None)), GuardAction::Nothing);
         assert_eq!(guard_decision(&base(0, false, Some(0), "1.0.0", None)), GuardAction::StartService);

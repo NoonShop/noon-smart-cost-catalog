@@ -108,11 +108,7 @@ impl MinuteAccumulator {
         if self.seen_seconds == 0 {
             return None;
         }
-        let ((app, title), _) = self
-            .focus
-            .drain()
-            .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
-            .unwrap_or(((None, None), 0));
+        let ((app, title), _) = self.focus.drain().max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0))).unwrap_or(((None, None), 0));
         let row = MinuteRow {
             t: minute_iso(minute),
             sid: self.sid.clone(),

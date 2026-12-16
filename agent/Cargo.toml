@@ -1,7 +1,8 @@
 # «رقيب» — the Windows agent on employee PCs. See agent/README.md.
 [workspace]
 resolver = "2"
-members = ["crates/raqeeb-core"]
+members = ["crates/raqeeb-core", "crates/raqeeb-win", "crates/raqeeb-service", "crates/raqeeb-collector",
+           "crates/raqeeb-guard", "crates/raqeeb-release"]
 
 [workspace.package]
 version = "1.0.0"
@@ -11,6 +12,8 @@ publish = false
 
 [workspace.dependencies]
 raqeeb-core = { path = "crates/raqeeb-core" }
+raqeeb-win = { path = "crates/raqeeb-win" }
+webp = { version = "0.3", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
@@ -21,7 +24,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
-log = "0.4"
+log = { version = "0.4", features = ["std"] }
 windows-service = "0.7"
 
 [workspace.dependencies.windows]
@@ -30,6 +33,7 @@ features = [
   "Win32_Foundation",
   "Win32_Security",
   "Win32_Security_Cryptography",
+  "Win32_Security_Authorization",
   "Win32_System_Threading",
   "Win32_System_RemoteDesktop",
   "Win32_System_SystemInformation",

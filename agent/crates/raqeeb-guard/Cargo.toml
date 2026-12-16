@@ -1,0 +1,18 @@
+[package]
+name = "raqeeb-guard"
+description = "Raqeeb guard: scheduled task every 10 minutes — restarts the service, rolls back a failed update"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+raqeeb-core.workspace = true
+serde_json.workspace = true
+log.workspace = true
+chrono.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+raqeeb-win.workspace = true
+windows.workspace = true
+windows-service.workspace = true

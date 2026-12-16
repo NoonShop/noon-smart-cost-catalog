@@ -5,6 +5,7 @@
 //! * a batch keeps its id until the server confirms it, so a resend after a lost answer is stored once.
 //! * `kv` holds small state (device id, config, pending update …); `control` carries orders from the service
 //!   to the collector (take a screenshot now, reload config).
+//!
 //! WAL mode + busy timeout: the two processes never block each other for long.
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -69,7 +70,8 @@ impl Outbox {
     }
 
     pub fn push_event(&self, kind: &str, data: Value) -> R<()> {
-        let row = serde_json::json!({ "t": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true), "kind": kind, "data": data });
+        let row =
+            serde_json::json!({ "t": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true), "kind": kind, "data": data });
         self.db.execute("insert into events (row) values (?1)", params![row.to_string()])?;
         Ok(())
     }

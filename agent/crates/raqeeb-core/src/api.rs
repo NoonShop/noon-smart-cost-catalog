@@ -83,8 +83,15 @@ impl Api {
         }
     }
 
-    fn send(&self, route: &str, device: Option<&str>, key: &DeviceKey, body: &[u8], meta: Option<&str>, content_type: &str)
-        -> Result<ureq::Response, ApiError> {
+    fn send(
+        &self,
+        route: &str,
+        device: Option<&str>,
+        key: &DeviceKey,
+        body: &[u8],
+        meta: Option<&str>,
+        content_type: &str,
+    ) -> Result<ureq::Response, ApiError> {
         let time = self.server_now_ms();
         let nonce = uuid::Uuid::new_v4().to_string();
         let sig = key.sign_b64(&signed_text(route, time, &nonce, body, meta.unwrap_or("")));

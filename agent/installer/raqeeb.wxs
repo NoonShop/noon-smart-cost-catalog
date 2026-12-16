@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  «رقيب» installer (WiX 4). Built by .github/workflows/agent.yml:
+    wix build -arch x64 -ext WixToolset.Util.wixext -d RaqeebVersion=1.0.0 -d BinDir=agent\target\release installer\raqeeb.wxs
+  First install (by the manager, as administrator):
+    msiexec /i raqeeb-1.0.0.msi ENROLL_CODE=ABCDE-FGHJK          (or Install-Raqeeb.cmd, which asks for the code)
+  Updates come by themselves (the service runs msiexec with RAQEEB_UPDATE=1); the guard task restarts the service if it
+  stops and rolls a failed update back. There is no Remove / Change / Repair in "Apps & features": uninstall is from
+  the dashboard (command «uninstall») or by an administrator with: msiexec /x {ProductCode}
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="Raqeeb" Manufacturer="Noon" Version="$(var.RaqeebVersion)" Scope="perMachine" Compressed="yes"
+           UpgradeCode="6B1F3E52-4C1A-4D7B-9E0B-2B7A5C9D1E40" InstallerVersion="500">
+    <SummaryInformation Description="Raqeeb — employee PC monitoring agent" />
+    <!-- downgrades allowed: that is how the guard rolls a bad update back -->
+    <MajorUpgrade AllowDowngrades="yes" Schedule="afterInstallInitialize" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Property Id="ARPNOREMOVE" Value="1" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+    <Property Id="ARPCONTACT" Value="IT — Noon" />
+
+    <!-- keep the server address of an earlier install; default otherwise -->
+    <Property Id="SERVER_URL" Secure="yes">
+      <RegistrySearch Id="FindServerUrl" Root="HKLM" Key="SOFTWARE\Raqeeb" Name="ServerUrl" Type="raw" Bitness="always64" />
+    </Property>
+    <SetProperty Id="SERVER_URL" Value="https://system.usamaselim.com/functions/v1/agent" Before="CostFinalize"
+                 Sequence="both" Condition="NOT SERVER_URL" />
+    <Property Id="ENROLL_CODE" Secure="yes" Hidden="yes" />
+    <Property Id="RAQEEB_UPDATE" Secure="yes" />
+
+    <Launch Condition="VersionNT64" Message="رقيب محتاج ويندوز 64 بت." />
+    <Launch Condition="Privileged" Message="التثبيت محتاج صلاحية مدير (Administrator)." />
+    <Launch Condition="Installed OR ENROLL_CODE OR RAQEEB_UPDATE OR WIX_UPGRADE_DETECTED"
+            Message="اكتب كود التسجيل من لوحة رقيب: msiexec /i raqeeb.msi ENROLL_CODE=XXXXX-XXXXX (أو شغّل Install-Raqeeb.cmd)" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="Raqeeb">
+        <Component Id="ServiceComponent" Bitness="always64">
+          <File Id="ServiceExe" Source="$(var.BinDir)\raqeeb-service.exe" KeyPath="yes" />
+          <ServiceInstall Id="RaqeebService" Name="Raqeeb" DisplayName="Raqeeb"
+                          Description="متابعة وقت الشغل على الجهاز (رقيب)" Type="ownProcess" Start="auto"
+                          Account="LocalSystem" ErrorControl="normal" Vital="yes">
+            <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart"
+                                ThirdFailureActionType="restart" RestartServiceDelayInSeconds="10" ResetPeriodInDays="1" />
+          </ServiceInstall>
+          <ServiceControl Id="RaqeebServiceControl" Name="Raqeeb" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+        </Component>
+        <Component Id="CollectorComponent" Bitness="always64">
+          <File Id="CollectorExe" Source="$(var.BinDir)\raqeeb-collector.exe" KeyPath="yes" />
+        </Component>
+        <Component Id="GuardComponent" Bitness="always64">
+          <File Id="GuardExe" Source="$(var.BinDir)\raqeeb-guard.exe" KeyPath="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <ComponentGroup Id="RegistryValues" Directory="INSTALLFOLDER">
+      <Component Id="SettingsComponent" Bitness="always64">
+        <RegistryKey Root="HKLM" Key="SOFTWARE\Raqeeb">
+          <RegistryValue Name="ServerUrl" Type="string" Value="[SERVER_URL]" KeyPath="yes" />
+          <RegistryValue Name="Version" Type="string" Value="[ProductVersion]" />
+          <RegistryValue Name="ProductCode" Type="string" Value="[ProductCode]" />
+        </RegistryKey>
+      </Component>
+      <!-- read once by the service at enrollment, then deleted by it -->
+      <Component Id="EnrollCodeComponent" Bitness="always64" Condition="ENROLL_CODE" Permanent="yes">
+        <RegistryValue Root="HKLM" Key="SOFTWARE\Raqeeb" Name="EnrollCode" Type="string" Value="[ENROLL_CODE]" KeyPath="yes" />
+      </Component>
+      <!-- the service also runs in Safe Mode with networking (so booting into Safe Mode does not switch it off) -->
+      <Component Id="SafeBootComponent" Bitness="always64">
+        <RegistryValue Root="HKLM" Key="SYSTEM\CurrentControlSet\Control\SafeBoot\Network\Raqeeb" Type="string" Value="Service" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\Raqeeb" Type="string" Value="Service" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Main" Title="Raqeeb" Level="1">
+      <ComponentRef Id="ServiceComponent" />
+      <ComponentRef Id="CollectorComponent" />
+      <ComponentRef Id="GuardComponent" />
+      <ComponentGroupRef Id="RegistryValues" />
+    </Feature>
+
+    <!-- the guard: every 10 minutes as SYSTEM -->
+    <CustomAction Id="CreateGuardTask" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="no" Return="ignore"
+                  ExeCommand="&quot;[System64Folder]schtasks.exe&quot; /Create /F /RU SYSTEM /RL HIGHEST /SC MINUTE /MO 10 /TN &quot;Raqeeb Guard&quot; /TR &quot;\&quot;[INSTALLFOLDER]raqeeb-guard.exe\&quot;&quot;" />
+    <CustomAction Id="DeleteGuardTask" Directory="INSTALLFOLDER" Execute="deferred" Impersonate="no" Return="ignore"
+                  ExeCommand="&quot;[System64Folder]schtasks.exe&quot; /Delete /F /TN &quot;Raqeeb Guard&quot;" />
+
+    <InstallExecuteSequence>
+      <Custom Action="CreateGuardTask" Before="InstallFinalize" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="DeleteGuardTask" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

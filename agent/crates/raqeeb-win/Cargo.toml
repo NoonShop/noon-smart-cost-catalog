@@ -1,0 +1,16 @@
+[package]
+name = "raqeeb-win"
+description = "Windows helpers shared by the Raqeeb processes: paths, registry, DPAPI, logging, session processes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+raqeeb-core.workspace = true
+serde_json.workspace = true
+log.workspace = true
+chrono.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
