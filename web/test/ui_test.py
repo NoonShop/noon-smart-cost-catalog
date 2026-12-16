@@ -970,7 +970,7 @@ with sync_playwright() as pw:
     assert p.locator(".kpis .kpi").count() == 5 and p.locator(".ph-codes .code-chip").count() >= 2
     assert p.locator(".ph-actions button:has-text('تحديث من نون')").count() == 1 and p.locator(".card.product-sync").count() == 0, "big sync cards gone"
     p.screenshot(path=f"{OUT}/17_product_top.png")
-    p.mouse.wheel(0, 1400); p.wait_for_selector(".prod-sticky.show"); p.screenshot(path=f"{OUT}/18_product_sticky.png")
+    p.mouse.wheel(0, 1400); p.wait_for_selector(".topbar .prod-sticky.show"); p.screenshot(path=f"{OUT}/18_product_sticky.png")
 
     # ---- 2026-12-15: decision bar under the number cards
     p.goto(URL + "#/"); p.goto(URL + "#/product/N40292817B"); p.wait_for_selector(".verdict-bar .vb-head")
@@ -980,7 +980,10 @@ with sync_playwright() as pw:
 
     # ---- 2026-12-16: redesign — sidebar counts, top bar search, catalog cards/pictures/bulk, reports counts, check → try price
     p.goto(URL + "#/catalog"); p.wait_for_selector(".table tbody tr")
-    p.wait_for_selector(".sidebar .nav-item:has-text('فحص المنتجات') .nav-count.bad"); wait_text(p, ".topbar .tb-crumb", "الكتالوج")
+    p.wait_for_selector(".sidebar .nav-item:has-text('فحص المنتجات') .nav-count.bad"); p.click(".tb-user .tb-av"); wait_text(p, ".tb-menu", "تسجيل الخروج"); p.keyboard.press("Escape")
+    assert p.locator(".tb-search").count() == 0, "the page's own search is on screen → no second box"
+    p.mouse.wheel(0, 900); p.wait_for_selector(".tb-search"); assert p.locator(".tb-sync").count() == 0, "sync hides on scroll"
+    p.evaluate("window.scrollTo(0, 0)")
     p.wait_for_selector(".cat-main .chip-count"); p.wait_for_selector(".cat-prod .thumb img")
     p.locator(".cat-ck input").nth(1).check(); p.locator(".cat-ck input").nth(2).check(); wait_text(p, ".cat-bulk", "2 محدد")
     with p.expect_download() as dl: p.click(".cat-bulk button:has-text('صدّر المحدد')")
@@ -989,7 +992,8 @@ with sync_playwright() as pw:
     p.locator(".cat-card").first.click(); p.wait_for_selector(".prod-head"); p.goto(URL + "#/catalog"); p.click(".cat-view button:has-text('جدول')")
     p.keyboard.press("Control+k"); p.keyboard.type("N40292817B"); p.wait_for_selector(".tb-item:has-text('N40292817B')"); p.keyboard.press("Enter")
     wait_text(p, ".prod-head", "N40292817B")
-    p.click(".tb-search input"); p.keyboard.type("التقارير"); p.wait_for_selector(".tb-item:has-text('التقارير')"); p.keyboard.press("Enter")
+    assert p.locator(".tb-search").count() == 0, "product page: its own search box shows, the top one hides"
+    p.keyboard.press("Control+k"); p.wait_for_selector(".tb-search input:focus"); p.keyboard.type("التقارير"); p.wait_for_selector(".tb-item:has-text('التقارير')"); p.keyboard.press("Enter")
     p.wait_for_selector(".xp-card"); p.wait_for_function("[...document.querySelectorAll('.xp-count')].filter(c => /\\d/.test(c.innerText)).length >= 8")
     p.screenshot(path=f"{OUT}/60_reports.png", full_page=True)
     p.goto(URL + "#/check"); p.wait_for_selector(".pc-try"); sku = p.locator(".pc-table tbody tr:has(.pc-try) .pc-prod small").first.inner_text()

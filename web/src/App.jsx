@@ -1,6 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { auth, myProfile, arrivedByInvite, navCounts } from '@api'
-import { ROLE } from './lib/format.js'
 import { Loading, ErrorBox, can } from './ui.jsx'
 import AuthScreen, { SetPassword } from './pages/AuthScreen.jsx'
 import Dashboard from './pages/Dashboard.jsx'
@@ -112,8 +111,6 @@ export default function App() {
   }
   const active = section === 'product' ? 'catalog' : section
   const nav = NAV.filter((n) => !n.perm || can(profile, n.perm))
-  const cur = NAV.find((n) => n.path === active) || NAV[0]
-  const crumb = section === 'product' ? { group: 'المنتجات / الكتالوج', label: 'المنتج' } : { group: cur.group, label: cur.label }
 
   return (
     <div className="shell">
@@ -140,14 +137,9 @@ export default function App() {
             )
           })}
         </nav>
-        <div className="me">
-          <div className="me-name">{profile.full_name || profile.email}</div>
-          <div className="me-role">{ROLE[profile.role]}</div>
-          <button className="btn btn-ghost btn-sm" onClick={() => auth.signOut()}>تسجيل الخروج</button>
-        </div>
       </aside>
       <div className="main-col">
-        <TopBar crumb={crumb} pages={nav} counts={counts} profile={profile} />
+        <TopBar route={route} pages={nav} counts={counts} profile={profile} />
         <main className="content"><Suspense fallback={<Loading />}>{page}</Suspense></main>
       </div>
     </div>

@@ -18,9 +18,8 @@
   position: sticky; top: 0; z-index: 30; height: 56px; background: #fff; border-bottom: 1px solid var(--line);
   display: flex; align-items: center; gap: .9rem; padding: 0 2rem;
 }
-.tb-crumb { font-size: .85rem; white-space: nowrap; }
-.tb-crumb b { font-weight: 700; }
-.tb-search { position: relative; margin-inline-start: auto; width: min(420px, 40vw); }
+.tb-slot { flex: 1; min-width: 0; display: flex; align-items: center; }
+.tb-search { position: relative; width: min(420px, 40vw); }
 .tb-search input {
   width: 100%; height: 38px; border: 1px solid var(--line); border-radius: 9px; background: #f6f7f8;
   padding: 0 2.2rem 0 4.4rem; font: inherit; font-size: .88rem; color: var(--ink);
@@ -61,8 +60,39 @@
   .nav-group { display: none; }
   .nav-wrap { flex: none; }
   .topbar { padding: 0 1rem; gap: .5rem; }
-  .tb-crumb, .tb-sync { display: none; }
+  .tb-sync { display: none; }
+  .topbar .ps-item:not(:first-of-type), .topbar .ps-more { display: none; }
   .tb-search { width: auto; flex: 1; margin: 0; }
   .tb-kbd { display: none; }
   .tb-search input { padding-inline-start: 2.2rem; }
 }
+
+/* what a page puts in the bar once you scroll (the product: name, price, profit) */
+.topbar .prod-sticky { position: static; display: flex; align-items: center; gap: 1.1rem; margin: 0; height: auto; padding: 0; background: none;
+  border: 0; box-shadow: none; opacity: 1; transform: none; pointer-events: auto; min-width: 0; flex: 1; animation: tb-in .15s ease-out; }
+.topbar .ps-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 340px; }
+.topbar .ps-item { white-space: nowrap; font-size: .86rem; color: var(--ink-2); }
+.topbar .ps-item b { color: var(--ink); }
+@keyframes tb-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+
+/* sticky things on the pages sit under the bar */
+.table th { top: 56px; }
+.ptabs { top: 56px !important; }
+
+/* you: info, settings, sign out */
+.tb-user { position: relative; flex: none; }
+button.tb-av { border: 0; cursor: pointer; font: inherit; font-weight: 700; font-size: .8rem; }
+button.tb-av:hover, button.tb-av[aria-expanded=true] { box-shadow: 0 0 0 3px var(--accent); }
+.tb-av.big { width: 42px; height: 42px; font-size: .95rem; }
+.tb-menu {
+  position: absolute; top: calc(100% + 8px); inset-inline-end: 0; width: 270px; background: #fff; border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .14); padding: .4rem; z-index: 60;
+}
+.tb-me { display: flex; gap: .7rem; align-items: center; padding: .6rem .6rem .8rem; border-bottom: 1px solid var(--line); margin-bottom: .3rem; }
+.tb-me b { display: block; }
+.tb-me .muted { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 180px; text-align: right; }
+.tb-role { display: inline-block; margin-top: .2rem; font-size: .72rem; font-weight: 600; background: var(--accent-soft); border-radius: 10px; padding: 0 .5rem; }
+.tb-menu button[role=menuitem] { display: block; width: 100%; text-align: start; border: 0; background: none; font: inherit; font-size: .88rem; padding: .5rem .7rem; border-radius: 8px; cursor: pointer; color: var(--ink); }
+.tb-menu button[role=menuitem]:hover { background: var(--mute-bg); }
+.tb-menu hr { border: 0; border-top: 1px solid var(--line); margin: .3rem 0; }
+.tb-menu .tb-out { color: var(--bad); }

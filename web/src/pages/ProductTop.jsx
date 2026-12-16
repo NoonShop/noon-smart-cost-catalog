@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { useEffect, useRef, useState } from 'react'
 import { money, plain, dateTime } from '../lib/format.js'
 import { StatusBadge, can } from '../ui.jsx'
@@ -42,10 +43,12 @@ export default function ProductTop({ p, profile, summary: sum, onSynced, onNoonS
   const s = sum.data
   const head = useRef(null)
   const [stuck, setStuck] = useState(false)
+  const [slot, setSlot] = useState(null)
+  useEffect(() => { setSlot(document.getElementById('tb-slot')) }, [])
   useEffect(() => {
     const el = head.current
     if (!el || typeof IntersectionObserver === 'undefined') return undefined
-    const io = new IntersectionObserver(([e]) => setStuck(!e.isIntersecting), { rootMargin: '-10px 0px 0px 0px' })
+    const io = new IntersectionObserver(([e]) => setStuck(!e.isIntersecting), { rootMargin: '-56px 0px 0px 0px' })
     io.observe(el)
     return () => io.disconnect()
   }, [])
@@ -61,12 +64,14 @@ export default function ProductTop({ p, profile, summary: sum, onSynced, onNoonS
 
   return (
     <>
-      <div className={`prod-sticky ${stuck ? 'show' : ''}`} aria-hidden={!stuck}>
-        <span className="ps-name">{p.product_name || p.sku}</span>
-        <span className="ps-item">السعر <b>{money(s?.final_price ?? p.noon_price)}</b></span>
-        {profit !== null && <span className={`ps-item ${profit < 0 ? 'bad-text' : ''}`}>المكسب <b>{money(profit)}</b> ({s.margin}%)</span>}
-        <button type="button" className="btn btn-sm" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} tabIndex={stuck ? 0 : -1}>فوق ↑</button>
-      </div>
+      {stuck && slot && createPortal(   // in the top bar once the header scrolls away
+        <div className="prod-sticky show">
+          <span className="ps-name">{p.product_name || p.sku}</span>
+          <span className="ps-item">السعر <b>{money(s?.final_price ?? p.noon_price)}</b></span>
+          {profit !== null && <span className={`ps-item ${profit < 0 ? 'bad-text' : ''}`}>المكسب <b>{money(profit)}</b> ({s.margin}%)</span>}
+          {s?.units_30 !== undefined && s?.units_30 !== null && <span className="ps-item ps-more">30 يوم <b>{s.units_30}</b></span>}
+          <button type="button" className="btn btn-sm" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>فوق ↑</button>
+        </div>, slot)}
 
       <header className="prod-head" ref={head}>
         <div className="ph-main">
