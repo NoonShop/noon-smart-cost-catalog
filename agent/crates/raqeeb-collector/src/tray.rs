@@ -1,17 +1,21 @@
 //! The red dot next to the clock: the employee always knows the PC is monitored.
-//! Clicking it explains what is collected. There is no "exit" item.
+//! Clicking it opens a small menu: what is collected, start / end a break, answer «كنت فين؟». There is no "exit" item.
 
-use windows::core::w;
-use windows::Win32::Foundation::HWND;
+use windows::core::{w, HSTRING};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{CreateBitmap, DeleteObject};
 use windows::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    ChangeWindowMessageFilterEx, CreateIconIndirect, RegisterWindowMessageW, HICON, ICONINFO, MSGFLT_ALLOW, WM_APP,
+    AppendMenuW, ChangeWindowMessageFilterEx, CreateIconIndirect, CreatePopupMenu, DestroyMenu, GetCursorPos, PostMessageW,
+    RegisterWindowMessageW, SetForegroundWindow, TrackPopupMenuEx, HICON, HMENU, ICONINFO, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING,
+    MSGFLT_ALLOW, TPM_BOTTOMALIGN, TPM_LAYOUTRTL, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_APP, WM_NULL, WM_USER,
 };
 
 pub const WM_TRAY: u32 = WM_APP + 1;
+/// the employee clicked the balloon (lParam's low word with the classic tray protocol)
+pub const NIN_BALLOONUSERCLICK: u32 = WM_USER + 5;
 const ID: u32 = 1;
 const TIP: &str = "رقيب — الجهاز ده عليه متابعة من الشركة";
 const INFO_TITLE: &str = "متابعة الجهاز شغالة";
@@ -82,13 +86,86 @@ pub fn add(hwnd: HWND, icon: HICON) -> bool {
 }
 
 pub fn explain(hwnd: HWND) {
+    balloon(hwnd, INFO_TITLE, INFO);
+}
+
+/// A notification from the red dot (Windows shows it as a toast on 10/11).
+pub fn balloon(hwnd: HWND, title: &str, text: &str) {
     let mut d = data(hwnd);
     d.uFlags = NIF_INFO;
     d.dwInfoFlags = NIIF_INFO;
-    copy(&mut d.szInfoTitle, INFO_TITLE);
-    copy(&mut d.szInfo, INFO);
+    copy(&mut d.szInfoTitle, title);
+    copy(&mut d.szInfo, text);
     unsafe {
         let _ = Shell_NotifyIconW(NIM_MODIFY, &d);
+    }
+}
+
+/// The hover text: «on a break since 13:05» while on one.
+pub fn set_tip(hwnd: HWND, extra: Option<&str>) {
+    let mut d = data(hwnd);
+    d.uFlags = NIF_TIP;
+    match extra {
+        Some(x) => copy(&mut d.szTip, &format!("{TIP}\n{x}")),
+        None => copy(&mut d.szTip, TIP),
+    }
+    unsafe {
+        let _ = Shell_NotifyIconW(NIM_MODIFY, &d);
+    }
+}
+
+/// One line of the menu: `Item(id, text)`, a greyed title, a line, or a sub-menu.
+pub enum Entry {
+    Item(u32, String),
+    Title(String),
+    Line,
+    Sub(String, Vec<Entry>),
+}
+
+fn build(entries: &[Entry]) -> Option<HMENU> {
+    unsafe {
+        let m = CreatePopupMenu().ok()?;
+        for e in entries {
+            match e {
+                Entry::Item(id, text) => {
+                    let _ = AppendMenuW(m, MF_STRING, *id as usize, &HSTRING::from(text.as_str()));
+                }
+                Entry::Title(text) => {
+                    let _ = AppendMenuW(m, MF_STRING | MF_GRAYED, 0, &HSTRING::from(text.as_str()));
+                }
+                Entry::Line => {
+                    let _ = AppendMenuW(m, MF_SEPARATOR, 0, None);
+                }
+                Entry::Sub(text, items) => {
+                    if let Some(sub) = build(items) {
+                        let _ = AppendMenuW(m, MF_STRING | MF_POPUP, sub.0 as usize, &HSTRING::from(text.as_str()));
+                    }
+                }
+            }
+        }
+        Some(m)
+    }
+}
+
+/// Shows the menu at the mouse (right-to-left) and returns the chosen id, or 0.
+pub fn menu(hwnd: HWND, entries: &[Entry]) -> u32 {
+    let Some(m) = build(entries) else { return 0 };
+    unsafe {
+        let mut pt = POINT::default();
+        let _ = GetCursorPos(&mut pt);
+        // without this the menu does not close when the employee clicks elsewhere (documented Windows quirk)
+        let _ = SetForegroundWindow(hwnd);
+        let id = TrackPopupMenuEx(
+            m,
+            (TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN | TPM_LAYOUTRTL).0,
+            pt.x,
+            pt.y,
+            hwnd,
+            None,
+        );
+        let _ = PostMessageW(hwnd, WM_NULL, WPARAM(0), LPARAM(0));
+        let _ = DestroyMenu(m); // sub-menus go with it
+        id.0 as u32
     }
 }
 

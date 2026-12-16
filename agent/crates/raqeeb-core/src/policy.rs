@@ -23,6 +23,13 @@ pub struct Settings {
     pub work_end: String,
     pub timezone: String,
     pub tray_icon: bool,
+    /// «ابدأ استراحة» in the red dot's menu
+    pub break_button: bool,
+    /// a break nobody ended stops by itself after this long (0 = never)
+    pub break_max_minutes: u32,
+    /// ask «كنت فين؟» after this much work time without input
+    pub ask_away: bool,
+    pub ask_away_minutes: u32,
 }
 
 impl Default for Settings {
@@ -42,6 +49,10 @@ impl Default for Settings {
             work_end: "17:00".into(),
             timezone: "Africa/Cairo".into(),
             tray_icon: true,
+            break_button: true,
+            break_max_minutes: 60,
+            ask_away: true,
+            ask_away_minutes: 10,
         }
     }
 }
@@ -62,6 +73,8 @@ impl Settings {
         s.idle_after_seconds = s.idle_after_seconds.clamp(30, 3600);
         s.heartbeat_seconds = s.heartbeat_seconds.clamp(30, 300);
         s.upload_seconds = s.upload_seconds.clamp(30, 3600);
+        s.break_max_minutes = s.break_max_minutes.min(240);
+        s.ask_away_minutes = s.ask_away_minutes.clamp(5, 240);
         s
     }
 

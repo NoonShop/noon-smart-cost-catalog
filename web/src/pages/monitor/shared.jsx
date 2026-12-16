@@ -50,6 +50,8 @@ export const STATE = {
   idle: { label: 'خامل', tone: 'warn' },
   suspicious: { label: 'حركة مشبوهة', tone: 'bad' },
   locked: { label: 'مقفول', tone: 'muted' },
+  break: { label: 'استراحة', tone: 'info' },
+  away: { label: 'شغل بعيد عن الجهاز', tone: 'info' },
   offline: { label: 'مش متصل', tone: 'muted' },
   no_device: { label: 'مفيش جهاز', tone: 'muted' },
 }
@@ -78,6 +80,10 @@ export const EVENT = {
   screenshot_asked: ['لقطة بطلب من المدير', 'muted'],
   uninstall: ['إزالة البرنامج بأمر من المدير', 'bad'],
   clock_skew: ['ساعة الجهاز اتغيّرت', 'warn'],
+  break_start: ['بدأ استراحة', 'muted'],
+  break_end: ['خلّص الاستراحة', 'muted'],
+  away_asked: ['اتسأل «كنت فين؟»', 'muted'],
+  away_explained: ['جاوب «كنت فين؟»', 'muted'],
 }
 export const eventLabel = (k) => EVENT[k]?.[0] || k
 export const eventTone = (k) => EVENT[k]?.[1] || 'muted'

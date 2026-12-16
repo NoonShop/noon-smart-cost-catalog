@@ -9,14 +9,19 @@
 -- Same minute rule and Cairo days as 0076; «late» = first activity more than 15 minutes after the shift start.
 -- =====================================================================
 
--- one employee's days: one pass over the minutes of the whole period
+-- one employee's days: one pass over the minutes of the whole period.
+-- first / last: minutes the PC really reported (a «كنت فين؟» answer before the first one does not move the start).
+-- break / away: the states 0080 adds (استراحة، شغل بعيد عن الجهاز); 0 before it.
 create function app_private.monitor_emp_days(p_employee bigint, p_from date, p_to date)
-returns table (day date, first timestamptz, last timestamptz, work int, idle int, locked int, suspicious int, act_seconds int)
+returns table (day date, first timestamptz, last timestamptz, work int, idle int, locked int, suspicious int, act_seconds int,
+               break int, away int)
 language sql stable security definer set search_path = '' as $$
-  select (m.minute at time zone 'Africa/Cairo')::date, min(m.minute), max(m.minute),
+  select (m.minute at time zone 'Africa/Cairo')::date,
+         min(m.minute) filter (where m.device_id is not null), max(m.minute) filter (where m.device_id is not null),
          (count(*) filter (where m.state = 'active'))::int, (count(*) filter (where m.state = 'idle'))::int,
          (count(*) filter (where m.state = 'locked'))::int, (count(*) filter (where m.state = 'suspicious'))::int,
-         coalesce(sum(least(m.active_seconds, 60)) filter (where m.state = 'active'), 0)::int
+         coalesce(sum(least(m.active_seconds, 60)) filter (where m.state = 'active'), 0)::int,
+         (count(*) filter (where m.state = 'break'))::int, (count(*) filter (where m.state = 'away'))::int
     from app_private.monitor_minutes(p_employee, app_private.monitor_day_start(p_from), app_private.monitor_day_start(p_to + 1)) m
    group by 1
 $$;
@@ -25,11 +30,12 @@ revoke all on function app_private.monitor_emp_days(bigint, date, date) from pub
 -- every employee × every day of the period (days with nothing included), with the shift of that employee
 create function app_private.monitor_report_rows(p_from date, p_to date, p_scope bigint[], p_group bigint default null, p_employee bigint default null)
 returns table (employee_id bigint, name text, group_id bigint, group_name text, day date, work_day boolean, shift_start text,
-               first timestamptz, last timestamptz, work int, idle int, locked int, suspicious int, act_seconds int, late int, absent boolean)
+               first timestamptz, last timestamptz, work int, idle int, locked int, suspicious int, act_seconds int,
+               break int, away int, late int, absent boolean)
 language sql stable security definer set search_path = '' as $$
   select e.id, e.full_name, e.group_id, g.name, dd::date, w.work_day, pol->>'work_start',
          x.first, x.last, coalesce(x.work, 0), coalesce(x.idle, 0), coalesce(x.locked, 0), coalesce(x.suspicious, 0),
-         coalesce(x.act_seconds, 0),
+         coalesce(x.act_seconds, 0), coalesce(x.break, 0), coalesce(x.away, 0),
          case when w.work_day and x.first is not null
               then greatest(0, (extract(epoch from (x.first at time zone 'Africa/Cairo')::time - (pol->>'work_start')::time) / 60)::int) end,
          w.work_day and x.first is null and dd::date <= (now() at time zone 'Africa/Cairo')::date
@@ -74,7 +80,7 @@ begin
       select coalesce(jsonb_agg(jsonb_build_object(
                'id', s.employee_id, 'name', s.name, 'group_id', s.group_id, 'group', s.group_name,
                'work_days', s.work_days, 'present', s.present, 'absent', s.absent, 'late_days', s.late_days, 'late_minutes', s.late_minutes,
-               'work', s.work, 'idle', s.idle, 'locked', s.locked, 'suspicious', s.suspicious,
+               'work', s.work, 'idle', s.idle, 'locked', s.locked, 'suspicious', s.suspicious, 'break', s.brk, 'away', s.away,
                'activity', case when s.work > 0 then round(100.0 * s.act / (60 * s.work))::int end,
                'avg_day', case when s.present > 0 then round(s.work::numeric / s.present)::int end,
                'avg_start', s.avg_start, 'avg_end', s.avg_end,
@@ -97,6 +103,7 @@ begin
                      coalesce(sum((x->>'late')::int) filter (where (x->>'late')::int > 15), 0) late_minutes,
                      sum((x->>'work')::int) work, sum((x->>'idle')::int) idle, sum((x->>'locked')::int) locked,
                      sum((x->>'suspicious')::int) suspicious, sum((x->>'act_seconds')::int) act,
+                     sum((x->>'break')::int) brk, sum((x->>'away')::int) away,
                      app_private.monitor_avg_hm(array_agg((x->>'first')::timestamptz)) avg_start,
                      app_private.monitor_avg_hm(array_agg((x->>'last')::timestamptz)) avg_end
                 from jsonb_array_elements(v_rows) x group by 1, 2, 3, 4) s),
@@ -112,16 +119,19 @@ begin
                 from jsonb_array_elements(v_rows) x group by 1, 2) g),
     'days', (
       select coalesce(jsonb_agg(jsonb_build_object('day', d.day, 'work_day', d.work_day, 'present', d.present, 'absent', d.absent,
-                                                   'work', d.work, 'idle', d.idle, 'suspicious', d.suspicious) order by d.day), '[]')
+                                                   'work', d.work, 'idle', d.idle, 'suspicious', d.suspicious,
+                                                   'break', d.brk, 'away', d.away) order by d.day), '[]')
         from (select x->>'day' as day, bool_or((x->>'work_day')::boolean) work_day,
                      count(*) filter (where x->>'first' is not null) present, count(*) filter (where (x->>'absent')::boolean) absent,
-                     sum((x->>'work')::int) work, sum((x->>'idle')::int) idle, sum((x->>'suspicious')::int) suspicious
+                     sum((x->>'work')::int) work, sum((x->>'idle')::int) idle, sum((x->>'suspicious')::int) suspicious,
+                     sum((x->>'break')::int) brk, sum((x->>'away')::int) away
                 from jsonb_array_elements(v_rows) x group by 1) d),
     -- one employee: every day
     'detail', case when p_employee is not null then (
       select coalesce(jsonb_agg(jsonb_build_object('day', x->>'day', 'work_day', (x->>'work_day')::boolean, 'shift_start', x->>'shift_start',
                                                    'first', x->'first', 'last', x->'last', 'work', (x->>'work')::int, 'idle', (x->>'idle')::int,
                                                    'locked', (x->>'locked')::int, 'suspicious', (x->>'suspicious')::int,
+                                                   'break', (x->>'break')::int, 'away', (x->>'away')::int,
                                                    'activity', case when (x->>'work')::int > 0
                                                                     then round(100.0 * (x->>'act_seconds')::int / (60 * (x->>'work')::int))::int end,
                                                    'late', (x->>'late')::int, 'absent', (x->>'absent')::boolean,

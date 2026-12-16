@@ -98,6 +98,7 @@ function Live({ access }) {
         <Stat label="متصلين دلوقتي" value={`${online} / ${data.length}`} onClick={() => setF('online')} />
         <Stat label="شغّالين" value={n('active')} tone="ok" onClick={() => setF('active')} />
         <Stat label="خاملين" value={n('idle')} tone="warn" onClick={() => setF('idle')} />
+        {n('break') > 0 && <Stat label="في استراحة" value={n('break')} onClick={() => setF('break')} />}
         <Stat label="حركة مشبوهة" value={n('suspicious')} tone={n('suspicious') ? 'bad' : undefined} onClick={() => setF('suspicious')} />
         <Stat label="مش متصلين" value={n('offline') + n('no_device')} onClick={() => setF('offline')} />
       </div>
@@ -115,7 +116,8 @@ function Live({ access }) {
               </span>
               <span className="muted small">{x.group || 'من غير قسم'}{x.device ? ` · ${x.device}` : ''}</span>
               <span className="mon-card-app" title={x.title || ''}>
-                {x.app ? <><b>{x.app}</b> {x.title ? `— ${x.title}` : ''}</> : <span className="muted">{x.state === 'offline' ? `آخر اتصال ${since(x.last_seen)}` : '—'}</span>}
+                {x.on_break ? <span className="mon-card-break-note">{x.on_break.label} من {clock(x.on_break.since)} ({dur(Math.round((Date.now() - new Date(x.on_break.since)) / 60000))})</span>
+                  : x.app ? <><b>{x.app}</b> {x.title ? `— ${x.title}` : ''}</> : <span className="muted">{x.state === 'offline' ? `آخر اتصال ${since(x.last_seen)}` : '—'}</span>}
               </span>
               <span className="mon-card-foot">
                 <span>النهارده <b>{dur(x.today?.work)}</b></span>
@@ -169,11 +171,14 @@ function Day({ employeeId, day, access }) {
         <Stat label="خامل" value={dur(s.idle)} tone={s.idle ? 'warn' : undefined} />
         <Stat label="حركة مشبوهة" value={dur(s.suspicious)} tone={s.suspicious ? 'bad' : undefined} />
         <Stat label="مقفول" value={dur(s.locked)} />
+        {(s.break > 0 || data.periods?.length > 0) && <Stat label="استراحة" value={dur(s.break)} />}
+        {s.away > 0 && <Stat label="شغل بعيد عن الجهاز" value={dur(s.away)} />}
       </div>
       <div className="card">
         <h2>اليوم دقيقة بدقيقة</h2>
         <Timeline minutes={data.minutes} shift={data.shift} />
       </div>
+      {data.periods?.length > 0 && <Periods rows={data.periods} onChanged={reload} />}
       <div className="grid-2">
         <div className="card">
           <h2>أكتر البرامج (وقت شغل)</h2>
@@ -200,6 +205,42 @@ function Day({ employeeId, day, access }) {
   )
 }
 
+/** breaks (the tray button) and answers to «كنت فين؟»; whoever follows the employee can refuse one */
+function Periods({ rows, onChanged }) {
+  const [busy, setBusy] = useState(null)
+  const [err, setErr] = useState(null)
+  const review = async (p, rejected) => {
+    setBusy(p.id); setErr(null)
+    try { await monitor.reviewPeriod(p.id, rejected); onChanged() } catch (e) { setErr(e) } finally { setBusy(null) }
+  }
+  return (
+    <div className="card">
+      <h2>الاستراحات و«كنت فين؟»</h2>
+      <p className="muted small">
+        الاستراحة بيبدأها الموظف من أيقونة البرنامج. «كنت فين؟» بيتسأل لما يرجع بعد غياب في مواعيد الشغل.
+        لو مش مقتنع بفترة دوس «مش مقبول»، ودقايقها هترجع «خامل».
+      </p>
+      {err && <ErrorBox error={err} />}
+      <ul className="mon-periods">
+        {rows.map((p) => (
+          <li key={p.id} className={p.rejected ? 'rejected' : ''}>
+            <span className="mono" dir="ltr">{clock(p.from)} – {p.to ? clock(p.to) : '…'}</span>
+            <span className="mon-period-what">
+              <b>{p.label}</b> · {dur(p.minutes)}
+              <span className="muted small"> · {p.source === 'button' ? 'استراحة من الأيقونة' : 'رد على «كنت فين؟»'}
+                {p.auto_ended ? ' · خلصت لوحدها (عدّت الحد)' : ''}{!p.to ? ' · لسه مستمرة' : ''}</span>
+            </span>
+            {p.rejected && <span className="badge badge-bad">مش مقبول{p.reviewed_by ? ` · ${p.reviewed_by}` : ''}</span>}
+            <button className="btn btn-sm" disabled={busy === p.id} onClick={() => review(p, !p.rejected)}>
+              {p.rejected ? 'مقبول' : 'مش مقبول'}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 const hhmm = (t) => { const [h, m] = String(t || '0:0').split(':').map(Number); return h * 60 + (m || 0) }
 const cairoMinute = (v) => { const [h, m] = clock(v).split(':').map(Number); return h * 60 + m }
 
@@ -215,7 +256,7 @@ export function Timeline({ minutes, shift }) {
   const x = (m) => `${((m - lo) / span) * 100}%`
   const hours = []
   for (let h = lo; h <= hi; h += 60) hours.push(h)
-  const counts = Object.fromEntries(['active', 'idle', 'suspicious', 'locked'].map((k) => [k, pts.filter((p) => p.st === k).length]))
+  const counts = Object.fromEntries(['active', 'idle', 'suspicious', 'locked', 'break', 'away'].map((k) => [k, pts.filter((p) => p.st === k).length]).filter(([k, n]) => n || !['break', 'away'].includes(k)))
   return (
     <div className="tl-wrap">
       <div className="mon-tl" onMouseLeave={() => setHover(null)} onMouseMove={(e) => {

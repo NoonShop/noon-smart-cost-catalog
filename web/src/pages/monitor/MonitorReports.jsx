@@ -74,15 +74,16 @@ function Totals({ rows }) {
       <Stat label="أيام غياب" value={sum('absent')} tone={sum('absent') ? 'bad' : undefined} />
       <Stat label="أيام تأخير" value={sum('late_days')} tone={sum('late_days') ? 'warn' : undefined} />
       <Stat label="حركة مشبوهة" value={dur(sum('suspicious'))} tone={sum('suspicious') ? 'bad' : undefined} />
+      {sum('break') + sum('away') > 0 && <Stat label="استراحة · شغل بعيد" value={`${dur(sum('break'))} · ${dur(sum('away'))}`} />}
       {hasAlerts && <Stat label="تنبيهات مهمة" value={high} tone={high ? 'bad' : undefined} onClick={() => go('monitor/alerts')} />}
     </div>
   )
 }
 
-/** one bar per day: work / idle / suspicious stacked, in hours; days off are faded */
+/** one bar per day: work / away / break / idle / suspicious stacked, in hours; days off are faded */
 function DayChart({ days, perPerson = 1 }) {
   const [hover, setHover] = useState(null)
-  const max = Math.max(60, ...days.map((d) => d.work + d.idle + d.suspicious))
+  const max = Math.max(60, ...days.map((d) => d.work + d.idle + d.suspicious + (d.break || 0) + (d.away || 0)))
   const top = Math.ceil(max / 60)
   const ticks = []
   for (let h = 0; h <= top; h += Math.max(1, Math.ceil(top / 5))) ticks.push(h)
@@ -98,6 +99,8 @@ function DayChart({ days, perPerson = 1 }) {
                 <div className="mon-chart-stack">
                   {d.suspicious > 0 && <span className="mon-suspicious" style={{ height: seg(d.suspicious) }} />}
                   {d.idle > 0 && <span className="mon-idle" style={{ height: seg(d.idle) }} />}
+                  {d.break > 0 && <span className="mon-break" style={{ height: seg(d.break) }} />}
+                  {d.away > 0 && <span className="mon-away" style={{ height: seg(d.away) }} />}
                   {d.work > 0 && <span className="mon-active" style={{ height: seg(d.work) }} />}
                 </div>
                 <span className="mon-chart-x">{days.length > 10 ? Number(d.day.slice(8)) : dayShortLabel(d.day)}</span>
@@ -109,10 +112,12 @@ function DayChart({ days, perPerson = 1 }) {
       <div className="mon-tl-foot">
         <span className="mon-legend">
           <span><i className="mon-dot mon-active" />شغل</span><span><i className="mon-dot mon-idle" />خامل</span><span><i className="mon-dot mon-suspicious" />مشبوه</span>
+          {days.some((d) => d.break || d.away) && <><span><i className="mon-dot mon-break" />استراحة</span><span><i className="mon-dot mon-away" />شغل بعيد عن الجهاز</span></>}
           {perPerson > 1 && <span className="muted">مجموع {perPerson} موظف</span>}
         </span>
         <span className="mon-tl-hover" aria-live="polite">
           {hover ? <><b>{dayLabel(hover.day)}</b> · شغل {dur(hover.work)} · خامل {dur(hover.idle)}{hover.suspicious ? ` · مشبوه ${dur(hover.suspicious)}` : ''}
+            {hover.break ? ` · استراحة ${dur(hover.break)}` : ''}{hover.away ? ` · بعيد عن الجهاز ${dur(hover.away)}` : ''}
             {hover.present !== undefined ? ` · حضر ${hover.present}` : ''}{hover.absent ? ` · غاب ${hover.absent}` : ''}{hover.work_day ? '' : ' · إجازة'}</>
             : <span className="muted">مرّر على أي يوم</span>}
         </span>
@@ -142,6 +147,7 @@ function TeamReport({ r, from, to, onEmployee }) {
         ['ساعات الشغل', (x) => n(hours(x.work))], ['متوسط اليوم (ساعة)', (x) => n(hours(x.avg_day))], ['متوسط البداية', (x) => t(x.avg_start)],
         ['متوسط النهاية', (x) => t(x.avg_end)], ['النشاط %', (x) => n(x.activity)], ['خامل (ساعة)', (x) => n(hours(x.idle))],
         ['مقفول (ساعة)', (x) => n(hours(x.locked))], ['مشبوه (دقيقة)', (x) => n(x.suspicious)],
+        ['استراحة (دقيقة)', (x) => n(x.break)], ['شغل بعيد عن الجهاز (دقيقة)', (x) => n(x.away)],
         ...(hasAlerts ? [['تنبيهات مهمة', (x) => n(x.alerts?.high)], ['تنبيهات متوسطة', (x) => n(x.alerts?.medium)]] : []),
         ['أكتر برنامج', (x) => t(x.apps?.[0]?.app)]],
     })
@@ -185,7 +191,7 @@ function TeamReport({ r, from, to, onEmployee }) {
       <div className="table-wrap">
         <table className="table mon-report-table">
           <thead>
-            <tr><th>الموظف</th><th>حضر</th><th>غاب</th><th>تأخير</th><th>وقت الشغل</th><th>متوسط اليوم</th><th>بيبدأ</th><th>بيخلّص</th><th>النشاط</th><th>خامل</th><th>مشبوه</th>{hasAlerts && <th>تنبيهات</th>}<th>أكتر برنامج</th></tr>
+            <tr><th>الموظف</th><th>حضر</th><th>غاب</th><th>تأخير</th><th>وقت الشغل</th><th>متوسط اليوم</th><th>بيبدأ</th><th>بيخلّص</th><th>النشاط</th><th>خامل</th><th>مشبوه</th><th>استراحة · بعيد</th>{hasAlerts && <th>تنبيهات</th>}<th>أكتر برنامج</th></tr>
           </thead>
           <tbody>
             {rows.map((x) => (
@@ -201,6 +207,7 @@ function TeamReport({ r, from, to, onEmployee }) {
                 <td><Meter v={x.activity} /></td>
                 <td>{dur(x.idle)}</td>
                 <td>{x.suspicious ? <span className="badge badge-bad">{dur(x.suspicious)}</span> : '—'}</td>
+                <td><BreakAway x={x} /></td>
                 {hasAlerts && <td>{x.alerts?.high ? <span className="badge badge-bad">{x.alerts.high} مهم</span> : null} {x.alerts?.medium ? <span className="badge badge-warn">{x.alerts.medium}</span> : null}{!x.alerts?.high && !x.alerts?.medium ? '—' : null}</td>}
                 <td className="mono small">{x.apps?.[0]?.app || '—'}</td>
               </tr>
@@ -210,6 +217,12 @@ function TeamReport({ r, from, to, onEmployee }) {
       </div>
     </>
   )
+}
+
+/** break and «away» minutes (database 0080) in one cell */
+function BreakAway({ x }) {
+  if (!x.break && !x.away) return '—'
+  return <span className="nowrap">{dur(x.break || 0)}{x.away ? <span className="muted"> · {dur(x.away)}</span> : null}</span>
 }
 
 function Meter({ v }) {
@@ -228,6 +241,7 @@ function EmployeeReport({ r, from, to, onBack }) {
       columns: [['اليوم', (x) => t(x.day)], ['الحالة', (x) => t(STATUS(x)[0])], ['أول نشاط', (x) => t(x.first ? clock(x.first) : null)],
         ['آخر نشاط', (x) => t(x.last ? clock(x.last) : null)], ['دقايق الشغل', (x) => n(x.work)], ['النشاط %', (x) => n(x.activity)],
         ['خامل (دقيقة)', (x) => n(x.idle)], ['مقفول (دقيقة)', (x) => n(x.locked)], ['مشبوه (دقيقة)', (x) => n(x.suspicious)],
+        ['استراحة (دقيقة)', (x) => n(x.break)], ['شغل بعيد عن الجهاز (دقيقة)', (x) => n(x.away)],
         ['تأخير (دقيقة)', (x) => n(x.late)], ['تنبيهات', (x) => n(x.alerts)]],
     })
   }
@@ -260,7 +274,7 @@ function EmployeeReport({ r, from, to, onBack }) {
       {ex.error && <ErrorBox error={ex.error} />}
       <div className="table-wrap">
         <table className="table table-compact">
-          <thead><tr><th>اليوم</th><th>الحالة</th><th>أول نشاط</th><th>آخر نشاط</th><th>وقت الشغل</th><th>النشاط</th><th>خامل</th><th>مقفول</th><th>مشبوه</th>{e.alerts && <th>تنبيهات</th>}</tr></thead>
+          <thead><tr><th>اليوم</th><th>الحالة</th><th>أول نشاط</th><th>آخر نشاط</th><th>وقت الشغل</th><th>النشاط</th><th>خامل</th><th>مقفول</th><th>مشبوه</th><th>استراحة · بعيد</th>{e.alerts && <th>تنبيهات</th>}</tr></thead>
           <tbody>
             {r.detail.map((d) => {
               const [label, tone] = STATUS(d)
@@ -272,6 +286,7 @@ function EmployeeReport({ r, from, to, onBack }) {
                   <td className="strong">{d.first ? dur(d.work) : '—'}</td>
                   <td>{pct(d.activity)}</td><td>{d.first ? dur(d.idle) : '—'}</td><td>{d.first ? dur(d.locked) : '—'}</td>
                   <td>{d.suspicious ? <span className="badge badge-bad">{dur(d.suspicious)}</span> : '—'}</td>
+                  <td><BreakAway x={d} /></td>
                   {e.alerts && <td>{d.alerts ? <span className="badge badge-bad">{d.alerts}</span> : '—'}</td>}
                 </tr>
               )

@@ -5,6 +5,7 @@ use chrono::{Local, Timelike, Utc};
 use raqeeb_core::minute::{MinuteAccumulator, Sample};
 use raqeeb_core::outbox::Outbox;
 use raqeeb_core::policy::{os_random, screenshot_plan, Settings};
+use raqeeb_core::presence::{label, AwayQuestion, AwayTracker, Break, AWAY_REASONS, BREAK_REASONS};
 use raqeeb_core::protocol::ScreenshotMeta;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -37,6 +38,26 @@ struct App {
     icon: Option<HICON>,
     tray_shown: bool,
     hookless_seconds: u32,
+    on_break: Option<Break>,
+    away: AwayTracker,
+    question: Option<AwayQuestion>,
+}
+
+// menu ids
+const M_EXPLAIN: u32 = 1;
+const M_BREAK: u32 = 10; // + index in BREAK_REASONS
+const M_BACK: u32 = 20;
+const M_AWAY: u32 = 30; // + index in AWAY_REASONS
+const M_FORGET: u32 = 40;
+
+fn hm(ms: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(ms).map(|t| t.with_timezone(&Local).format("%H:%M").to_string()).unwrap_or_default()
+}
+fn iso(ms: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(ms).map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)).unwrap_or_default()
+}
+fn local_of(ms: i64) -> chrono::NaiveDateTime {
+    chrono::DateTime::from_timestamp_millis(ms).map(|t| t.with_timezone(&Local).naive_local()).unwrap_or_default()
 }
 
 thread_local! {
@@ -69,7 +90,12 @@ impl App {
 
     fn sync_tray(&mut self, hwnd: HWND) {
         match (self.settings.tray_icon, self.tray_shown, self.icon) {
-            (true, false, Some(icon)) => self.tray_shown = tray::add(hwnd, icon),
+            (true, false, Some(icon)) => {
+                self.tray_shown = tray::add(hwnd, icon);
+                if let (true, Some(b)) = (self.tray_shown, &self.on_break) {
+                    tray::set_tip(hwnd, Some(&format!("في {} من {}", label(&b.reason), hm(b.since_ms))));
+                }
+            }
             (false, true, _) => {
                 tray::remove(hwnd);
                 self.tray_shown = false;
@@ -136,6 +162,7 @@ impl App {
             self.refresh_user();
         }
         self.screenshot_schedule();
+        self.presence(hwnd, winfo::idle_seconds());
     }
 
     fn reload(&mut self, hwnd: HWND) {
@@ -213,6 +240,119 @@ impl App {
         });
     }
 
+    fn sid(&self) -> Option<String> {
+        self.user.as_ref().map(|u| u.sid.clone())
+    }
+
+    fn save_break(&self) {
+        let _ = match &self.on_break {
+            Some(b) => self.db.set("break", &serde_json::to_string(b).unwrap_or_default()),
+            None => self.db.delete("break"),
+        };
+    }
+
+    fn start_break(&mut self, hwnd: HWND, reason: &str) {
+        if self.on_break.is_some() {
+            return;
+        }
+        let now = raqeeb_core::now_ms();
+        self.event("break_start", serde_json::json!({ "reason": reason, "sid": self.sid() }));
+        self.on_break = Some(Break { since_ms: now, reason: reason.into() });
+        self.question = None; // the break explains what comes next
+        self.save_break();
+        if self.tray_shown {
+            tray::set_tip(hwnd, Some(&format!("في {} من {}", label(reason), hm(now))));
+            tray::balloon(hwnd, "بدأت الاستراحة", "لما ترجع دوس على النقطة الحمرا واختار «رجعت».");
+        }
+    }
+
+    /// `auto`: the policy's maximum ran out (nobody pressed «رجعت»)
+    fn end_break(&mut self, hwnd: HWND, auto: bool) {
+        let Some(b) = self.on_break.take() else { return };
+        let now = raqeeb_core::now_ms();
+        let end = b.end_ms(now, &self.settings);
+        self.event(
+            "break_end",
+            serde_json::json!({ "reason": b.reason, "from": iso(b.since_ms), "to": iso(end), "auto": auto, "sid": self.sid() }),
+        );
+        self.save_break();
+        if self.tray_shown {
+            tray::set_tip(hwnd, None);
+        }
+    }
+
+    fn answer(&mut self, reason: &str) {
+        let Some(q) = self.question.take() else { return };
+        self.event(
+            "away_explained",
+            serde_json::json!({ "from": iso(q.from_ms), "to": iso(q.to_ms), "reason": reason, "sid": self.sid() }),
+        );
+    }
+
+    /// Once a second: a forgotten break ends by itself; a return after a long gap gets its question.
+    fn presence(&mut self, hwnd: HWND, idle_seconds: u32) {
+        let now = raqeeb_core::now_ms();
+        if self.on_break.as_ref().is_some_and(|b| b.expired(now, &self.settings))
+            || (self.on_break.is_some() && !self.settings.break_button)
+        {
+            self.end_break(hwnd, true);
+        }
+        if self.question.as_ref().is_some_and(|q| now - q.to_ms > 8 * 3_600_000) {
+            self.question = None; // not answered the same day: the gap stays «خامل»
+        }
+        let q = self.away.observe(now, idle_seconds as i64 * 1000, self.locked, self.on_break.is_some(), &self.settings, local_of);
+        if let Some(q) = q {
+            if !self.tray_shown {
+                return; // no red dot, nowhere to answer
+            }
+            self.event("away_asked", serde_json::json!({ "from": iso(q.from_ms), "to": iso(q.to_ms), "sid": self.sid() }));
+            tray::balloon(
+                hwnd,
+                &format!("كنت فين من {} لـ {}؟", hm(q.from_ms), hm(q.to_ms)),
+                "دوس هنا أو على النقطة الحمرا جنب الساعة واختار: اجتماع، مكالمة شغل، شغل بعيد عن الجهاز…",
+            );
+            self.question = Some(q);
+        }
+    }
+
+    /// The red dot's menu, built fresh each time.
+    fn menu(&self) -> Vec<tray::Entry> {
+        use tray::Entry::*;
+        let mut m = vec![Title("رقيب — الجهاز ده عليه متابعة من الشركة".into()), Item(M_EXPLAIN, "إيه اللي بيتسجل؟".into())];
+        if let Some(q) = &self.question {
+            m.push(Line);
+            let mut items: Vec<tray::Entry> =
+                AWAY_REASONS.iter().enumerate().map(|(i, (_, l))| Item(M_AWAY + i as u32, (*l).into())).collect();
+            items.push(Line);
+            items.push(Item(M_FORGET, "مش عايز أقول".into()));
+            m.push(Sub(format!("كنت فين من {} لـ {}؟", hm(q.from_ms), hm(q.to_ms)), items));
+        }
+        if self.settings.break_button {
+            m.push(Line);
+            match &self.on_break {
+                Some(b) => m.push(Item(M_BACK, format!("رجعت (في {} من {})", label(&b.reason), hm(b.since_ms)))),
+                None => m.push(Sub(
+                    "ابدأ استراحة".into(),
+                    BREAK_REASONS.iter().enumerate().map(|(i, (_, l))| Item(M_BREAK + i as u32, (*l).into())).collect(),
+                )),
+            }
+        }
+        m
+    }
+
+    fn on_menu(&mut self, hwnd: HWND, id: u32) {
+        match id {
+            M_EXPLAIN => tray::explain(hwnd),
+            M_BACK => self.end_break(hwnd, false),
+            M_FORGET => self.question = None,
+            i if (M_BREAK..M_BREAK + BREAK_REASONS.len() as u32).contains(&i) => {
+                self.start_break(hwnd, BREAK_REASONS[(i - M_BREAK) as usize].0)
+            }
+            i if (M_AWAY..M_AWAY + AWAY_REASONS.len() as u32).contains(&i) => self.answer(AWAY_REASONS[(i - M_AWAY) as usize].0),
+            _ => {}
+        }
+    }
+
     fn finish(&mut self) {
         if let Some(row) = self.acc.flush() {
             let _ = self.db.push_minute(&row);
@@ -237,8 +377,17 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
         }
         tray::WM_TRAY => {
             let ev = (l.0 & 0xFFFF) as u32;
-            if ev == WM_LBUTTONUP || ev == WM_RBUTTONUP {
-                tray::explain(hwnd);
+            if ev == WM_LBUTTONUP || ev == WM_RBUTTONUP || ev == tray::NIN_BALLOONUSERCLICK {
+                // build the menu, then let go of the app while it is open (the menu runs its own message loop and the
+                // one-second timer must keep counting), then act on the choice
+                let mut entries = vec![];
+                with(&mut |app| entries = app.menu());
+                if !entries.is_empty() {
+                    let id = tray::menu(hwnd, &entries);
+                    if id != 0 {
+                        with(&mut |app| app.on_menu(hwnd, id));
+                    }
+                }
             }
             LRESULT(0)
         }
@@ -307,7 +456,15 @@ pub fn run() -> Result<(), String> {
             icon: tray::red_dot(32),
             tray_shown: false,
             hookless_seconds: 0,
+            on_break: None,
+            away: AwayTracker::new(),
+            question: None,
         };
+        // a break survives a restart of the collector (sign-out, update); one that ran out ends now
+        app.on_break = app.db.get("break").ok().flatten().and_then(|s| serde_json::from_str(&s).ok());
+        if app.on_break.as_ref().is_some_and(|b| b.expired(raqeeb_core::now_ms(), &app.settings)) {
+            app.end_break(hwnd, true);
+        }
         app.refresh_user();
         app.event(
             "collector_start",

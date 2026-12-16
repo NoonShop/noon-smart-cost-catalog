@@ -45,6 +45,8 @@ with sync_playwright() as pw:
     p.click(".stat:has-text('حركة مشبوهة')"); check(p.locator(".mon-card").count() == 1, "filter suspicious")
 
     check("⚠ 1 تنبيه" in p.inner_text(".mon-card:has-text('سارة يوسف')"), "open alert on the live card")
+    p.click(".stat:has-text('في استراحة')"); check(p.locator(".mon-card").count() == 1, "filter on a break")
+    check("صلاة من" in p.inner_text(".mon-card:has-text('منى حسن')"), "the break on the live card")
     check(p.locator(".nav-item:has-text('متابعة الأجهزة') .nav-count").inner_text() == "3", "sidebar alert count")
 
     # التنبيهات
@@ -73,6 +75,15 @@ with sync_playwright() as pw:
     check(p.locator(".mon-tl-m").count() > 300, "timeline minutes")
     box = p.locator(".mon-tl").bounding_box(); p.mouse.move(box["x"] + box["width"] * 0.3, box["y"] + 20); p.wait_for_timeout(100)
     check("EXCEL.EXE" in p.inner_text(".mon-tl-hover") or "chrome.exe" in p.inner_text(".mon-tl-hover"), "hover shows the minute")
+    # الاستراحات و«كنت فين؟»
+    check(p.locator(".mon-tl-m.mon-break").count() == 30 and p.locator(".mon-tl-m.mon-away").count() == 20, "break and away minutes on the timeline")
+    check("استراحة" in p.inner_text(".mon-legend") and "شغل بعيد عن الجهاز" in p.inner_text(".mon-legend"), "timeline legend")
+    check(p.locator(".mon-periods li").count() == 2, "two periods")
+    p.locator(".mon-periods li:has-text('اجتماع') button:has-text('مش مقبول')").click()
+    p.wait_for_selector(".mon-periods li.rejected:has-text('اجتماع')")
+    check(p.locator(".mon-tl-m.mon-away").count() == 0, "a refused meeting goes back to idle")
+    p.locator(".mon-periods li:has-text('اجتماع') button:has-text('مقبول')").click()
+    p.wait_for_function("document.querySelectorAll('.mon-tl-m.mon-away').length === 20")
     p.wait_for_selector(".mon-shot img")
     p.screenshot(path=f"{OUT}/m02_day.png", full_page=True)
     p.locator(".mon-shot").first.click(); p.wait_for_selector(".mon-viewer-body img")
@@ -131,6 +142,7 @@ with sync_playwright() as pw:
     p.click("button:has-text('حفظ')"); p.wait_for_selector(".alert-ok")
     p.click(".chip:has-text('قسم: المخزن')"); p.wait_for_selector(".mon-inherited")
     check(p.locator(".mon-policy-on input:checked").count() == 1, "group overrides one setting")
+    check(p.locator(".mon-policy:has-text('ابدأ استراحة')").count() == 1 and p.locator(".mon-policy:has-text('كنت فين؟')").count() == 1, "break settings")
     p.screenshot(path=f"{OUT}/m08_policies.png", full_page=True)
 
     # التقارير: الفريق ← موظف ← يوم
@@ -141,6 +153,7 @@ with sync_playwright() as pw:
     p.locator(".mon-chart-col").nth(3).hover()
     check("شغل" in p.inner_text(".mon-chart .mon-tl-hover"), "chart hover readout")
     check(p.locator("td:has-text('المخزن')").count() >= 1, "groups table")
+    check(p.locator(".mon-chart .mon-break").count() > 0 and "استراحة · بعيد" in p.inner_text(".mon-report-table thead"), "break and away in the report")
     with p.expect_download() as dl:
         p.click("button:has-text('Excel')")
     check(dl.value.suggested_filename.endswith(".xlsx"), "excel export")

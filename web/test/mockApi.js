@@ -1466,14 +1466,21 @@ const mon = (() => {
   const live = employees.map((e, i) => ({
     id: e.id, name: e.full_name, group: e.group, group_id: e.group_id, device: i < 5 ? `PC-0${i + 1}` : null, device_id: `d-${i + 1}`, agent_version: '1.0.0',
     online: i < 4, last_seen: i < 4 ? new Date().toISOString() : at(today, '08:10'), state: states[i], app: apps[i][0], title: apps[i][1], today: summary(i), last_shot: null,
+    on_break: null,
   }))
+  // منى in a prayer break (database 0080)
+  Object.assign(live[1], { state: 'break', app: null, title: null, on_break: { since: new Date(Date.now() - 12 * 60000).toISOString(), reason: 'prayer', label: 'صلاة' } })
   const minutes = []
   for (let m = 9 * 60 + 5; m < 15 * 60 + 40; m++) {
-    const st = m >= 13 * 60 && m < 13 * 60 + 30 ? 'locked' : m >= 11 * 60 + 10 && m < 11 * 60 + 57 ? 'suspicious' : (m % 37) < 5 ? 'idle' : 'active'
-    if (m >= 12 * 60 + 15 && m < 12 * 60 + 25) continue
-    const a = st === 'locked' ? [null, null] : m % 90 < 50 ? ['EXCEL.EXE', 'تقرير المبيعات.xlsx'] : ['chrome.exe', 'Noon Seller Center — Orders']
+    const st = m >= 12 * 60 + 15 && m < 12 * 60 + 45 ? 'break' : m >= 14 * 60 && m < 14 * 60 + 20 ? 'away'
+      : m >= 13 * 60 && m < 13 * 60 + 30 ? 'locked' : m >= 11 * 60 + 10 && m < 11 * 60 + 57 ? 'suspicious' : (m % 37) < 5 ? 'idle' : 'active'
+    const a = st === 'locked' || (st === 'break' && m < 12 * 60 + 25) ? [null, null] : m % 90 < 50 ? ['EXCEL.EXE', 'تقرير المبيعات.xlsx'] : ['chrome.exe', 'Noon Seller Center — Orders']
     minutes.push([at(today, `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`), st, ...a])
   }
+  const periods = [
+    { id: 1, kind: 'break', reason: 'lunch', label: 'غدا', source: 'button', from: at(today, '12:15'), to: at(today, '12:45'), auto_ended: false, minutes: 30, rejected: false, reviewed_by: null },
+    { id: 2, kind: 'away', reason: 'meeting', label: 'اجتماع', source: 'asked', from: at(today, '14:00'), to: at(today, '14:20'), auto_ended: false, minutes: 20, rejected: false, reviewed_by: null },
+  ]
   const shots = Array.from({ length: 9 }, (_, i) => ({
     id: `00000000-0000-0000-0000-0000000005${String(10 + i)}`, at: at(today, `${String(9 + i % 7).padStart(2, '0')}:${String(10 + i * 4).padStart(2, '0')}`),
     employee_id: 4, employee: 'سارة يوسف', w: 1280, h: 720, black: false, same_as_before: i === 4, app: i % 2 ? 'chrome.exe' : 'EXCEL.EXE', title: 'Noon', state: i === 4 ? 'suspicious' : 'active',
@@ -1489,7 +1496,8 @@ const mon = (() => {
   }))
   const levels = [{ scope: 'company', group_id: null, employee_id: null, updated_at: '2026-12-10T08:00:00Z', settings: {
     screenshots_per_hour: 6, screenshot_max_width: 1280, screenshot_quality: 60, screenshot_blur: false, screenshots_outside_hours: false, idle_after_seconds: 180,
-    track_titles: true, heartbeat_seconds: 60, upload_seconds: 300, work_days: [0, 1, 2, 3, 4, 6], work_start: '09:00', work_end: '17:00', timezone: 'Africa/Cairo', tray_icon: true, screenshot_keep_days: 90 } },
+    track_titles: true, heartbeat_seconds: 60, upload_seconds: 300, work_days: [0, 1, 2, 3, 4, 6], work_start: '09:00', work_end: '17:00', timezone: 'Africa/Cairo', tray_icon: true, screenshot_keep_days: 90,
+    break_button: true, break_max_minutes: 60, ask_away: true, ask_away_minutes: 10 } },
   { scope: 'group', group_id: 2, employee_id: null, updated_at: '2026-12-11T08:00:00Z', settings: { screenshots_per_hour: 2 } }]
   const releases = [{ version: '1.0.1', ring: 'pilot', rollout_percent: 100, yanked: false, notes: 'تحسين استهلاك الذاكرة', created_at: '2026-12-15T10:00:00Z', size: 6291456, devices: 1 },
     { version: '1.0.0', ring: 'stable', rollout_percent: 100, yanked: false, notes: null, created_at: '2026-12-10T10:00:00Z', size: 6188000, devices: 4 }]
@@ -1512,7 +1520,7 @@ const mon = (() => {
     ['collector_unstable', 'جامع البيانات بيقف كتير', true, 'low', { min_count: 5 }], ['late_start', 'تأخير في بداية اليوم', false, 'low', { grace_minutes: 15 }],
     ['idle_long', 'خمول طويل وقت الشغل', false, 'low', { min_minutes: 45 }]]
     .map(([kind, label, enabled, severity, params]) => ({ kind, label, enabled, severity, params, open: alerts.filter((a) => a.kind === kind && a.status === 'open').length }))
-  return { today, groups, employees, live, minutes, shots, devices, levels, releases, audit, alerts, rules }
+  return { today, groups, employees, live, minutes, periods, shots, devices, levels, releases, audit, alerts, rules }
 })()
 const shotSvg = (id) => `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"><rect width="1280" height="720" fill="#dfe6f1"/><rect width="1280" height="48" fill="#2b5797"/><rect x="40" y="90" width="760" height="560" fill="#fff"/><g fill="#c8d1de">${Array.from({ length: 14 }, (_, i) => `<rect x="60" y="${110 + i * 38}" width="${300 + ((i * 97 + id.length * 13) % 420)}" height="18"/>`).join('')}</g><rect x="840" y="90" width="400" height="300" fill="#fff"/><text x="860" y="140" font-size="28" fill="#2b5797">${id.slice(-3)}</text></svg>`)}`
 export const monitor = {
@@ -1523,12 +1531,18 @@ export const monitor = {
     return delay({
       employee: { id: e.id, name: e.full_name, group: e.group, code: e.code }, day: d || mon.today,
       shift: { start: '09:00', end: '17:00', work_day: true },
-      summary: has ? { first: mon.minutes[0][0], last: mon.minutes[mon.minutes.length - 1][0], work: mon.minutes.filter((m) => m[1] === 'active').length, idle: mon.minutes.filter((m) => m[1] === 'idle').length, locked: 30, suspicious: 47, online: mon.minutes.length, activity: 71 } : { work: 0, idle: 0, locked: 0, suspicious: 0, online: 0 },
-      minutes: has ? mon.minutes : [],
+      summary: has ? { first: mon.minutes[0][0], last: mon.minutes[mon.minutes.length - 1][0], work: mon.minutes.filter((m) => m[1] === 'active').length, idle: mon.minutes.filter((m) => m[1] === 'idle').length, locked: 30, suspicious: 47,
+        break: mon.minutes.filter((m) => m[1] === 'break').length, away: mon.minutes.filter((m) => m[1] === 'away').length, online: mon.minutes.length - 10, activity: 71 } : { work: 0, idle: 0, locked: 0, suspicious: 0, break: 0, away: 0, online: 0 },
+      minutes: has ? mon.minutes.map((m) => (mon.periods.find((p) => p.rejected && m[1] === (p.kind === 'away' ? 'away' : 'break') && m[0] >= p.from && m[0] < p.to) ? [m[0], 'idle', m[2], m[3]] : m)) : [],
+      periods: has ? mon.periods : [],
       apps: has ? [{ app: 'EXCEL.EXE', minutes: 170 }, { app: 'chrome.exe', minutes: 120 }, { app: 'WhatsApp.exe', minutes: 14 }] : [],
       events: has ? [{ at: mon.minutes[0][0], kind: 'logon', data: {} }, { at: mon.minutes[130][0], kind: 'collector_hung', data: {} }, { at: mon.minutes[200][0], kind: 'guard_started_service', data: {} }] : [],
       screenshots: ls.getItem('mockNoShots') ? null : has ? mon.shots.slice(0, 6) : [],
     })
+  },
+  reviewPeriod: (id, rejected) => {
+    Object.assign(mon.periods.find((p) => p.id === id), { rejected, reviewed_by: rejected ? 'Osama' : null })
+    return delay(null)
   },
   screenshots: (e) => delay(mon.shots.filter((s) => !e || s.employee_id === Number(e))),
   attendance: (from, to) => {
@@ -1540,6 +1554,7 @@ export const monitor = {
         const s = !wd || absent ? null : mon.live[Math.min(i, 3)].today
         out.push({ employee_id: e.id, name: e.full_name, group: e.group, day, work_day: wd, shift_start: '09:00', shift_end: '17:00',
           first: s?.first || null, last: s?.last || null, work: s?.work || 0, idle: s?.idle || 0, locked: s?.locked || 0, suspicious: s?.suspicious || 0,
+          break: s ? 30 + (i % 3) * 10 : 0, away: s && i === 0 ? 20 : 0,
           activity: s?.activity ?? null, late: s ? (i === 2 ? 34 : 5) : null, absent })
       })
     }
@@ -1556,7 +1571,7 @@ export const monitor = {
       const late = present.filter((r) => r.late > 15)
       return { id: e.id, name: e.full_name, group_id: e.group_id, group: e.group, work_days: rs.filter((r) => r.work_day).length, present: present.length,
         absent: rs.filter((r) => r.absent).length, late_days: late.length, late_minutes: sum(late, 'late'), work: sum(rs, 'work'), idle: sum(rs, 'idle'),
-        locked: sum(rs, 'locked'), suspicious: sum(rs, 'suspicious'), activity: act(rs), avg_day: present.length ? Math.round(sum(rs, 'work') / present.length) : null,
+        locked: sum(rs, 'locked'), suspicious: sum(rs, 'suspicious'), break: sum(rs, 'break'), away: sum(rs, 'away'), activity: act(rs), avg_day: present.length ? Math.round(sum(rs, 'work') / present.length) : null,
         avg_start: present.length ? ['08:58', '09:04', '09:34', '09:01'][i % 4] : null, avg_end: present.length ? ['17:05', '16:52', '17:40', '17:10'][i % 4] : null,
         apps: present.length ? [{ app: 'EXCEL.EXE', minutes: Math.round(sum(rs, 'work') * 0.45) }, { app: 'chrome.exe', minutes: Math.round(sum(rs, 'work') * 0.3) }, { app: 'WhatsApp.exe', minutes: Math.round(sum(rs, 'work') * 0.05) }] : [],
         alerts: { high: e.id === 4 ? 2 : 0, medium: e.id === 3 ? 3 : e.id === 5 ? 1 : 0, low: 0, dismissed: e.id === 3 ? 1 : 0 } }
@@ -1567,10 +1582,10 @@ export const monitor = {
     })
     const days = [...new Set(rows.map((r) => r.day))].map((day) => {
       const rs = rows.filter((r) => r.day === day)
-      return { day, work_day: rs[0].work_day, present: rs.filter((r) => r.first).length, absent: rs.filter((r) => r.absent).length, work: sum(rs, 'work'), idle: sum(rs, 'idle'), suspicious: sum(rs, 'suspicious') }
+      return { day, work_day: rs[0].work_day, present: rs.filter((r) => r.first).length, absent: rs.filter((r) => r.absent).length, work: sum(rs, 'work'), idle: sum(rs, 'idle'), suspicious: sum(rs, 'suspicious'), break: sum(rs, 'break'), away: sum(rs, 'away') }
     })
     const detail = employeeId ? rows.map((r) => ({ day: r.day, work_day: r.work_day, shift_start: r.shift_start, first: r.first, last: r.last, work: r.work, idle: r.idle,
-      locked: r.locked, suspicious: r.suspicious, activity: r.activity, late: r.late, absent: r.absent, alerts: r.suspicious ? 1 : 0 })) : null
+      locked: r.locked, suspicious: r.suspicious, break: r.break, away: r.away, activity: r.activity, late: r.late, absent: r.absent, alerts: r.suspicious ? 1 : 0 })) : null
     return delay({ from, to, employees: emps, groups, days, detail })
   },
   apps: () => delay([{ app: 'EXCEL.EXE', minutes: 1260, employees: 4, titles: ['تقرير المبيعات.xlsx', 'المخزون.xlsx'] }, { app: 'chrome.exe', minutes: 940, employees: 5, titles: ['Noon Seller Center — Orders', 'Odoo'] },

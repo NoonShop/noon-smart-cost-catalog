@@ -3,6 +3,8 @@
 .mon-idle { --st: #e7b416; }
 .mon-suspicious { --st: #d9534f; }
 .mon-locked { --st: #8c929c; }
+.mon-break { --st: #5b8def; }
+.mon-away { --st: #9b7be0; }
 .mon-offline, .mon-no_device { --st: #c9ced8; }
 .mon-none { --st: #eef0f3; box-shadow: inset 0 0 0 1px var(--line); }
 .mon-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--st, #c9ced8); margin-inline-end: .35rem; vertical-align: .05em; }
@@ -26,6 +28,7 @@
 .mon-card-idle { --st: #e7b416; }
 .mon-card-suspicious { --st: #d9534f; background: #fffafa; }
 .mon-card-locked { --st: #8c929c; }
+.mon-card-break { --st: #5b8def; }
 .mon-card-offline, .mon-card-no_device { --st: #c9ced8; opacity: .8; }
 .mon-card-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
 .mon-card-head b { font-size: 1rem; }
@@ -168,3 +171,11 @@
 .mon-logs { grid-column: 1 / -1; }
 .mon-log-view { margin-top: .6rem; }
 .mon-log-view pre { max-height: 420px; overflow: auto; background: #0f1720; color: #d7e0ea; padding: .8rem; border-radius: 8px; font-size: .78rem; line-height: 1.45; white-space: pre-wrap; word-break: break-all; text-align: left; }
+
+/* ---------- الاستراحات و«كنت فين؟» (database 0080) ---------- */
+.mon-periods { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .4rem; }
+.mon-periods li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: var(--radius); }
+.mon-periods li.rejected { background: #fdf6f5; }
+.mon-periods li.rejected .mon-period-what { text-decoration: line-through; color: var(--muted); }
+.mon-periods .mon-period-what { flex: 1; min-width: 10rem; }
+.mon-card-break-note { color: #3b6fd6; }

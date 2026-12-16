@@ -2,6 +2,7 @@
 //!
 //! * [`protocol`] — the wire format and the Ed25519 request signature shared with `supabase/functions/agent`.
 //! * [`api`]      — a small blocking HTTPS client for the agent routes (keeps the server's clock offset).
+//! * [`presence`] — breaks and «كنت فين؟» (time away from the PC, in the employee's own words).
 //! * [`policy`]   — the settings the server sends, work hours and the random screenshot plan.
 //! * [`minute`]   — turns second-by-second samples and input counts into one row per minute.
 //! * [`outbox`]   — the SQLite queue both agent processes share (minutes, events, screenshots, state, control).
@@ -15,6 +16,7 @@ pub mod imaging;
 pub mod minute;
 pub mod outbox;
 pub mod policy;
+pub mod presence;
 pub mod protocol;
 pub mod update;
 

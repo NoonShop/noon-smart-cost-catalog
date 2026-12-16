@@ -596,6 +596,7 @@ const rpc = async (fn, args) => check(await sb.rpc(fn, args))
 export const monitor = {
   live: () => rpc('monitor_live'),
   day: (employeeId, day = null) => rpc('monitor_day', { p_employee: employeeId, p_day: day }),
+  reviewPeriod: (id, rejected) => rpc('monitor_period_review', { p_id: id, p_rejected: rejected }),
   screenshots: (employeeId = null, day = null, limit = 120) =>
     rpc('monitor_screenshots', { p_employee: employeeId, p_day: day, p_limit: limit }),
   attendance: (from, to, groupId = null) => rpc('monitor_attendance', { p_from: from, p_to: to, p_group: groupId }),
