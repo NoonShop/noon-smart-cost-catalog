@@ -9,7 +9,7 @@ const pubB64 = btoa(String.fromCharCode(...pub));
 const WEBP = new Uint8Array([0x52, 0x49, 0x46, 0x46, 4, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 1, 2, 3, 4]);
 
 function deps(over: Partial<Deps> = {}) {
-  const calls = { rpc: [] as [string, Record<string, unknown>][], uploads: [] as string[] };
+  const calls = { rpc: [] as [string, Record<string, unknown>][], uploads: [] as string[], removed: [] as string[] };
   const d: Deps = {
     rpc: async (fn, args) => {
       calls.rpc.push([fn, args]);
@@ -20,6 +20,7 @@ function deps(over: Partial<Deps> = {}) {
       return { data: { fn }, error: null };
     },
     upload: async (path) => { calls.uploads.push(path); },
+    remove: async (paths) => { calls.removed.push(...paths); },
     fetchRelease: async () => new Response(new Uint8Array([1, 2, 3]), { headers: { "content-length": "3" } }),
     ...over,
   };
@@ -75,6 +76,33 @@ Deno.test("heartbeat: good signature → rpc with device, nonce, time, ip", asyn
   assertEquals(args.p_device, DEVICE);
   assertEquals(args.p_ip, "41.1.1.1");
   assertEquals(args.p_body, { agent_version: "1.0.0" });
+});
+
+Deno.test("heartbeat: retention paths are deleted, confirmed and never sent to the PC", async () => {
+  let seen: [string, Record<string, unknown>][] = [];
+  const purging = (over: Partial<Deps> = {}) => deps({
+    rpc: async (fn, args) => {
+      seen.push([fn, args]);
+      if (fn === "agent_key") return { data: pubB64, error: null };
+      if (fn === "agent_heartbeat") return { data: { server_time: 1, commands: [], purge: ["a/1.webp", "a/2.webp"] }, error: null };
+      return { data: 2, error: null };
+    },
+    ...over,
+  });
+  const { d, calls } = purging();
+  const res = await handle(await signed("heartbeat", "{}"), d);
+  assertEquals(res.status, 200);
+  const out = await res.json();
+  assertEquals(out.data, { server_time: 1, commands: [] });
+  assertEquals(calls.removed, ["a/1.webp", "a/2.webp"]);
+  assertEquals(seen.at(-1), ["agent_purge_done", { p_paths: ["a/1.webp", "a/2.webp"] }]);
+
+  // storage down: the heartbeat still answers, nothing is confirmed
+  seen = [];
+  const { d: d2 } = purging({ remove: async () => { throw new Error("down"); } });
+  const res2 = await handle(await signed("heartbeat", "{}"), d2);
+  assertEquals(res2.status, 200);
+  ok(!seen.some(([fn]) => fn === "agent_purge_done"));
 });
 
 Deno.test("a changed body, an unknown device or missing headers are refused", async () => {

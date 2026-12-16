@@ -87,8 +87,20 @@ export const COMMAND = {
   resend_config: 'إعادة إرسال الإعدادات',
   restart_collector: 'إعادة تشغيل جامع البيانات',
   update_now: 'تحديث دلوقتي',
+  upload_logs: 'ابعت السجلات',
   uninstall: 'إزالة البرنامج',
 }
+
+/** what the agent costs the PC: service + collector (heartbeat `health`, database 0079) */
+export function agentCost(h) {
+  if (!h || h.svc_mb === undefined || h.svc_mb === null) return null
+  const mem = Math.round(((h.svc_mb || 0) + (h.col_mb || 0)) * 10) / 10
+  const cpu = h.svc_cpu === undefined || h.svc_cpu === null ? null : Math.round(((h.svc_cpu || 0) + (h.col_cpu || 0)) * 10) / 10
+  return { mem, cpu }
+}
+/** the pilot's promise: under ~60 MB and ~2 % CPU on an old PC */
+export const costTone = (mem, cpu) => (mem > 120 || cpu > 5 ? 'bad' : mem > 60 || cpu > 2 ? 'warn' : 'ok')
+export const mbText = (mb) => (mb === null || mb === undefined ? '—' : mb >= 1024 ? `${Math.round(mb / 102.4) / 10} جيجا` : `${Math.round(mb)} ميجا`)
 
 /** a screenshot fetched with the viewer's token (an object URL, freed on unmount) */
 export function useShot(id, full = false, enabled = true) {

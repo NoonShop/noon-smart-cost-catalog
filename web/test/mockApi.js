@@ -1482,11 +1482,14 @@ const mon = (() => {
     id: `d-${i + 1}`, hostname: `PC-0${i + 1}`, employee_id: e.id, employee: e.full_name, group: e.group, os: 'Windows 10 Pro 22H2 (x64)', agent_version: '1.0.0',
     status: 'active', ring: i === 0 ? 'pilot' : 'stable', enrolled_at: '2026-12-10T08:00:00Z', last_seen_at: live[i].last_seen, online: i < 4,
     clock_skew_ms: i === 2 ? 420000 : 800, config_ok: i !== 1, last_ip: '41.33.0.1',
+    health: i === 4 ? null : { svc_mb: 6.1 + i, svc_cpu: 0.1, col_mb: i === 3 ? 71.5 : 11.2 + i, col_cpu: i === 3 ? 2.6 : 0.3, ram_mb: 4096, ram_free_mb: 820 - i * 100, disk_free_mb: 41000, queue_mb: 0.4, cores: 2 },
+    health_at: i === 4 ? null : '2026-12-16T09:00:00Z',
+    health_7d: i === 4 ? null : { mem_avg: 17.9 + i, mem_max: i === 3 ? 84 : 21 + i, cpu_avg: i === 3 ? 2.4 : 0.4, cpu_max: i === 3 ? 6.5 : 1.2 },
     users: [{ win_sid: `S-1-5-21-1000-${i}`, win_name: `PC-0${i + 1}\\user`, employee_id: null, last_seen: '2026-12-16T08:00:00Z' }],
   }))
   const levels = [{ scope: 'company', group_id: null, employee_id: null, updated_at: '2026-12-10T08:00:00Z', settings: {
     screenshots_per_hour: 6, screenshot_max_width: 1280, screenshot_quality: 60, screenshot_blur: false, screenshots_outside_hours: false, idle_after_seconds: 180,
-    track_titles: true, heartbeat_seconds: 60, upload_seconds: 300, work_days: [0, 1, 2, 3, 4, 6], work_start: '09:00', work_end: '17:00', timezone: 'Africa/Cairo', tray_icon: true } },
+    track_titles: true, heartbeat_seconds: 60, upload_seconds: 300, work_days: [0, 1, 2, 3, 4, 6], work_start: '09:00', work_end: '17:00', timezone: 'Africa/Cairo', tray_icon: true, screenshot_keep_days: 90 } },
   { scope: 'group', group_id: 2, employee_id: null, updated_at: '2026-12-11T08:00:00Z', settings: { screenshots_per_hour: 2 } }]
   const releases = [{ version: '1.0.1', ring: 'pilot', rollout_percent: 100, yanked: false, notes: 'تحسين استهلاك الذاكرة', created_at: '2026-12-15T10:00:00Z', size: 6291456, devices: 1 },
     { version: '1.0.0', ring: 'stable', rollout_percent: 100, yanked: false, notes: null, created_at: '2026-12-10T10:00:00Z', size: 6188000, devices: 4 }]
@@ -1575,7 +1578,12 @@ export const monitor = {
   devices: () => delay(mon.devices),
   device: (id) => delay({ device: mon.devices.find((d) => d.id === id), events: [{ at: '2026-12-16T07:00:00Z', kind: 'update_ok', data: {} }, { at: '2026-12-15T07:00:00Z', kind: 'service_reenabled', data: {} }],
     commands: [{ id: 1, kind: 'screenshot_now', created_at: '2026-12-16T08:00:00Z', by: 'Osama', delivered_at: '2026-12-16T08:01:00Z', done_at: '2026-12-16T08:01:00Z', ok: true, result: null }],
-    queue: { batches_7d: 1820, rejected_7d: 0 } }),
+    queue: { batches_7d: 1820, rejected_7d: 0 },
+    health_days: [0, 1, 2].map((k) => ({ day: `2026-12-${16 - k}`, samples: 480, mem_avg: 17.6 + k, mem_max: 21.4 + k, cpu_avg: 0.4, cpu_max: 1.1 + k, ram_mb: 4096, ram_free_min: 700, disk_free_mb: 41000, queue_mb_max: 1.2 })),
+    logs: [{ id: 3, at: '2026-12-16T09:10:00Z', files: { 'service.log': 2400, 'collector-1.log': 1800 } }] }),
+  deviceLog: (id) => delay({ id, device_id: 'd-1', at: '2026-12-16T09:10:00Z', files: {
+    'service.log': '2026-12-16 09:00:01 INFO  service 1.0.1 starting; server https://system.usamaselim.com/functions/v1/agent; enrolled: true\n2026-12-16 09:00:02 INFO  collector started in session 1 (pid 4120)\n',
+    'collector-1.log': '2026-12-16 09:00:03 INFO  collector 1.0.1 started in session 1\n' } }),
   employees: () => delay(mon.employees),
   groups: () => delay(mon.groups),
   people: () => delay(users.map((u) => ({ id: u.id, name: u.full_name, role: u.role, can_view_group: u.role === 'admin' }))),

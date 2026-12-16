@@ -4,6 +4,7 @@
 pub mod logger;
 pub mod process;
 pub mod system;
+pub mod usage;
 
 use std::path::PathBuf;
 

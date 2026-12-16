@@ -4,6 +4,7 @@
 use crate::collector::CollectorWatch;
 use crate::updater::{self, Outcome};
 use raqeeb_core::api::{Api, ApiError};
+use raqeeb_core::health::{mb, tail, CpuMeter, Health};
 use raqeeb_core::outbox::Outbox;
 use raqeeb_core::policy::Settings;
 use raqeeb_core::protocol::{CommandResult, DeviceKey, HeartbeatBody};
@@ -39,6 +40,32 @@ pub struct Worker {
     reached_server: bool,
     force_update: bool,
     failures: u32,
+    svc_cpu: CpuMeter,
+    col_cpu: CpuMeter,
+    col_pid: Option<u32>,
+    logs: Option<serde_json::Value>,
+}
+
+const LOG_TAIL: usize = 64 * 1024;
+
+/// The newest log files (service, collector, guard, the last update's msiexec log), each cut to its last 64 KB.
+fn read_logs() -> serde_json::Map<String, serde_json::Value> {
+    let mut files: Vec<(std::time::SystemTime, std::path::PathBuf)> = std::fs::read_dir(raqeeb_win::logs_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "log"))
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .collect();
+    files.sort_by_key(|f| std::cmp::Reverse(f.0));
+    let mut out = serde_json::Map::new();
+    for (_, path) in files.into_iter().take(6) {
+        if let Ok(bytes) = std::fs::read(&path) {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            out.insert(name, serde_json::Value::String(tail(&bytes, LOG_TAIL)));
+        }
+    }
+    out
 }
 
 fn open_db() -> Outbox {
@@ -94,6 +121,10 @@ impl Worker {
             reached_server: false,
             force_update: false,
             failures: 0,
+            svc_cpu: CpuMeter::default(),
+            col_cpu: CpuMeter::default(),
+            col_pid: None,
+            logs: None,
         }
     }
 
@@ -149,9 +180,11 @@ impl Worker {
         self.event(why, serde_json::json!({ "version": VERSION }));
         self.collector.stop(why);
         // one last quick heartbeat so the server knows this was a clean stop, not a pulled cable
-        if let Some(id) = &self.id {
+        if self.id.is_some() {
             let body = self.heartbeat_body();
-            let _ = self.api.heartbeat(&id.device, &id.key, &body);
+            if let Some(id) = &self.id {
+                let _ = self.api.heartbeat(&id.device, &id.key, &body);
+            }
         }
     }
 
@@ -227,7 +260,35 @@ impl Worker {
         let _ = self.db.push_control("reload_config", &serde_json::json!({}));
     }
 
-    fn heartbeat_body(&self) -> HeartbeatBody {
+    fn health(&mut self) -> Health {
+        let now = now_ms();
+        let cores = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(1);
+        let mut h = Health { cores, ..Default::default() };
+        if let Some(u) = raqeeb_win::usage::this_process() {
+            h.svc_mb = Some(mb(u.memory_bytes));
+            h.svc_cpu = self.svc_cpu.sample(now, u.cpu_ms, cores);
+        }
+        if self.collector.pid() != self.col_pid {
+            self.col_pid = self.collector.pid();
+            self.col_cpu.reset(); // a new collector process: its CPU counter starts again
+        }
+        if let Some(u) = self.collector.usage() {
+            h.col_mb = Some(mb(u.memory_bytes));
+            h.col_cpu = self.col_cpu.sample(now, u.cpu_ms, cores);
+        }
+        if let Some((total, free)) = raqeeb_win::usage::memory() {
+            h.ram_mb = Some((total / 1_048_576) as u32);
+            h.ram_free_mb = Some((free / 1_048_576) as u32);
+        }
+        h.disk_free_mb = raqeeb_win::usage::disk_free(&raqeeb_win::data_dir()).map(|b| b / 1_048_576);
+        let db = raqeeb_win::db_path();
+        let queue: u64 = [db.clone(), db.with_extension("db-wal")].iter().filter_map(|p| std::fs::metadata(p).ok()).map(|m| m.len()).sum();
+        h.queue_mb = Some(mb(queue));
+        h
+    }
+
+    fn heartbeat_body(&mut self) -> HeartbeatBody {
+        let health = Some(self.health());
         let (queue_minutes, queue_shots) = self.db.counts().unwrap_or((0, 0));
         let session = system::active_console_session()
             .and_then(|s| system::session_user(s).map(|u| serde_json::json!({ "id": s, "sid": u.sid, "user": u.name })));
@@ -243,12 +304,17 @@ impl Worker {
             queue_shots,
             session,
             done_commands: self.done.clone(),
+            health,
+            logs: self.logs.clone(),
         }
     }
 
     fn heartbeat(&mut self) -> bool {
-        let Some(id) = &self.id else { return false };
+        if self.id.is_none() {
+            return false;
+        }
         let body = self.heartbeat_body();
+        let Some(id) = &self.id else { return false };
         let reply = match self.api.heartbeat(&id.device, &id.key, &body) {
             Ok(r) => r,
             Err(e) => {
@@ -258,8 +324,9 @@ impl Worker {
         };
         self.reached_server = true;
         let _ = self.db.set("last_ok_ms", &now_ms().to_string());
-        // the server has the results now
+        // the server has the results (and the logs) now
         self.done.clear();
+        self.logs = None;
         let _ = self.db.delete("done_commands");
 
         if self.db.get("config_version").ok().flatten().as_deref() != Some(reply.config_version.as_str()) {
@@ -273,7 +340,7 @@ impl Worker {
             }
         }
         for c in reply.commands {
-            let result = self.command(&c.kind);
+            let result = self.command(c.id, &c.kind);
             log::info!("command {} {}: {:?}", c.id, c.kind, result);
             self.done.push(CommandResult { id: c.id, ok: result.is_ok(), result: Some(result.unwrap_or_else(|e| e)) });
             if c.kind == "uninstall" {
@@ -307,8 +374,15 @@ impl Worker {
         }
     }
 
-    fn command(&mut self, kind: &str) -> Result<String, String> {
+    fn command(&mut self, id: i64, kind: &str) -> Result<String, String> {
         match kind {
+            "upload_logs" => {
+                let files = read_logs();
+                let n = files.len();
+                self.logs = Some(serde_json::json!({ "command": id, "files": files }));
+                self.next_heartbeat_ms = now_ms() + 2_000; // goes with the next heartbeat, in a moment
+                Ok(format!("{n} file(s)"))
+            }
             "screenshot_now" => {
                 self.db.push_control("screenshot_now", &serde_json::json!({})).map_err(|e| e.to_string())?;
                 self.next_upload_ms = now_ms() + 15_000;

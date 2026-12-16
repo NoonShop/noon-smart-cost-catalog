@@ -632,6 +632,8 @@ export const monitor = {
   setAlertRule: (kind, enabled, severity, params) =>
     rpc('monitor_alert_rule_set', { p_kind: kind, p_enabled: enabled, p_severity: severity, p_params: params }),
   scanNow: () => rpc('monitor_scan_now'),
+  /** the logs a PC uploaded after «ابعت السجلات» (managers; opening is audited) */
+  deviceLog: (id) => rpc('monitor_device_log', { p_id: id }),
   /** «التقارير» (0078): team totals + per group + per day; with an employee also per-day detail. ≤ 93 days. */
   report: (from, to, groupId = null, employeeId = null) =>
     rpc('monitor_report', { p_from: from, p_to: to, p_group: groupId, p_employee: employeeId }),

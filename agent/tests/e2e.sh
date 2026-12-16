@@ -37,3 +37,4 @@ echo '--- in the database ---'
 "${PSQL[@]}" -At -c "select 'events', string_agg(kind, ',' order by kind) from monitor.events"
 "${PSQL[@]}" -At -c "select 'screenshots stored', count(*) from monitor.screenshots where stored"
 "${PSQL[@]}" -At -c "select 'windows users', string_agg(win_name, ',') from monitor.device_users"
+"${PSQL[@]}" -At -c "select 'agent memory (MB)', max(mem_mb_max) from monitor.device_health_daily"

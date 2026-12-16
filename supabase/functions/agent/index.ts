@@ -33,6 +33,10 @@ Deno.serve((req) =>
       const { error } = await db.storage.from(BUCKET).upload(path, bytes, { contentType: "image/webp", upsert: true });
       if (error) throw new Error(error.message);
     },
+    async remove(paths) {
+      const { error } = await db.storage.from(BUCKET).remove(paths);
+      if (error) throw new Error(error.message);
+    },
     fetchRelease(releaseUrl) {
       const u = new URL(releaseUrl);
       const headers: Record<string, string> = {};

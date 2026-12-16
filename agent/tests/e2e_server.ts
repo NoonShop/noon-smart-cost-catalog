@@ -44,6 +44,10 @@ Deno.serve({ port: Number(Deno.env.get("E2E_PORT") ?? "8787"), onListen: () => c
       console.log(`stored ${path} (${bytes.length} bytes)`);
       return Promise.resolve();
     },
+    remove(paths) {
+      console.log(`retention removed ${paths.length} file(s)`);
+      return Promise.resolve();
+    },
     fetchRelease: () => Promise.resolve(new Response("no releases in e2e", { status: 404 })),
   })
 );

@@ -21,6 +21,8 @@ export interface Deps {
   rpc(fn: string, args: Record<string, unknown>): Promise<{ data: unknown; error: RpcError | null }>;
   /** Puts the screenshot in the private bucket (overwrites: a retry is the same file). */
   upload(path: string, bytes: Bytes): Promise<void>;
+  /** Deletes old screenshots from the bucket (retention, database 0079). */
+  remove(paths: string[]): Promise<void>;
   /** Fetches a release file (GitHub release assets need the server's token; the agent never sees it). */
   fetchRelease(url: string): Promise<Response>;
 }
@@ -156,8 +158,22 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   };
 
   switch (route) {
-    case "heartbeat":
-      return call("agent_heartbeat", { p_ip: clientIp(req), p_body: parsed });
+    case "heartbeat": {
+      const { data, error } = await deps.rpc("agent_heartbeat", { ...auth, p_ip: clientIp(req), p_body: parsed });
+      if (error) return fail(statusFor(error), error.message);
+      // retention work the database hands out now and then: never shown to the PC, never fails the heartbeat
+      const { purge, ...reply } = (data ?? {}) as Record<string, unknown>;
+      if (Array.isArray(purge) && purge.length) {
+        const paths = purge.filter((p): p is string => typeof p === "string");
+        try {
+          await deps.remove(paths);
+          await deps.rpc("agent_purge_done", { p_paths: paths });
+        } catch (e) {
+          console.error(`retention: ${(e as Error).message}`); // the same files come back in 10 minutes
+        }
+      }
+      return json(200, { ok: true, data: reply });
+    }
     case "config":
       return call("agent_config", {});
     case "update":

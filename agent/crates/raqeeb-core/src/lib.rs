@@ -6,9 +6,11 @@
 //! * [`minute`]   — turns second-by-second samples and input counts into one row per minute.
 //! * [`outbox`]   — the SQLite queue both agent processes share (minutes, events, screenshots, state, control).
 //! * [`update`]   — version order, release verification, and the guard's rollback decision.
+//! * [`health`]   — what the agent costs the PC (memory, CPU), and log tails for the dashboard.
 //! * [`imaging`]  — downscale / blur / perceptual hash / black-frame check for screenshots.
 
 pub mod api;
+pub mod health;
 pub mod imaging;
 pub mod minute;
 pub mod outbox;

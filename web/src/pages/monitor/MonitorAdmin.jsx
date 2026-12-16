@@ -3,7 +3,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { monitor } from '@api'
 import { useLoad, Loading, ErrorBox, Empty, Notice, go } from '../../ui.jsx'
 import { dateTime, errorText } from '../../lib/format.js'
-import { clock, since, eventLabel, eventTone, COMMAND, cairoToday } from './shared.jsx'
+import { clock, since, eventLabel, eventTone, COMMAND, cairoToday, agentCost, costTone, mbText, dayShortLabel } from './shared.jsx'
 
 export default function MonitorAdmin({ tab, id, access }) {
   if (tab === 'devices') return <Devices openId={id} manage={access.manage} />
@@ -50,7 +50,7 @@ function Devices({ openId, manage }) {
       {!rows.length ? <Empty>{data.length ? 'مفيش أجهزة هنا.' : 'لسه مفيش أجهزة. اعمل كود تسجيل فوق وسطّب البرنامج على جهاز الموظف.'}</Empty> : (
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>الجهاز</th><th>الموظف</th><th>الاتصال</th><th>النسخة</th><th>الإعدادات</th><th>ساعة الجهاز</th><th>مستخدمي ويندوز</th><th /></tr></thead>
+            <thead><tr><th>الجهاز</th><th>الموظف</th><th>الاتصال</th><th>النسخة</th><th>الإعدادات</th><th>ساعة الجهاز</th><th title="ذاكرة ومعالج البرنامج على الجهاز ده">استهلاك البرنامج</th><th>مستخدمي ويندوز</th><th /></tr></thead>
             <tbody>
               {rows.map((d) => (
                 <Fragment key={d.id}>
@@ -63,11 +63,12 @@ function Devices({ openId, manage }) {
                     <td>{d.config_ok ? <span className="badge badge-ok">محدّثة</span> : <span className="badge badge-warn">لسه مستلمهاش</span>}</td>
                     <td>{d.clock_skew_ms === null || d.clock_skew_ms === undefined ? '—'
                       : Math.abs(d.clock_skew_ms) > 120000 ? <span className="badge badge-bad">فرق {Math.round(d.clock_skew_ms / 60000)} دقيقة</span> : <span className="muted">مظبوطة</span>}</td>
+                    <td><Cost d={d} /></td>
                     <td>{d.users.length}</td>
                     <td className="muted">{openId === d.id ? '▲' : '▼'}</td>
                   </tr>
                   {openId === d.id && (
-                    <tr className="row-detail"><td colSpan={8}><DeviceDetail device={d} employees={emps.data || []} manage={manage} onChanged={reload} /></td></tr>
+                    <tr className="row-detail"><td colSpan={9}><DeviceDetail device={d} employees={emps.data || []} manage={manage} onChanged={reload} /></td></tr>
                   )}
                 </Fragment>
               ))}
@@ -127,6 +128,103 @@ function Enroll({ employees }) {
           </tbody>
         </table>
       ))}
+    </div>
+  )
+}
+
+function Cost({ d }) {
+  const now = agentCost(d.health)
+  if (!now) return <span className="muted">—</span>
+  const w = d.health_7d
+  return (
+    <span className="mon-cost" title="البرنامج كله (الخدمة + جامع البيانات) دلوقتي، وتحتها أعلى قيمة في آخر 7 أيام">
+      <span className={`badge badge-${costTone(now.mem, now.cpu ?? 0)}`}>{now.mem} ميجا{now.cpu !== null ? ` · ${now.cpu}%` : ''}</span>
+      {w?.mem_max !== null && w?.mem_max !== undefined && <span className="muted small">أعلى: {Math.round(w.mem_max)} ميجا · {w.cpu_max ?? 0}%</span>}
+    </span>
+  )
+}
+
+function Health({ device, days }) {
+  const h = device.health
+  return (
+    <div>
+      <h3>استهلاك البرنامج على الجهاز</h3>
+      {!h ? <Empty>الجهاز لسه مبعتش أرقام (النسخة 1.0.1 أو أحدث بتبعتها).</Empty> : (
+        <>
+          <div className="mon-device-info small">
+            <span>الخدمة {mbText(h.svc_mb)}{h.svc_cpu !== undefined ? ` · ${h.svc_cpu}%` : ''}</span>
+            <span>جامع البيانات {h.col_mb !== undefined ? `${mbText(h.col_mb)}${h.col_cpu !== undefined ? ` · ${h.col_cpu}%` : ''}` : 'مش شغّال (محدش داخل)'}</span>
+            <span>رامات الجهاز {mbText(h.ram_mb)} (فاضي {mbText(h.ram_free_mb)})</span>
+            <span>الهارد فاضي {mbText(h.disk_free_mb)}</span>
+            <span>مستني يتبعت {mbText(h.queue_mb)}</span>
+            <span>{h.cores} معالج</span>
+          </div>
+          {days.length > 0 && (
+            <table className="table table-compact mt">
+              <thead><tr><th>اليوم</th><th>الذاكرة (متوسط · أعلى)</th><th>المعالج (متوسط · أعلى)</th><th>أقل رامات فاضية</th><th>أكبر طابور</th></tr></thead>
+              <tbody>
+                {days.map((x) => (
+                  <tr key={x.day}>
+                    <td>{dayShortLabel(x.day)}</td>
+                    <td><span className={`badge badge-${costTone(x.mem_max, 0)}`}>{x.mem_avg} · {x.mem_max} ميجا</span></td>
+                    <td>{x.cpu_avg === null ? '—' : <span className={`badge badge-${costTone(0, x.cpu_avg)}`}>{x.cpu_avg}% · {x.cpu_max}%</span>}</td>
+                    <td>{mbText(x.ram_free_min)}</td>
+                    <td>{mbText(x.queue_mb_max)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <p className="muted small">المعالج كنسبة من الجهاز كله. الهدف على الأجهزة القديمة: أقل من 60 ميجا وأقل من 2% في المتوسط.</p>
+        </>
+      )}
+    </div>
+  )
+}
+
+function Logs({ list }) {
+  const [open, setOpen] = useState(null)
+  const [file, setFile] = useState(null)
+  const [err, setErr] = useState(null)
+  async function show(id) {
+    setErr(null)
+    try { const l = await monitor.deviceLog(id); setOpen(l); setFile(Object.keys(l.files)[0] || null) } catch (e) { setErr(e) }
+  }
+  function download() {
+    const text = Object.entries(open.files).map(([k, v]) => `===== ${k} =====\n${v}`).join('\n\n')
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
+    a.download = `raqeeb-logs-${open.id}.txt`
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  }
+  return (
+    <div className="mon-logs">
+      <h3>سجلات البرنامج</h3>
+      <p className="muted small">دوس «ابعت السجلات» فوق، والجهاز بيبعت آخر جزء من ملفات السجل بتاعته مع أول اتصال. بنحتفظ بآخر 5 مرات لمدة 30 يوم.</p>
+      {err && <ErrorBox error={err} />}
+      {!list.length ? <Empty>لسه مفيش سجلات.</Empty> : (
+        <ul className="mon-events">
+          {list.map((l) => (
+            <li key={l.id}>
+              <span className="mono small">{dateTime(l.at)}</span>
+              <span className="small muted">{Object.keys(l.files || {}).length} ملف</span>
+              <button className="btn btn-sm" onClick={() => show(l.id)}>اعرض</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {open && (
+        <div className="mon-log-view">
+          <div className="row-gap">
+            <span className="chips">
+              {Object.keys(open.files).map((k) => <button key={k} className={file === k ? 'chip active' : 'chip'} onClick={() => setFile(k)}>{k}</button>)}
+            </span>
+            <button className="btn btn-sm" onClick={download}>⇩ تنزيل</button>
+            <button className="btn btn-sm" onClick={() => setOpen(null)}>قفل</button>
+          </div>
+          <pre dir="ltr">{file ? open.files[file] : ''}</pre>
+        </div>
+      )}
     </div>
   )
 }
@@ -225,6 +323,8 @@ function DeviceDetail({ device, employees, manage, onChanged }) {
             )}
             <p className="muted small">آخر 7 أيام: {data.queue.batches_7d} دفعة بيانات، {data.queue.rejected_7d} سطر مرفوض.</p>
           </div>
+          <Health device={device} days={data.health_days || []} />
+          {manage && data.logs && <Logs list={data.logs} />}
         </div>
       )}
     </div>
@@ -393,6 +493,7 @@ const KEYS = [
   ['screenshot_blur', 'تغبيش اللقطات (للخصوصية)', 'bool'],
   ['screenshot_max_width', 'أقصى عرض للّقطة (بكسل)', 'number', [640, 3840], 'أصغر = أخف على النت والسيرفر'],
   ['screenshot_quality', 'جودة اللقطة', 'number', [20, 95]],
+  ['screenshot_keep_days', 'الاحتفاظ باللقطات (يوم)', 'number', [7, 365], 'بعد المدة دي اللقطات بتتمسح من السيرفر لوحدها'],
   ['track_titles', 'تسجيل أسماء النوافذ (المواقع والملفات)', 'bool'],
   ['tray_icon', 'إظهار العلامة الحمرا جنب الساعة', 'bool', null, 'الموظف عارف إنه متابَع — يفضل تفضل ظاهرة'],
   ['heartbeat_seconds', 'الجهاز يطمّن السيرفر كل (ثانية)', 'number', [30, 300]],
@@ -569,7 +670,7 @@ const ACTION = {
   screenshot_viewed: 'فتح لقطة شاشة', device_enrolled: 'تسجيل جهاز', device_set: 'تعديل جهاز', device_user_set: 'ربط حساب ويندوز',
   policy_set: 'تغيير الإعدادات', release_published: 'نشر نسخة', release_set: 'تعديل نسخة', command: 'أمر لجهاز',
   group_saved: 'حفظ قسم', employee_saved: 'حفظ موظف', enroll_code_created: 'عمل كود تسجيل',
-  alert_handled: 'التعامل مع تنبيه', alert_rule_set: 'تعديل قاعدة تنبيه',
+  alert_handled: 'التعامل مع تنبيه', alert_rule_set: 'تعديل قاعدة تنبيه', logs_viewed: 'فتح سجلات جهاز',
 }
 function Audit() {
   const [pages, setPages] = useState([])

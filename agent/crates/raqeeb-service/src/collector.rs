@@ -33,6 +33,15 @@ impl CollectorWatch {
         }
     }
 
+    /// The running collector's memory and CPU time (none while nobody is signed in).
+    pub fn usage(&self) -> Option<raqeeb_win::usage::ProcUsage> {
+        self.proc.as_ref().filter(|p| p.is_running()).and_then(|p| p.usage())
+    }
+
+    pub fn pid(&self) -> Option<u32> {
+        self.proc.as_ref().map(|p| p.pid)
+    }
+
     pub fn stop(&mut self, why: &str) {
         if let Some(p) = self.proc.take() {
             log::info!("stopping collector (pid {}): {why}", p.pid);

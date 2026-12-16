@@ -48,6 +48,10 @@ impl SessionProcess {
         let mut code = 0u32;
         unsafe { GetExitCodeProcess(self.handle, &mut code).ok().map(|_| code) }
     }
+    /// Memory and CPU time so far (for the heartbeat's `health`).
+    pub fn usage(&self) -> Option<crate::usage::ProcUsage> {
+        crate::usage::of(self.handle)
+    }
     pub fn kill(&self) {
         unsafe {
             let _ = TerminateProcess(self.handle, 1);

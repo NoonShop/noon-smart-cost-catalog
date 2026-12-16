@@ -82,7 +82,7 @@ jobs:
           echo "STAMP=$stamp" >> "$GITHUB_ENV"
           "$PG_BIN/pg_dump" "$DATABASE_URL" \
             --format=custom --compress=9 --no-owner --no-privileges \
-            --schema=public --schema=auth --schema=storage \
+            --schema=public --schema=auth --schema=storage --schema=monitor \
             --file="noon-catalog-$stamp.dump"
           # make sure the file is a complete, readable dump before keeping it
           "$PG_BIN/pg_restore" --list "noon-catalog-$stamp.dump" > contents.txt

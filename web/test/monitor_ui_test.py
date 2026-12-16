@@ -105,6 +105,19 @@ with sync_playwright() as pw:
     check("فرق 7 دقيقة" in p.inner_text("main"), "clock skew flagged")
     p.click(".mon-commands button:has-text('لقطة شاشة دلوقتي')"); p.wait_for_selector(".alert-ok")
     p.screenshot(path=f"{OUT}/m06_devices.png", full_page=True)
+    # استهلاك البرنامج والسجلات
+    check(p.locator(".mon-cost .badge-warn").count() >= 1, "a heavy agent is flagged")
+    p.click("tr.row-link:has-text('PC-01')"); p.wait_for_url("**/monitor/devices/d-1"); p.wait_for_selector("tr.row-open:has-text('PC-01')")
+    p.wait_for_selector("h3:has-text('استهلاك البرنامج على الجهاز')"); p.wait_for_selector(".mon-logs")
+    p.click(".mon-commands button:has-text('ابعت السجلات')"); p.wait_for_selector(".alert-ok")
+    p.click(".mon-logs button:has-text('اعرض')"); p.wait_for_selector(".mon-log-view pre")
+    check("collector started" in p.inner_text(".mon-log-view pre"), "log text shown")
+    p.click(".mon-log-view .chip:has-text('collector-1.log')")
+    check("collector 1.0.1 started" in p.inner_text(".mon-log-view pre"), "second log file")
+    with p.expect_download() as dl:
+        p.click(".mon-log-view button:has-text('تنزيل')")
+    check(dl.value.suggested_filename == "raqeeb-logs-3.txt", "log download")
+    p.screenshot(path=f"{OUT}/m15_device_health.png", full_page=True)
 
     # الموظفين والأقسام
     p.goto(URL + "#/monitor/people"); p.wait_for_selector(".mon-people")

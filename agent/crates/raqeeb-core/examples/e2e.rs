@@ -21,6 +21,7 @@ fn main() {
                 agent_version: "1.0.0".into(),
                 hostname: "E2E-PC".into(),
                 local_time: raqeeb_core::now_ms(),
+                health: Some(raqeeb_core::health::Health { svc_mb: Some(6.2), col_mb: Some(10.4), cores: 2, ..Default::default() }),
                 ..Default::default()
             },
         )

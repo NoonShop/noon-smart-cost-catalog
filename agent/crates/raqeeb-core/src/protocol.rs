@@ -121,6 +121,12 @@ pub struct HeartbeatBody {
     pub queue_shots: i64,
     pub session: Option<serde_json::Value>,
     pub done_commands: Vec<CommandResult>,
+    /// what the agent costs this PC (see [`crate::health`])
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub health: Option<crate::health::Health>,
+    /// answer to an `upload_logs` command: `{ "command": id, "files": { "service.log": "…tail…" } }`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logs: Option<serde_json::Value>,
 }
 
 /// One finished minute (field names short: a day is up to 1440 of them).

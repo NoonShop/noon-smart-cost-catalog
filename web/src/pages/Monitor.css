@@ -162,3 +162,9 @@
   .stat { border: 1px solid #ddd; }
   .mon-chart-stack span, .mon-dot, .mon-meter-bar, .badge { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* استهلاك البرنامج وسجلاته */
+.mon-cost { display: inline-flex; flex-direction: column; gap: .15rem; align-items: flex-start; }
+.mon-logs { grid-column: 1 / -1; }
+.mon-log-view { margin-top: .6rem; }
+.mon-log-view pre { max-height: 420px; overflow: auto; background: #0f1720; color: #d7e0ea; padding: .8rem; border-radius: 8px; font-size: .78rem; line-height: 1.45; white-space: pre-wrap; word-break: break-all; text-align: left; }
