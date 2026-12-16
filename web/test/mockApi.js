@@ -1542,6 +1542,34 @@ export const monitor = {
     }
     return delay(out.reverse())
   },
+  /** same shape as public.monitor_report (0078), built from the attendance mock */
+  report: async (from, to, groupId = null, employeeId = null) => {
+    const rows = (await monitor.attendance(from, to)).reverse()
+      .filter((r) => (!employeeId || r.employee_id === employeeId) && (!groupId || mon.employees.find((e) => e.id === r.employee_id).group_id === groupId))
+    const sum = (rs, k) => rs.reduce((a, r) => a + (r[k] || 0), 0)
+    const act = (rs) => { const w = sum(rs, 'work'); const i = sum(rs, 'idle'); return w + i ? Math.round((100 * w) / (w + i)) : null }
+    const emps = mon.employees.filter((e) => rows.some((r) => r.employee_id === e.id)).map((e, i) => {
+      const rs = rows.filter((r) => r.employee_id === e.id); const present = rs.filter((r) => r.first)
+      const late = present.filter((r) => r.late > 15)
+      return { id: e.id, name: e.full_name, group_id: e.group_id, group: e.group, work_days: rs.filter((r) => r.work_day).length, present: present.length,
+        absent: rs.filter((r) => r.absent).length, late_days: late.length, late_minutes: sum(late, 'late'), work: sum(rs, 'work'), idle: sum(rs, 'idle'),
+        locked: sum(rs, 'locked'), suspicious: sum(rs, 'suspicious'), activity: act(rs), avg_day: present.length ? Math.round(sum(rs, 'work') / present.length) : null,
+        avg_start: present.length ? ['08:58', '09:04', '09:34', '09:01'][i % 4] : null, avg_end: present.length ? ['17:05', '16:52', '17:40', '17:10'][i % 4] : null,
+        apps: present.length ? [{ app: 'EXCEL.EXE', minutes: Math.round(sum(rs, 'work') * 0.45) }, { app: 'chrome.exe', minutes: Math.round(sum(rs, 'work') * 0.3) }, { app: 'WhatsApp.exe', minutes: Math.round(sum(rs, 'work') * 0.05) }] : [],
+        alerts: { high: e.id === 4 ? 2 : 0, medium: e.id === 3 ? 3 : e.id === 5 ? 1 : 0, low: 0, dismissed: e.id === 3 ? 1 : 0 } }
+    })
+    const groups = [...new Set(emps.map((e) => e.group_id))].map((g) => {
+      const es = emps.filter((e) => e.group_id === g)
+      return { group_id: g, group: es[0].group, employees: es.length, work: sum(es, 'work'), absent: sum(es, 'absent'), late_days: sum(es, 'late_days'), suspicious: sum(es, 'suspicious'), activity: act(es) }
+    })
+    const days = [...new Set(rows.map((r) => r.day))].map((day) => {
+      const rs = rows.filter((r) => r.day === day)
+      return { day, work_day: rs[0].work_day, present: rs.filter((r) => r.first).length, absent: rs.filter((r) => r.absent).length, work: sum(rs, 'work'), idle: sum(rs, 'idle'), suspicious: sum(rs, 'suspicious') }
+    })
+    const detail = employeeId ? rows.map((r) => ({ day: r.day, work_day: r.work_day, shift_start: r.shift_start, first: r.first, last: r.last, work: r.work, idle: r.idle,
+      locked: r.locked, suspicious: r.suspicious, activity: r.activity, late: r.late, absent: r.absent, alerts: r.suspicious ? 1 : 0 })) : null
+    return delay({ from, to, employees: emps, groups, days, detail })
+  },
   apps: () => delay([{ app: 'EXCEL.EXE', minutes: 1260, employees: 4, titles: ['تقرير المبيعات.xlsx', 'المخزون.xlsx'] }, { app: 'chrome.exe', minutes: 940, employees: 5, titles: ['Noon Seller Center — Orders', 'Odoo'] },
     { app: 'WhatsApp.exe', minutes: 210, employees: 5, titles: ['WhatsApp'] }, { app: 'ODOO', minutes: 75, employees: 2, titles: [] }]),
   devices: () => delay(mon.devices),

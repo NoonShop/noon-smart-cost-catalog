@@ -2,6 +2,7 @@
 
     cd web && npx vite build --mode mock --outDir dist-mock && python3 test/monitor_ui_test.py
 """
+import datetime
 import os, sys, threading, http.server, functools, pathlib, tempfile
 from playwright.sync_api import sync_playwright
 
@@ -119,6 +120,31 @@ with sync_playwright() as pw:
     check(p.locator(".mon-policy-on input:checked").count() == 1, "group overrides one setting")
     p.screenshot(path=f"{OUT}/m08_policies.png", full_page=True)
 
+    # التقارير: الفريق ← موظف ← يوم
+    p.goto(URL + "#/monitor/reports?from=2026-12-01&to=2026-12-16"); p.wait_for_selector(".mon-report-table tbody tr")
+    check(p.locator(".mon-report-table tbody tr").count() >= 6, "employees in the team report")
+    check(p.locator(".mon-chart-col").count() == 16, "one bar per day")
+    check(p.locator(".mon-chart-col.off").count() == 2, "Fridays faded")
+    p.locator(".mon-chart-col").nth(3).hover()
+    check("شغل" in p.inner_text(".mon-chart .mon-tl-hover"), "chart hover readout")
+    check(p.locator("td:has-text('المخزن')").count() >= 1, "groups table")
+    with p.expect_download() as dl:
+        p.click("button:has-text('Excel')")
+    check(dl.value.suggested_filename.endswith(".xlsx"), "excel export")
+    p.screenshot(path=f"{OUT}/m12_report.png", full_page=True)
+    p.emulate_media(media="print"); p.screenshot(path=f"{OUT}/m13_report_print.png", full_page=True)
+    check(not p.locator(".sidebar").is_visible() and p.locator(".mon-print-head").is_visible(), "print layout")
+    p.emulate_media(media="screen")
+    p.locator(".chip", has_text="الأكتر شغل").click()
+    p.locator(".mon-report-table tbody tr", has_text="سارة يوسف").click()
+    p.wait_for_url("**/monitor/reports/4?**"); p.wait_for_selector(".mon-report-back")
+    check(p.locator(".table-compact tbody tr").count() >= 16, "employee per-day rows")
+    p.screenshot(path=f"{OUT}/m14_report_employee.png", full_page=True)
+    p.locator(".chip", has_text="الشهر اللي فات").click(); _lm_end = datetime.date.today().replace(day=1) - datetime.timedelta(days=1)
+    p.wait_for_url(f"**from={_lm_end.replace(day=1)}&to={_lm_end}**"); p.wait_for_timeout(300)
+    check(p.locator(".mon-chart-col").count() == _lm_end.day, "last month preset")
+    p.locator("button:has-text('كل الموظفين')").click(); p.wait_for_selector(".mon-report-table")
+
     # التحديثات والسجل
     p.goto(URL + "#/monitor/releases"); p.wait_for_selector("td:has-text('1.0.1')")
     p.goto(URL + "#/monitor/audit"); p.wait_for_selector("td:has-text('فتح لقطة شاشة')")
@@ -127,7 +153,7 @@ with sync_playwright() as pw:
     p2 = page_with(b, {"mockRole": "editor", "mockPerms": '["monitor_view_group"]'})
     p2.goto(URL + "#/monitor"); p2.wait_for_selector(".mon-card")
     tabs = p2.inner_text(".page-tabs")
-    check("لقطات" not in tabs and "الإعدادات" not in tabs and "التنبيهات" not in tabs and "الحضور" in tabs, f"supervisor tabs: {tabs}")
+    check("لقطات" not in tabs and "الإعدادات" not in tabs and "التنبيهات" not in tabs and "الحضور" in tabs and "التقارير" in tabs, f"supervisor tabs: {tabs}")
     # an editor with no monitor permission: no link
     p3 = page_with(b, {"mockRole": "editor", "mockPerms": '["import"]'})
     p3.wait_for_selector(".sidebar")

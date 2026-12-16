@@ -632,6 +632,9 @@ export const monitor = {
   setAlertRule: (kind, enabled, severity, params) =>
     rpc('monitor_alert_rule_set', { p_kind: kind, p_enabled: enabled, p_severity: severity, p_params: params }),
   scanNow: () => rpc('monitor_scan_now'),
+  /** «التقارير» (0078): team totals + per group + per day; with an employee also per-day detail. ≤ 93 days. */
+  report: (from, to, groupId = null, employeeId = null) =>
+    rpc('monitor_report', { p_from: from, p_to: to, p_group: groupId, p_employee: employeeId }),
   /** One screenshot as an object URL (revoke it when done). full = opened big → written to the audit log. */
   async shotUrl(id, full = false) {
     const { data } = await sb.auth.getSession()

@@ -18,6 +18,11 @@ export const addDays = (d, n) => {
   x.setUTCDate(x.getUTCDate() + n)
   return x.toISOString().slice(0, 10)
 }
+export function weekStart(d) {   // Saturday (the Egyptian week)
+  const dow = new Date(`${d}T12:00:00Z`).getUTCDay()
+  return addDays(d, -((dow + 1) % 7))
+}
+export const monthStart = (d) => `${d.slice(0, 8)}01`
 export const dayLabel = (d) => (d ? dayName.format(new Date(`${d}T12:00:00Z`)) : '—')
 export const dayShortLabel = (d) => (d ? dayShort.format(new Date(`${d}T12:00:00Z`)) : '—')
 /** a timestamp as HH:MM Cairo time */

@@ -4,12 +4,13 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { monitor } from '@api'
 import { useLoad, Loading, ErrorBox, Empty, Stat, go, can } from '../ui.jsx'
 import {
-  cairoToday, addDays, dayLabel, dayShortLabel, clock, dur, pct, since, STATE, StateBadge, eventLabel, eventTone, ShotGrid,
+  cairoToday, addDays, weekStart, dayLabel, dayShortLabel, clock, dur, pct, since, STATE, StateBadge, eventLabel, eventTone, ShotGrid,
 } from './monitor/shared.jsx'
 import './Monitor.css'
 
 const Admin = lazy(() => import('./monitor/MonitorAdmin.jsx'))
 const Alerts = lazy(() => import('./monitor/MonitorAlerts.jsx'))
+const Reports = lazy(() => import('./monitor/MonitorReports.jsx'))
 const AlertCard = lazy(() => import('./monitor/MonitorAlerts.jsx').then((m) => ({ default: m.AlertCard })))
 
 const TABS = [
@@ -18,6 +19,7 @@ const TABS = [
   ['shots', 'لقطات الشاشة', 'shots'],
   ['attendance', 'الحضور', 'view'],
   ['apps', 'البرامج والمواقع', 'view'],
+  ['reports', 'التقارير', 'view'],
   ['devices', 'الأجهزة', 'view'],
   ['people', 'الموظفين والأقسام', 'manage'],
   ['policies', 'الإعدادات', 'manage'],
@@ -62,6 +64,7 @@ export default function Monitor({ param, query, profile }) {
       {active === 'shots' && <Shots employeeId={q.get('e') ? Number(q.get('e')) : null} day={q.get('d') || cairoToday()} />}
       {active === 'attendance' && <Attendance from={q.get('from')} to={q.get('to')} />}
       {active === 'apps' && <Apps from={q.get('from')} to={q.get('to')} employeeId={q.get('e') ? Number(q.get('e')) : null} />}
+      {active === 'reports' && <Suspense fallback={<Loading />}><Reports key={id || 'team'} employeeId={id ? Number(id) : null} query={query} /></Suspense>}
       {['devices', 'people', 'policies', 'releases', 'audit'].includes(active) && (
         <Suspense fallback={<Loading />}><Admin tab={active} id={id} access={access} /></Suspense>
       )}
@@ -288,10 +291,6 @@ function Shots({ employeeId, day }) {
 }
 
 // ================================================================ الحضور
-function weekStart(d) {   // Saturday (the Egyptian week)
-  const dow = new Date(`${d}T12:00:00Z`).getUTCDay()
-  return addDays(d, -((dow + 1) % 7))
-}
 
 function RangePicker({ from, to, onChange, extra }) {
   const today = cairoToday()
