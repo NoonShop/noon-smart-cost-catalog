@@ -31,3 +31,6 @@ backups/
 Thumbs.db
 .idea/
 .vscode/
+
+# Rust agent build output
+agent/target/

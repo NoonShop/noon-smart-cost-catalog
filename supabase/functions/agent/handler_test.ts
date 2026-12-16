@@ -151,3 +151,11 @@ Deno.test("database errors map to statuses the agent understands", () => {
   assertEquals(statusFor({ code: "54000", message: "" }), 413);
   assertEquals(statusFor({ code: "XX000", message: "" }), 500);
 });
+
+Deno.test("Rust signature vector (agent/crates/raqeeb-core/src/protocol.rs) verifies here", async () => {
+  const { b64decode, verifyEd25519 } = await import("./handler.ts");
+  const text = signedText("heartbeat", "1765000000000", "11111111-2222-4333-8444-555555555555",
+    await sha256hex(new TextEncoder().encode("{}")), "");
+  ok(await verifyEd25519(b64decode("6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iw=")!,
+    b64decode("715oK9k2ui/t/M1Noiwyig4feBSpn1hhI17yoSMsKqrZB3SiiPFPTiDrcRSimbEXUfHVst6hhKYvZRbRgDi7DA==")!, text));
+});
