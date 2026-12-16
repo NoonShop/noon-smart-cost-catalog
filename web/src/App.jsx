@@ -15,6 +15,7 @@ const NoonTools = lazy(() => import('./pages/NoonTools.jsx'))   // loaded the fi
 const TeamTasks = lazy(() => import('./pages/TeamTasks.jsx'))
 const ProfitTools = lazy(() => import('./pages/ProfitTools.jsx'))
 const ProductsCheck = lazy(() => import('./pages/ProductsCheck.jsx'))
+const Monitor = lazy(() => import('./pages/Monitor.jsx'))
 const NotificationBell = lazy(() => import('./pages/NotificationBell.jsx'))
 
 // grouped like the redesign: the number beside a link comes from nav_counts (red = money is being lost)
@@ -26,6 +27,7 @@ const NAV = [
   { group: 'نون', path: 'noon-tools', label: 'قرارات المخزون', icon: '◫' },
   { group: 'نون', path: 'profit', label: 'الربح والأسعار', icon: '٪', count: 'offers_losing', bad: true },
   { group: 'الفريق', path: 'team', label: 'مهام الفريق', icon: '☑', count: 'team' },
+  { group: 'الفريق', path: 'monitor', label: 'متابعة الأجهزة', icon: '◉', perms: ['monitor_view_all', 'monitor_view_group', 'monitor_manage'] },
   { group: 'البيانات', path: 'import', label: 'استيراد كتالوج Noon', icon: '⇪', perm: 'import' },
   { group: 'البيانات', path: 'exports', label: 'التقارير والتصدير', icon: '⇩' },
   { group: 'البيانات', path: 'settings', label: 'الإعدادات', icon: '⚙' },
@@ -106,11 +108,12 @@ export default function App() {
     case 'team': page = <TeamTasks key={query} tab={param || 'mine'} query={query} profile={profile} />; break
     case 'import': page = <Import profile={profile} />; break
     case 'exports': page = <Exports profile={profile} />; break
+    case 'monitor': page = <Monitor param={param} query={query} profile={profile} />; break
     case 'settings': page = <Settings key={param} tab={param} profile={profile} />; break
     default: page = <Dashboard profile={profile} />
   }
   const active = section === 'product' ? 'catalog' : section
-  const nav = NAV.filter((n) => !n.perm || can(profile, n.perm))
+  const nav = NAV.filter((n) => (!n.perm || can(profile, n.perm)) && (!n.perms || n.perms.some((x) => can(profile, x))))
 
   return (
     <div className="shell">

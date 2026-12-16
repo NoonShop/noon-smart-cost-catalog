@@ -59,7 +59,7 @@ Deno.test("admin gets all permissions, viewer none", async () => {
   const { d, calls } = deps();
   await handle(post("Bearer admin", { email: "boss@x.com", role: "admin" }), d);
   await handle(post("Bearer admin", { email: "v@x.com", role: "viewer", permissions: ["import"] }), d);
-  assertEquals(calls.grants[0].permissions.length, 7);
+  assertEquals(calls.grants[0].permissions.length, 15);
   assertEquals(calls.grants[1].permissions, []);
 });
 

@@ -10,9 +10,9 @@ name: Raqeeb agent
 on:
   push:
     branches: [main, "claude/raqeeb-*"]
-    paths: ["agent/**", "supabase/functions/agent/**", ".github/workflows/agent.yml"]
+    paths: ["agent/**", "supabase/functions/agent/**", "supabase/functions/monitor-shot/**", ".github/workflows/agent.yml"]
   pull_request:
-    paths: ["agent/**", "supabase/functions/agent/**", ".github/workflows/agent.yml"]
+    paths: ["agent/**", "supabase/functions/agent/**", "supabase/functions/monitor-shot/**", ".github/workflows/agent.yml"]
   workflow_dispatch:
     inputs:
       version:
@@ -56,7 +56,7 @@ jobs:
         with:
           deno-version: v2.x
       - name: Edge Function tests
-        run: deno test supabase/functions/agent/handler_test.ts
+        run: deno test supabase/functions/agent/handler_test.ts supabase/functions/monitor-shot/handler_test.ts
 
   windows:
     needs: test

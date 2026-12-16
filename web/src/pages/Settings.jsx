@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react'
 import { buyers, addBuyer, updateBuyer, listUsers, setUserAccess, inviteUser, accessLog } from '@api'
-import { ROLE, PERMISSIONS, ALL_PERMISSIONS, dateTime } from '../lib/format.js'
+import { ROLE, PERMISSIONS, DEFAULT_EDITOR_PERMISSIONS, dateTime } from '../lib/format.js'
 import { useLoad, Loading, ErrorBox, Notice, Empty, go } from '../ui.jsx'
 import PricingSettings from './PricingSettings.jsx'
 import CheckRules from './CheckRules.jsx'
@@ -112,7 +112,7 @@ function PermissionPicker({ value, onChange, disabled }) {
         </Fragment>
       ))}
       <div className="row-gap">
-        <button type="button" className="btn btn-link btn-sm" disabled={disabled} onClick={() => onChange([...ALL_PERMISSIONS])}>تحديد الكل</button>
+        <button type="button" className="btn btn-link btn-sm" disabled={disabled} onClick={() => onChange([...new Set([...value, ...DEFAULT_EDITOR_PERMISSIONS])])}>تحديد الكل</button>
         <button type="button" className="btn btn-link btn-sm" disabled={disabled} onClick={() => onChange([])}>إلغاء الكل</button>
       </div>
     </div>
@@ -120,7 +120,7 @@ function PermissionPicker({ value, onChange, disabled }) {
 }
 
 function InviteForm({ onInvited }) {
-  const blank = { email: '', fullName: '', role: 'editor', permissions: [...ALL_PERMISSIONS] }
+  const blank = { email: '', fullName: '', role: 'editor', permissions: [...DEFAULT_EDITOR_PERMISSIONS] }
   const [f, setF] = useState(blank)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -196,7 +196,7 @@ function Users({ me }) {
   function changeRole(u, role) {
     if (role === 'editor') {
       // becoming an editor: choose the permissions first, then save both together
-      setOpen({ id: u.id, role }); setPerms(u.role === 'editor' ? u.permissions : [...ALL_PERMISSIONS]); return
+      setOpen({ id: u.id, role }); setPerms(u.role === 'editor' ? u.permissions : [...DEFAULT_EDITOR_PERMISSIONS]); return
     }
     setOpen(null); save(u, role, u.active)
   }
@@ -247,7 +247,8 @@ function Users({ me }) {
                         {u.role === 'admin' ? <span className="muted small">كل الصلاحيات</span>
                           : u.role === 'viewer' ? <span className="muted small">عرض وتصدير</span>
                           : <>
-                              <span className="small">{u.permissions.length === ALL_PERMISSIONS.length ? 'كل صلاحيات المحرر'
+                              <span className="small">{DEFAULT_EDITOR_PERMISSIONS.every((k) => u.permissions.includes(k))
+                                ? ['كل صلاحيات المحرر', ...u.permissions.filter((k) => !DEFAULT_EDITOR_PERMISSIONS.includes(k)).map(permLabel)].join(' + ')
                                 : u.permissions.length ? u.permissions.map(permLabel).join('، ') : 'بدون صلاحيات'}</span>
                               <button type="button" className="btn btn-link btn-sm" aria-label={`تعديل صلاحيات ${u.email}`}
                                 onClick={() => { setOpen(open?.id === u.id ? null : { id: u.id, role: 'editor' }); setPerms(u.permissions) }}>

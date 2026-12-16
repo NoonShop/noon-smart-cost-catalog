@@ -590,3 +590,53 @@ export async function productImages(skus) {
   const rows = check(await sb.rpc('product_images', { p_skus: skus }))
   return Object.fromEntries((rows || []).map((r) => [r.sku.toUpperCase(), r.url]))
 }
+
+// ------------------------------------------------------------------ «رقيب» متابعة الأجهزة (0075 / 0076)
+const rpc = async (fn, args) => check(await sb.rpc(fn, args))
+export const monitor = {
+  live: () => rpc('monitor_live'),
+  day: (employeeId, day = null) => rpc('monitor_day', { p_employee: employeeId, p_day: day }),
+  screenshots: (employeeId = null, day = null, limit = 120) =>
+    rpc('monitor_screenshots', { p_employee: employeeId, p_day: day, p_limit: limit }),
+  attendance: (from, to, groupId = null) => rpc('monitor_attendance', { p_from: from, p_to: to, p_group: groupId }),
+  apps: (from, to, employeeId = null) => rpc('monitor_apps', { p_from: from, p_to: to, p_employee: employeeId }),
+  devices: () => rpc('monitor_devices'),
+  device: (id) => rpc('monitor_device_detail', { p_device: id }),
+  employees: () => rpc('monitor_employees'),
+  groups: () => rpc('monitor_groups'),
+  people: () => rpc('monitor_people'),
+  policies: (employeeId = null) => rpc('monitor_policies', { p_employee_id: employeeId }),
+  releases: () => rpc('monitor_releases'),
+  audit: (before = null, limit = 100) => rpc('monitor_audit', { p_before: before, p_limit: limit }),
+  enrollCodes: () => rpc('monitor_enroll_codes'),
+  saveGroup: (id, name, supervisors = [], active = true) =>
+    rpc('monitor_group_save', { p_id: id, p_name: name, p_supervisors: supervisors, p_active: active }),
+  saveEmployee: (id, e) => rpc('monitor_employee_save', {
+    p_id: id, p_full_name: e.full_name, p_group_id: e.group_id || null, p_code: e.code || null, p_profile_id: e.profile_id || null,
+    p_active: e.active ?? true, p_consent_at: e.consent_at || null, p_notes: e.notes || null,
+  }),
+  createEnrollCode: (employeeId, ring = 'stable', hours = 48) =>
+    rpc('monitor_enroll_code_create', { p_employee_id: employeeId || null, p_ring: ring, p_hours: hours }),
+  setDevice: (id, employeeId, ring, status) =>
+    rpc('monitor_device_set', { p_device: id, p_employee_id: employeeId || null, p_ring: ring, p_status: status }),
+  setDeviceUser: (id, winSid, employeeId) =>
+    rpc('monitor_device_user_set', { p_device: id, p_win_sid: winSid, p_employee_id: employeeId || null }),
+  setPolicy: (scope, target, settings) => rpc('monitor_policy_set', { p_scope: scope, p_target: target, p_settings: settings }),
+  setRelease: (version, ring, rollout, yanked) =>
+    rpc('monitor_release_set', { p_version: version, p_ring: ring, p_rollout: rollout, p_yanked: yanked }),
+  command: (deviceId, kind, payload = {}) => rpc('monitor_command', { p_device: deviceId, p_kind: kind, p_payload: payload }),
+  /** One screenshot as an object URL (revoke it when done). full = opened big → written to the audit log. */
+  async shotUrl(id, full = false) {
+    const { data } = await sb.auth.getSession()
+    const token = data.session?.access_token
+    const r = await fetch(`${SUPABASE_URL}/functions/v1/monitor-shot?id=${encodeURIComponent(id)}${full ? '&full=1' : ''}`, {
+      headers: { Authorization: `Bearer ${token}`, apikey: SUPABASE_PUBLISHABLE_KEY },
+    })
+    if (!r.ok) {
+      let message = 'تعذّر تحميل اللقطة'
+      try { message = (await r.json()).message || message } catch { /* keep default */ }
+      throw new Error(message)
+    }
+    return URL.createObjectURL(await r.blob())
+  },
+}

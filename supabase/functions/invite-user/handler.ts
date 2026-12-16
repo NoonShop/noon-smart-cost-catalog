@@ -5,6 +5,8 @@ export type Role = "admin" | "editor" | "viewer";
 
 export const PERMISSIONS = [
   "import", "sync_catalog", "sync_product", "edit_details", "edit_quantity_discount", "manual_cost", "noon_price",
+  "team_send", "team_work", "team_manage",
+  "monitor_view_all", "monitor_view_group", "monitor_screenshots", "monitor_alerts", "monitor_manage",
 ] as const;
 
 export interface Account {

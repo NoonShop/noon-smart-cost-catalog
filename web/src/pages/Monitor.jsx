@@ -1,0 +1,425 @@
+// «متابعة الأجهزة» — the «رقيب» dashboard (database 0075 / 0076, Edge Function monitor-shot).
+// Who sees what is decided by the database; the tabs here only hide what would be refused anyway.
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { monitor } from '@api'
+import { useLoad, Loading, ErrorBox, Empty, Stat, go, can } from '../ui.jsx'
+import {
+  cairoToday, addDays, dayLabel, dayShortLabel, clock, dur, pct, since, STATE, StateBadge, eventLabel, eventTone, ShotGrid,
+} from './monitor/shared.jsx'
+import './Monitor.css'
+
+const Admin = lazy(() => import('./monitor/MonitorAdmin.jsx'))
+
+const TABS = [
+  ['live', 'الآن', 'view'],
+  ['shots', 'لقطات الشاشة', 'shots'],
+  ['attendance', 'الحضور', 'view'],
+  ['apps', 'البرامج والمواقع', 'view'],
+  ['devices', 'الأجهزة', 'view'],
+  ['people', 'الموظفين والأقسام', 'manage'],
+  ['policies', 'الإعدادات', 'manage'],
+  ['releases', 'التحديثات', 'manage'],
+  ['audit', 'سجل التدقيق', 'manage'],
+]
+
+export function monitorAccess(profile) {
+  const manage = can(profile, 'monitor_manage')
+  return {
+    view: manage || can(profile, 'monitor_view_all') || can(profile, 'monitor_view_group'),
+    shots: can(profile, 'monitor_screenshots'),
+    manage,
+  }
+}
+
+/** param: "live" | "day/<employee id>" | "shots" | … ; query: "d=YYYY-MM-DD" */
+export default function Monitor({ param, query, profile }) {
+  const access = monitorAccess(profile)
+  const [tab, id] = (param || '').split('/')
+  const q = new URLSearchParams(query)
+  const tabs = TABS.filter(([, , need]) => access[need] && (need !== 'shots' || access.view))
+  if (!access.view) {
+    return <><header className="page-head"><h1>متابعة الأجهزة</h1></header><Empty>الصفحة دي محتاجة صلاحية متابعة من المدير.</Empty></>
+  }
+  const active = tab === 'day' ? 'day' : tabs.some(([k]) => k === tab) ? tab : 'live'
+  return (
+    <>
+      <header className="page-head">
+        <h1>متابعة الأجهزة</h1>
+        <span className="muted">وقت الشغل الحقيقي من أجهزة الموظفين — اليوم بتوقيت القاهرة</span>
+      </header>
+      <div className="chips page-tabs" role="tablist">
+        {tabs.map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={active === k} className={active === k ? 'chip active' : 'chip'} onClick={() => go(`monitor/${k}`)}>{label}</button>
+        ))}
+      </div>
+      {active === 'live' && <Live />}
+      {active === 'day' && <Day key={`${id}-${q.get('d')}`} employeeId={Number(id)} day={q.get('d') || cairoToday()} access={access} />}
+      {active === 'shots' && <Shots employeeId={q.get('e') ? Number(q.get('e')) : null} day={q.get('d') || cairoToday()} />}
+      {active === 'attendance' && <Attendance from={q.get('from')} to={q.get('to')} />}
+      {active === 'apps' && <Apps from={q.get('from')} to={q.get('to')} employeeId={q.get('e') ? Number(q.get('e')) : null} />}
+      {['devices', 'people', 'policies', 'releases', 'audit'].includes(active) && (
+        <Suspense fallback={<Loading />}><Admin tab={active} id={id} access={access} /></Suspense>
+      )}
+    </>
+  )
+}
+
+// ================================================================ الآن
+function Live() {
+  const [tick, setTick] = useState(0)
+  const { data, error, loading, reload } = useLoad(() => monitor.live(), [tick])
+  useEffect(() => {
+    const t = setInterval(() => { if (!document.hidden) setTick((x) => x + 1) }, 30000)
+    return () => clearInterval(t)
+  }, [])
+  const [f, setF] = useState('all')
+  if (error) return <ErrorBox error={error} onRetry={reload} />
+  if (!data) return <Loading />
+  const n = (s) => data.filter((x) => x.state === s).length
+  const online = data.filter((x) => x.online).length
+  const rows = data.filter((x) => f === 'all' || x.state === f || (f === 'online' && x.online))
+  return (
+    <>
+      <div className="stats">
+        <Stat label="متصلين دلوقتي" value={`${online} / ${data.length}`} onClick={() => setF('online')} />
+        <Stat label="شغّالين" value={n('active')} tone="ok" onClick={() => setF('active')} />
+        <Stat label="خاملين" value={n('idle')} tone="warn" onClick={() => setF('idle')} />
+        <Stat label="حركة مشبوهة" value={n('suspicious')} tone={n('suspicious') ? 'bad' : undefined} onClick={() => setF('suspicious')} />
+        <Stat label="مش متصلين" value={n('offline') + n('no_device')} onClick={() => setF('offline')} />
+      </div>
+      <div className="toolbar mon-live-bar">
+        {f !== 'all' && <button className="btn btn-sm" onClick={() => setF('all')}>عرض الكل ✕</button>}
+        <span className="muted small">{loading ? 'بيتحدث…' : 'بيتحدث تلقائيًا كل 30 ثانية'}</span>
+      </div>
+      {!rows.length ? <Empty>{data.length ? 'مفيش حد في الفلتر ده.' : 'لسه مفيش موظفين — ضيفهم من «الموظفين والأقسام» وبعدين سطّب البرنامج على أجهزتهم.'}</Empty> : (
+        <div className="mon-live">
+          {rows.map((x) => (
+            <button key={x.id} type="button" className={`mon-card mon-card-${x.state}`} onClick={() => go(`monitor/day/${x.id}`)}>
+              <span className="mon-card-head">
+                <b>{x.name}</b>
+                <StateBadge state={x.state} />
+              </span>
+              <span className="muted small">{x.group || 'من غير قسم'}{x.device ? ` · ${x.device}` : ''}</span>
+              <span className="mon-card-app" title={x.title || ''}>
+                {x.app ? <><b>{x.app}</b> {x.title ? `— ${x.title}` : ''}</> : <span className="muted">{x.state === 'offline' ? `آخر اتصال ${since(x.last_seen)}` : '—'}</span>}
+              </span>
+              <span className="mon-card-foot">
+                <span>النهارده <b>{dur(x.today?.work)}</b></span>
+                <span>النشاط <b>{pct(x.today?.activity)}</b></span>
+                <span>من <b>{clock(x.today?.first)}</b></span>
+                {x.today?.suspicious > 0 && <span className="badge badge-bad">مشبوه {dur(x.today.suspicious)}</span>}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+
+// ================================================================ يوم موظف
+function Day({ employeeId, day, access }) {
+  const { data, error, reload } = useLoad(() => monitor.day(employeeId, day), [employeeId, day])
+  const today = cairoToday()
+  const nav = (d) => go(`monitor/day/${employeeId}?d=${d}`)
+  if (error) return <ErrorBox error={error} onRetry={reload} />
+  if (!data) return <Loading />
+  const s = data.summary || {}
+  return (
+    <>
+      <div className="mon-day-head">
+        <div>
+          <h2 className="mon-day-name">{data.employee?.name}</h2>
+          <span className="muted">{data.employee?.group || 'من غير قسم'}{data.employee?.code ? ` · ${data.employee.code}` : ''}</span>
+        </div>
+        <div className="row-gap">
+          <button className="btn btn-sm" onClick={() => nav(addDays(day, -1))}>→ اليوم السابق</button>
+          <input type="date" className="input" value={day} max={today} onChange={(e) => e.target.value && nav(e.target.value)} aria-label="اليوم" />
+          <button className="btn btn-sm" disabled={day >= today} onClick={() => nav(addDays(day, 1))}>اليوم التالي ←</button>
+        </div>
+      </div>
+      <p className="muted small">
+        {dayLabel(day)} · المواعيد {data.shift?.start}–{data.shift?.end}{data.shift?.work_day ? '' : ' · يوم إجازة'}
+      </p>
+      <div className="stats">
+        <Stat label="وقت الشغل" value={dur(s.work)} tone="ok" />
+        <Stat label="نسبة النشاط" value={pct(s.activity)} />
+        <Stat label="أول / آخر نشاط" value={<span dir="ltr">{clock(s.first)} – {clock(s.last)}</span>} />
+        <Stat label="خامل" value={dur(s.idle)} tone={s.idle ? 'warn' : undefined} />
+        <Stat label="حركة مشبوهة" value={dur(s.suspicious)} tone={s.suspicious ? 'bad' : undefined} />
+        <Stat label="مقفول" value={dur(s.locked)} />
+      </div>
+      <div className="card">
+        <h2>اليوم دقيقة بدقيقة</h2>
+        <Timeline minutes={data.minutes} shift={data.shift} />
+      </div>
+      <div className="grid-2">
+        <div className="card">
+          <h2>أكتر البرامج (وقت شغل)</h2>
+          <AppBars rows={data.apps} />
+        </div>
+        <div className="card">
+          <h2>أحداث الجهاز</h2>
+          {!data.events.length ? <Empty>مفيش أحداث في اليوم ده.</Empty> : (
+            <ul className="mon-events">
+              {data.events.map((e, i) => (
+                <li key={i}><span className="mono">{clock(e.at)}</span><span className={`badge badge-${eventTone(e.kind)}`}>{eventLabel(e.kind)}</span></li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+      {access.shots && (
+        <div className="card">
+          <h2>لقطات الشاشة ({data.screenshots?.length || 0})</h2>
+          {data.screenshots?.length ? <ShotGrid shots={data.screenshots.map((x) => ({ ...x, employee: data.employee?.name }))} /> : <Empty>مفيش لقطات في اليوم ده.</Empty>}
+        </div>
+      )}
+    </>
+  )
+}
+
+const hhmm = (t) => { const [h, m] = String(t || '0:0').split(':').map(Number); return h * 60 + (m || 0) }
+const cairoMinute = (v) => { const [h, m] = clock(v).split(':').map(Number); return h * 60 + m }
+
+/** one strip per day: every minute that came in, coloured by its state; the shift is marked */
+export function Timeline({ minutes, shift }) {
+  const pts = useMemo(() => minutes.map(([t, st, app, title]) => ({ m: cairoMinute(t), st, app, title, t })), [minutes])
+  const [hover, setHover] = useState(null)
+  const byMinute = useMemo(() => new Map(pts.map((p) => [p.m, p])), [pts])
+  const s0 = hhmm(shift?.start); const s1 = hhmm(shift?.end)
+  const lo = Math.max(0, Math.floor((Math.min(s0, ...pts.map((p) => p.m)) - 30) / 60) * 60)
+  const hi = Math.min(1440, Math.ceil((Math.max(s1, ...pts.map((p) => p.m + 1)) + 30) / 60) * 60)
+  const span = hi - lo
+  const x = (m) => `${((m - lo) / span) * 100}%`
+  const hours = []
+  for (let h = lo; h <= hi; h += 60) hours.push(h)
+  const counts = Object.fromEntries(['active', 'idle', 'suspicious', 'locked'].map((k) => [k, pts.filter((p) => p.st === k).length]))
+  return (
+    <div className="tl-wrap">
+      <div className="mon-tl" onMouseLeave={() => setHover(null)} onMouseMove={(e) => {
+        const r = e.currentTarget.getBoundingClientRect()
+        setHover(byMinute.get(Math.floor(lo + ((e.clientX - r.left) / r.width) * span)) || null)
+      }}>
+        <div className="mon-tl-shift" style={{ insetInlineStart: x(s0), width: `${((s1 - s0) / span) * 100}%` }} title="مواعيد الشغل" />
+        {pts.map((p) => (
+          <span key={p.t} className={`mon-tl-m mon-${p.st} ${hover === p ? 'on' : ''}`} style={{ insetInlineStart: x(p.m), width: `calc(${100 / span}% + .3px)` }} />
+        ))}
+      </div>
+      <div className="mon-tl-axis">
+        {hours.map((h) => <span key={h} style={{ insetInlineStart: x(h) }}>{String(h / 60).padStart(2, '0')}</span>)}
+      </div>
+      <div className="mon-tl-foot">
+        <span className="mon-legend">
+          {Object.entries(counts).map(([k, n]) => (
+            <span key={k}><i className={`mon-dot mon-${k}`} />{STATE[k].label} {dur(n)}</span>
+          ))}
+          <span><i className="mon-dot mon-none" />مفيش بيانات (مقفول أو أوفلاين)</span>
+        </span>
+        <span className="mon-tl-hover" aria-live="polite">
+          {hover ? <><b className="mono">{clock(hover.t)}</b> {STATE[hover.st]?.label} {hover.app ? `· ${hover.app}` : ''} {hover.title ? `— ${hover.title}` : ''}</>
+            : <span className="muted">مرّر على الشريط علشان تشوف كل دقيقة</span>}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+function AppBars({ rows }) {
+  if (!rows?.length) return <Empty>مفيش وقت شغل.</Empty>
+  const max = Math.max(...rows.map((r) => r.minutes))
+  return (
+    <table className="table table-compact mon-apps">
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.app}>
+            <td className="mono">{r.app}</td>
+            <td className="mon-bar-cell"><span className="mon-bar" style={{ width: `${(r.minutes / max) * 100}%` }} /></td>
+            <td className="num">{dur(r.minutes)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+// ================================================================ لقطات الشاشة
+function Shots({ employeeId, day }) {
+  const emps = useLoad(() => monitor.employees(), [])
+  const { data, error, loading, reload } = useLoad(() => monitor.screenshots(employeeId, day, 300), [employeeId, day])
+  const [f, setF] = useState('all')
+  const nav = (e, d) => go(`monitor/shots?d=${d}${e ? `&e=${e}` : ''}`)
+  const rows = (data || []).filter((s) => f === 'all' || (f === 'flag' && (s.same_as_before || s.black || s.state === 'suspicious')))
+  return (
+    <>
+      <div className="toolbar">
+        <select className="input" value={employeeId || ''} onChange={(e) => nav(e.target.value, day)} aria-label="الموظف">
+          <option value="">كل الموظفين</option>
+          {(emps.data || []).filter((e) => e.active).map((e) => <option key={e.id} value={e.id}>{e.full_name}</option>)}
+        </select>
+        <input type="date" className="input" value={day} max={cairoToday()} onChange={(e) => e.target.value && nav(employeeId, e.target.value)} aria-label="اليوم" />
+        <span className="chips">
+          <button className={f === 'all' ? 'chip active' : 'chip'} onClick={() => setF('all')}>الكل</button>
+          <button className={f === 'flag' ? 'chip active' : 'chip'} onClick={() => setF('flag')}>اللي فيها حاجة غريبة</button>
+        </span>
+      </div>
+      <p className="muted small">الصور الصغيرة مش بتتسجل؛ فتح أي لقطة بالحجم الكامل بيتسجل في سجل التدقيق باسمك.</p>
+      {error ? <ErrorBox error={error} onRetry={reload} /> : loading && !data ? <Loading /> : !rows.length ? <Empty>مفيش لقطات.</Empty> : <ShotGrid key={`${employeeId}-${day}-${f}`} shots={rows} />}
+    </>
+  )
+}
+
+// ================================================================ الحضور
+function weekStart(d) {   // Saturday (the Egyptian week)
+  const dow = new Date(`${d}T12:00:00Z`).getUTCDay()
+  return addDays(d, -((dow + 1) % 7))
+}
+
+function RangePicker({ from, to, onChange, extra }) {
+  const today = cairoToday()
+  const presets = [
+    ['النهارده', today, today],
+    ['امبارح', addDays(today, -1), addDays(today, -1)],
+    ['الأسبوع ده', weekStart(today), today],
+    ['آخر 30 يوم', addDays(today, -29), today],
+  ]
+  return (
+    <div className="toolbar">
+      <span className="chips">
+        {presets.map(([l, a, b]) => <button key={l} className={from === a && to === b ? 'chip active' : 'chip'} onClick={() => onChange(a, b)}>{l}</button>)}
+      </span>
+      <input type="date" className="input" value={from} max={to} onChange={(e) => e.target.value && onChange(e.target.value, to)} aria-label="من" />
+      <input type="date" className="input" value={to} min={from} max={today} onChange={(e) => e.target.value && onChange(from, e.target.value)} aria-label="إلى" />
+      {extra}
+    </div>
+  )
+}
+
+function Attendance({ from: f0, to: t0 }) {
+  const today = cairoToday()
+  const from = f0 || weekStart(today); const to = t0 || today
+  const groups = useLoad(() => monitor.groups(), [])
+  const [group, setGroup] = useState('')
+  const [view, setView] = useState('people')
+  const { data, error, loading, reload } = useLoad(() => monitor.attendance(from, to, group ? Number(group) : null), [from, to, group])
+  const nav = (a, b) => go(`monitor/attendance?from=${a}&to=${b}`)
+  const people = useMemo(() => {
+    const m = new Map()
+    for (const r of data || []) {
+      const p = m.get(r.employee_id) || { id: r.employee_id, name: r.name, group: r.group, days: 0, present: 0, absent: 0, late: 0, lateDays: 0, work: 0, idle: 0, suspicious: 0, act: [] }
+      if (r.work_day) p.days++
+      if (r.first) p.present++
+      if (r.absent) p.absent++
+      if (r.late > 15) { p.lateDays++; p.late += r.late }
+      p.work += r.work || 0; p.idle += r.idle || 0; p.suspicious += r.suspicious || 0
+      if (r.activity !== null && r.activity !== undefined) p.act.push(r.activity)
+      m.set(r.employee_id, p)
+    }
+    return [...m.values()].sort((a, b) => a.name.localeCompare(b.name, 'ar'))
+  }, [data])
+  const extra = (
+    <>
+      <select className="input" value={group} onChange={(e) => setGroup(e.target.value)} aria-label="القسم">
+        <option value="">كل الأقسام</option>
+        {(groups.data || []).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+      </select>
+      <span className="chips">
+        <button className={view === 'people' ? 'chip active' : 'chip'} onClick={() => setView('people')}>ملخص لكل موظف</button>
+        <button className={view === 'days' ? 'chip active' : 'chip'} onClick={() => setView('days')}>يوم بيوم</button>
+      </span>
+    </>
+  )
+  return (
+    <>
+      <RangePicker from={from} to={to} onChange={nav} extra={extra} />
+      <p className="muted small">التأخير = أول نشاط بعد بداية المواعيد (أكتر من 15 دقيقة بيتحسب يوم تأخير). الغياب = يوم شغل مفيش فيه أي نشاط.</p>
+      {error ? <ErrorBox error={error} onRetry={reload} /> : loading && !data ? <Loading /> : !data.length ? <Empty>مفيش بيانات.</Empty> : view === 'people' ? (
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>الموظف</th><th>القسم</th><th>حضر</th><th>غاب</th><th>اتأخر</th><th>وقت الشغل</th><th>متوسط اليوم</th><th>النشاط</th><th>خامل</th><th>مشبوه</th></tr></thead>
+            <tbody>
+              {people.map((p) => (
+                <tr key={p.id} className="row-link" onClick={() => go(`monitor/day/${p.id}?d=${to}`)}>
+                  <td className="strong">{p.name}</td>
+                  <td className="muted">{p.group || '—'}</td>
+                  <td>{p.present} / {p.days}</td>
+                  <td>{p.absent ? <span className="badge badge-bad">{p.absent}</span> : 0}</td>
+                  <td>{p.lateDays ? <span className="badge badge-warn">{p.lateDays} يوم · {dur(p.late)}</span> : 0}</td>
+                  <td className="strong">{dur(p.work)}</td>
+                  <td>{dur(p.present ? p.work / p.present : 0)}</td>
+                  <td>{p.act.length ? pct(Math.round(p.act.reduce((a, b) => a + b, 0) / p.act.length)) : '—'}</td>
+                  <td>{dur(p.idle)}</td>
+                  <td>{p.suspicious ? <span className="badge badge-bad">{dur(p.suspicious)}</span> : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="table-wrap">
+          <table className="table table-compact">
+            <thead><tr><th>اليوم</th><th>الموظف</th><th>الحالة</th><th>أول نشاط</th><th>آخر نشاط</th><th>وقت الشغل</th><th>النشاط</th><th>خامل</th><th>مشبوه</th></tr></thead>
+            <tbody>
+              {data.map((r) => (
+                <tr key={`${r.employee_id}-${r.day}`} className="row-link" onClick={() => go(`monitor/day/${r.employee_id}?d=${r.day}`)}>
+                  <td>{dayShortLabel(r.day)}</td>
+                  <td className="strong">{r.name}</td>
+                  <td>{r.absent ? <span className="badge badge-bad">غياب</span> : !r.work_day ? <span className="badge badge-muted">إجازة</span>
+                    : !r.first ? '—' : r.late > 15 ? <span className="badge badge-warn">متأخر {dur(r.late)}</span> : <span className="badge badge-ok">حاضر</span>}</td>
+                  <td className="mono">{clock(r.first)}</td>
+                  <td className="mono">{clock(r.last)}</td>
+                  <td className="strong">{r.first ? dur(r.work) : '—'}</td>
+                  <td>{pct(r.activity)}</td>
+                  <td>{r.first ? dur(r.idle) : '—'}</td>
+                  <td>{r.suspicious ? <span className="badge badge-bad">{dur(r.suspicious)}</span> : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  )
+}
+
+// ================================================================ البرامج والمواقع
+function Apps({ from: f0, to: t0, employeeId }) {
+  const today = cairoToday()
+  const from = f0 || weekStart(today); const to = t0 || today
+  const emps = useLoad(() => monitor.employees(), [])
+  const { data, error, loading, reload } = useLoad(() => monitor.apps(from, to, employeeId), [from, to, employeeId])
+  const nav = (a, b, e = employeeId) => go(`monitor/apps?from=${a}&to=${b}${e ? `&e=${e}` : ''}`)
+  const total = (data || []).reduce((a, r) => a + r.minutes, 0)
+  const max = Math.max(1, ...(data || []).map((r) => r.minutes))
+  const extra = (
+    <select className="input" value={employeeId || ''} onChange={(e) => nav(from, to, e.target.value)} aria-label="الموظف">
+      <option value="">كل الموظفين</option>
+      {(emps.data || []).map((e) => <option key={e.id} value={e.id}>{e.full_name}</option>)}
+    </select>
+  )
+  return (
+    <>
+      <RangePicker from={from} to={to} onChange={(a, b) => nav(a, b)} extra={extra} />
+      <p className="muted small">بيتحسب وقت الشغل الفعلي بس (مش الخامل ولا المشبوه). أسماء النوافذ بتوضح الموقع أو الملف.</p>
+      {error ? <ErrorBox error={error} onRetry={reload} /> : loading && !data ? <Loading /> : !data.length ? <Empty>مفيش بيانات.</Empty> : (
+        <div className="table-wrap">
+          <table className="table mon-apps">
+            <thead><tr><th>البرنامج</th><th>الوقت</th><th className="mon-bar-cell" aria-label="نسبة" /><th>من الإجمالي</th><th>موظفين</th><th>أمثلة للنوافذ</th></tr></thead>
+            <tbody>
+              {data.map((r) => (
+                <tr key={r.app}>
+                  <td className="mono strong">{r.app}</td>
+                  <td className="strong">{dur(r.minutes)}</td>
+                  <td className="mon-bar-cell"><span className="mon-bar" style={{ width: `${(r.minutes / max) * 100}%` }} /></td>
+                  <td>{pct(Math.round((100 * r.minutes) / total))}</td>
+                  <td>{r.employees}</td>
+                  <td className="small muted mon-titles">{(r.titles || []).join(' · ')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  )
+}

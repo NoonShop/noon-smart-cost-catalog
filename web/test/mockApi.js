@@ -6,7 +6,7 @@ const role = ls.getItem('mockRole') || 'admin'
 const delay = (v) => new Promise((r) => setTimeout(() => r(structuredClone(v)), 40))
 const now = () => new Date().toISOString()
 
-const ALL_PERMS = ['import', 'sync_catalog', 'sync_product', 'edit_details', 'edit_quantity_discount', 'manual_cost', 'noon_price', 'team_send', 'team_work', 'team_manage']
+const ALL_PERMS = ['import', 'sync_catalog', 'sync_product', 'edit_details', 'edit_quantity_discount', 'manual_cost', 'noon_price', 'team_send', 'team_work', 'team_manage', 'monitor_view_all', 'monitor_view_group', 'monitor_screenshots', 'monitor_alerts', 'monitor_manage']
 const myPerms = ls.getItem('mockPerms') !== null ? JSON.parse(ls.getItem('mockPerms')) : ALL_PERMS
 const me = { id: 'u-1', email: 'osama@example.com', full_name: 'Osama', role, active: ls.getItem('mockInactive') !== '1', created_at: '2026-11-20T10:00:00Z', permissions: role === 'editor' ? myPerms : ALL_PERMS, accepted: true, last_sign_in_at: '2026-11-29T08:00:00Z' }
 const users = [me, { id: 'u-2', email: 'new.member@example.com', full_name: 'عضو جديد', role: 'viewer', active: false, created_at: '2026-11-25T10:00:00Z', permissions: [], accepted: true, last_sign_in_at: null }]
@@ -1451,3 +1451,114 @@ export const navCounts = () => delay({ catalog: products.length, noon_at: '2026-
 const IMG = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#e8f0fe"/><circle cx="20" cy="17" r="8" fill="#3866df"/><rect x="10" y="28" width="20" height="5" rx="2" fill="#3866df"/></svg>')
 export const productImages = (skus) => delay(Object.fromEntries((skus || []).filter((s, i) => i % 3 !== 2).map((s) => [s.toUpperCase(), IMG])))
 export const productsCheckAll = () => productsCheck(products.map((p) => p.sku)).then((r) => ({ ...r, not_found: [], whole_catalog: true }))
+
+// ------------------------------------------------------------------ «رقيب» متابعة الأجهزة
+const mon = (() => {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date())
+  const at = (d, hhmm) => new Date(`${d}T${hhmm}:00+02:00`).toISOString()
+  const groups = [{ id: 1, name: 'خدمة العملاء', active: true, supervisors: ['u-1'] }, { id: 2, name: 'المخزن', active: true, supervisors: [] }]
+  const names = ['أحمد علي', 'منى حسن', 'كريم سامي', 'سارة يوسف', 'محمود فتحي', 'نهى عادل']
+  const employees = names.map((n, i) => ({ id: i + 1, full_name: n, code: `E-0${i + 1}`, group_id: i < 4 ? 1 : 2, group: i < 4 ? 'خدمة العملاء' : 'المخزن', profile_id: null, active: true, consent_at: i === 5 ? null : '2026-12-01', notes: null, devices: i === 5 ? 0 : 1 }))
+  const states = ['active', 'active', 'idle', 'suspicious', 'offline', 'no_device']
+  const apps = [['EXCEL.EXE', 'تقرير المبيعات.xlsx'], ['chrome.exe', 'Noon Seller Center'], ['WhatsApp.exe', 'WhatsApp'], ['explorer.exe', ''], [null, null], [null, null]]
+  const summary = (i) => (i >= 4 ? { first: null, last: null, work: 0, idle: 0, locked: 0, suspicious: 0, online: 0, activity: null }
+    : { first: at(today, `09:${String(5 + i * 9).padStart(2, '0')}`), last: new Date().toISOString(), work: 260 - i * 40, idle: 20 + i * 9, locked: 12, suspicious: i === 3 ? 47 : 0, online: 300, activity: 78 - i * 11 })
+  const live = employees.map((e, i) => ({
+    id: e.id, name: e.full_name, group: e.group, group_id: e.group_id, device: i < 5 ? `PC-0${i + 1}` : null, device_id: `d-${i + 1}`, agent_version: '1.0.0',
+    online: i < 4, last_seen: i < 4 ? new Date().toISOString() : at(today, '08:10'), state: states[i], app: apps[i][0], title: apps[i][1], today: summary(i), last_shot: null,
+  }))
+  const minutes = []
+  for (let m = 9 * 60 + 5; m < 15 * 60 + 40; m++) {
+    const st = m >= 13 * 60 && m < 13 * 60 + 30 ? 'locked' : m >= 11 * 60 + 10 && m < 11 * 60 + 57 ? 'suspicious' : (m % 37) < 5 ? 'idle' : 'active'
+    if (m >= 12 * 60 + 15 && m < 12 * 60 + 25) continue
+    const a = st === 'locked' ? [null, null] : m % 90 < 50 ? ['EXCEL.EXE', 'تقرير المبيعات.xlsx'] : ['chrome.exe', 'Noon Seller Center — Orders']
+    minutes.push([at(today, `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`), st, ...a])
+  }
+  const shots = Array.from({ length: 9 }, (_, i) => ({
+    id: `00000000-0000-0000-0000-0000000005${String(10 + i)}`, at: at(today, `${String(9 + i % 7).padStart(2, '0')}:${String(10 + i * 4).padStart(2, '0')}`),
+    employee_id: 4, employee: 'سارة يوسف', w: 1280, h: 720, black: false, same_as_before: i === 4, app: i % 2 ? 'chrome.exe' : 'EXCEL.EXE', title: 'Noon', state: i === 4 ? 'suspicious' : 'active',
+  }))
+  const devices = employees.slice(0, 5).map((e, i) => ({
+    id: `d-${i + 1}`, hostname: `PC-0${i + 1}`, employee_id: e.id, employee: e.full_name, group: e.group, os: 'Windows 10 Pro 22H2 (x64)', agent_version: '1.0.0',
+    status: 'active', ring: i === 0 ? 'pilot' : 'stable', enrolled_at: '2026-12-10T08:00:00Z', last_seen_at: live[i].last_seen, online: i < 4,
+    clock_skew_ms: i === 2 ? 420000 : 800, config_ok: i !== 1, last_ip: '41.33.0.1',
+    users: [{ win_sid: `S-1-5-21-1000-${i}`, win_name: `PC-0${i + 1}\\user`, employee_id: null, last_seen: '2026-12-16T08:00:00Z' }],
+  }))
+  const levels = [{ scope: 'company', group_id: null, employee_id: null, updated_at: '2026-12-10T08:00:00Z', settings: {
+    screenshots_per_hour: 6, screenshot_max_width: 1280, screenshot_quality: 60, screenshot_blur: false, screenshots_outside_hours: false, idle_after_seconds: 180,
+    track_titles: true, heartbeat_seconds: 60, upload_seconds: 300, work_days: [0, 1, 2, 3, 4, 6], work_start: '09:00', work_end: '17:00', timezone: 'Africa/Cairo', tray_icon: true } },
+  { scope: 'group', group_id: 2, employee_id: null, updated_at: '2026-12-11T08:00:00Z', settings: { screenshots_per_hour: 2 } }]
+  const releases = [{ version: '1.0.1', ring: 'pilot', rollout_percent: 100, yanked: false, notes: 'تحسين استهلاك الذاكرة', created_at: '2026-12-15T10:00:00Z', size: 6291456, devices: 1 },
+    { version: '1.0.0', ring: 'stable', rollout_percent: 100, yanked: false, notes: null, created_at: '2026-12-10T10:00:00Z', size: 6188000, devices: 4 }]
+  const audit = [{ id: 3, at: '2026-12-16T09:40:00Z', actor: 'Osama', action: 'screenshot_viewed', target: shots[0].id, detail: { employee_id: 4, taken_at: shots[0].at } },
+    { id: 2, at: '2026-12-15T09:00:00Z', actor: 'Osama', action: 'policy_set', target: 'group:2', detail: { screenshots_per_hour: 2 } },
+    { id: 1, at: '2026-12-10T08:00:00Z', actor: null, action: 'device_enrolled', target: 'd-1', detail: { hostname: 'PC-01' } }]
+  return { today, groups, employees, live, minutes, shots, devices, levels, releases, audit }
+})()
+const shotSvg = (id) => `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"><rect width="1280" height="720" fill="#dfe6f1"/><rect width="1280" height="48" fill="#2b5797"/><rect x="40" y="90" width="760" height="560" fill="#fff"/><g fill="#c8d1de">${Array.from({ length: 14 }, (_, i) => `<rect x="60" y="${110 + i * 38}" width="${300 + ((i * 97 + id.length * 13) % 420)}" height="18"/>`).join('')}</g><rect x="840" y="90" width="400" height="300" fill="#fff"/><text x="860" y="140" font-size="28" fill="#2b5797">${id.slice(-3)}</text></svg>`)}`
+export const monitor = {
+  live: () => delay(mon.live),
+  day: (id, d) => {
+    const e = mon.employees.find((x) => x.id === Number(id))
+    const has = Number(id) <= 4
+    return delay({
+      employee: { id: e.id, name: e.full_name, group: e.group, code: e.code }, day: d || mon.today,
+      shift: { start: '09:00', end: '17:00', work_day: true },
+      summary: has ? { first: mon.minutes[0][0], last: mon.minutes[mon.minutes.length - 1][0], work: mon.minutes.filter((m) => m[1] === 'active').length, idle: mon.minutes.filter((m) => m[1] === 'idle').length, locked: 30, suspicious: 47, online: mon.minutes.length, activity: 71 } : { work: 0, idle: 0, locked: 0, suspicious: 0, online: 0 },
+      minutes: has ? mon.minutes : [],
+      apps: has ? [{ app: 'EXCEL.EXE', minutes: 170 }, { app: 'chrome.exe', minutes: 120 }, { app: 'WhatsApp.exe', minutes: 14 }] : [],
+      events: has ? [{ at: mon.minutes[0][0], kind: 'logon', data: {} }, { at: mon.minutes[130][0], kind: 'collector_hung', data: {} }, { at: mon.minutes[200][0], kind: 'guard_started_service', data: {} }] : [],
+      screenshots: ls.getItem('mockNoShots') ? null : has ? mon.shots.slice(0, 6) : [],
+    })
+  },
+  screenshots: (e) => delay(mon.shots.filter((s) => !e || s.employee_id === Number(e))),
+  attendance: (from, to) => {
+    const out = []
+    for (let d = new Date(`${from}T12:00:00Z`); d <= new Date(`${to}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 1)) {
+      const day = d.toISOString().slice(0, 10); const wd = d.getUTCDay() !== 5
+      mon.employees.forEach((e, i) => {
+        const absent = wd && (i === 5 || (i === 4 && d.getUTCDate() % 3 === 0))
+        const s = !wd || absent ? null : mon.live[Math.min(i, 3)].today
+        out.push({ employee_id: e.id, name: e.full_name, group: e.group, day, work_day: wd, shift_start: '09:00', shift_end: '17:00',
+          first: s?.first || null, last: s?.last || null, work: s?.work || 0, idle: s?.idle || 0, locked: s?.locked || 0, suspicious: s?.suspicious || 0,
+          activity: s?.activity ?? null, late: s ? (i === 2 ? 34 : 5) : null, absent })
+      })
+    }
+    return delay(out.reverse())
+  },
+  apps: () => delay([{ app: 'EXCEL.EXE', minutes: 1260, employees: 4, titles: ['تقرير المبيعات.xlsx', 'المخزون.xlsx'] }, { app: 'chrome.exe', minutes: 940, employees: 5, titles: ['Noon Seller Center — Orders', 'Odoo'] },
+    { app: 'WhatsApp.exe', minutes: 210, employees: 5, titles: ['WhatsApp'] }, { app: 'ODOO', minutes: 75, employees: 2, titles: [] }]),
+  devices: () => delay(mon.devices),
+  device: (id) => delay({ device: mon.devices.find((d) => d.id === id), events: [{ at: '2026-12-16T07:00:00Z', kind: 'update_ok', data: {} }, { at: '2026-12-15T07:00:00Z', kind: 'service_reenabled', data: {} }],
+    commands: [{ id: 1, kind: 'screenshot_now', created_at: '2026-12-16T08:00:00Z', by: 'Osama', delivered_at: '2026-12-16T08:01:00Z', done_at: '2026-12-16T08:01:00Z', ok: true, result: null }],
+    queue: { batches_7d: 1820, rejected_7d: 0 } }),
+  employees: () => delay(mon.employees),
+  groups: () => delay(mon.groups),
+  people: () => delay(users.map((u) => ({ id: u.id, name: u.full_name, role: u.role, can_view_group: u.role === 'admin' }))),
+  policies: () => delay({ levels: mon.levels, effective: null }),
+  releases: () => delay(mon.releases),
+  audit: () => delay(mon.audit),
+  enrollCodes: () => delay([{ id: 1, employee: 'أحمد علي', created_at: '2026-12-10T08:00:00Z', expires_at: '2026-12-12T08:00:00Z', used_at: '2026-12-10T08:05:00Z', device: 'PC-01', ring: 'pilot' }]),
+  saveGroup: (id, name, supervisors, active) => {
+    if (id) Object.assign(mon.groups.find((g) => g.id === id), { name, supervisors, active })
+    else mon.groups.push({ id: mon.groups.length + 1, name, supervisors, active: true })
+    return delay(id || mon.groups.length)
+  },
+  saveEmployee: (id, e) => {
+    if (id) Object.assign(mon.employees.find((x) => x.id === id), e)
+    else mon.employees.push({ ...e, id: mon.employees.length + 1, devices: 0 })
+    return delay(id || mon.employees.length)
+  },
+  createEnrollCode: () => delay({ code: 'K7M2P-QX9RT', expires_at: new Date(Date.now() + 48 * 3600e3).toISOString() }),
+  setDevice: (id, emp, ring, status) => { Object.assign(mon.devices.find((d) => d.id === id), { employee_id: emp, ring, status }); return delay(null) },
+  setDeviceUser: () => delay(null),
+  setPolicy: (scope, target, settings) => {
+    const l = mon.levels.find((x) => x.scope === scope && (scope === 'company' || (x.group_id ?? x.employee_id) === target))
+    if (l) l.settings = settings
+    else mon.levels.push({ scope, group_id: scope === 'group' ? target : null, employee_id: scope === 'employee' ? target : null, settings })
+    return delay(settings)
+  },
+  setRelease: (v, ring, rollout, yanked) => { Object.assign(mon.releases.find((r) => r.version === v), { ring, rollout_percent: rollout, yanked }); return delay(null) },
+  command: () => delay(7),
+  shotUrl: (id) => delay(shotSvg(id)),
+}

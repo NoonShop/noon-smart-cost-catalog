@@ -824,7 +824,7 @@ declare v_me uuid := app_private.monitor_viewer(); v_scope bigint[] := app_priva
 begin
   return coalesce((
     select jsonb_agg(jsonb_build_object('id', e.id, 'full_name', e.full_name, 'code', e.code, 'group_id', e.group_id,
-                                        'group', g.name, 'profile_id', e.profile_id, 'active', e.active, 'consent_at', e.consent_at,
+                                        'group', g.name, 'profile_id', e.profile_id, 'active', e.active, 'consent_at', e.consent_at, 'notes', e.notes,
                                         'devices', (select count(*) from monitor.devices d where d.employee_id = e.id and d.status = 'active'))
            order by e.active desc, e.full_name)
       from monitor.employees e left join monitor.groups g on g.id = e.group_id

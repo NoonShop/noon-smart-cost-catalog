@@ -48,8 +48,16 @@ export const PERMISSIONS = [
   ['team_send', 'يبعت مهام للفريق', 'مهام الفريق'],
   ['team_work', 'يستلم مهام ويشتغل عليها', 'مهام الفريق'],
   ['team_manage', 'يتابع ويدير كل مهام الفريق', 'مهام الفريق'],
+  ['monitor_view_all', 'يتابع كل الموظفين (الوقت والحضور)', 'متابعة الأجهزة'],
+  ['monitor_view_group', 'يتابع موظفي الأقسام اللي هو مشرف عليها', 'متابعة الأجهزة'],
+  ['monitor_screenshots', 'يشوف لقطات الشاشة', 'متابعة الأجهزة'],
+  ['monitor_alerts', 'يستلم تنبيهات التلاعب', 'متابعة الأجهزة'],
+  ['monitor_manage', 'يدير الأجهزة والموظفين والسياسات', 'متابعة الأجهزة'],
 ]
 export const ALL_PERMISSIONS = PERMISSIONS.map(([k]) => k)
+// what «تحديد الكل» / a new editor gets: the monitoring permissions are always given one by one
+export const DEFAULT_EDITOR_PERMISSIONS = ALL_PERMISSIONS.filter((k) => !k.startsWith('monitor_'))
+export const MONITOR_PERMISSIONS = ALL_PERMISSIONS.filter((k) => k.startsWith('monitor_'))
 
 export const PRICE_SOURCE = { excel: 'Excel', api: 'Noon API', manual: 'يدوي' }
 export const ROLE = { admin: 'مدير', editor: 'محرر', viewer: 'مشاهد' }

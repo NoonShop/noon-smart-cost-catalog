@@ -1,0 +1,119 @@
+"""Browser test of «متابعة الأجهزة» (the «رقيب» dashboard), using the in-memory API.
+
+    cd web && npx vite build --mode mock --outDir dist-mock && python3 test/monitor_ui_test.py
+"""
+import os, sys, threading, http.server, functools, pathlib, tempfile
+from playwright.sync_api import sync_playwright
+
+HERE = pathlib.Path(__file__).resolve().parent
+handler = functools.partial(type("Q", (http.server.SimpleHTTPRequestHandler,), {"log_message": lambda *a: None}), directory=str(HERE.parent / "dist-mock"))
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 4174), handler)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+URL = "http://127.0.0.1:4174/"
+OUT = os.environ.get("SHOTS", tempfile.mkdtemp(prefix="monitor-shots-")); os.makedirs(OUT, exist_ok=True)
+errors = []
+
+
+def page_with(browser, storage=None, w=1440, h=900):
+    p = browser.new_context(viewport={"width": w, "height": h}, locale="ar-EG").new_page()
+    p.on("console", lambda m: m.type == "error" and "Failed to load resource" not in m.text and errors.append(m.text))
+    p.on("pageerror", lambda e: errors.append(str(e)))
+    p.route("**/fonts.googleapis.com/**", lambda r: r.abort()); p.route("**/fonts.gstatic.com/**", lambda r: r.abort())
+    p.goto(URL)
+    if storage:
+        p.evaluate("s => { for (const [k,v] of Object.entries(s)) localStorage.setItem(k,v) }", storage)
+        p.reload()
+    return p
+
+
+def check(cond, msg):
+    if not cond:
+        errors.append(msg)
+
+
+with sync_playwright() as pw:
+    b = pw.chromium.launch(executable_path=os.environ.get("CHROME") or None, args=["--no-sandbox"])
+    p = page_with(b)
+    p.wait_for_selector(".sidebar")
+    check(p.locator(".nav-item", has_text="متابعة الأجهزة").count() == 1, "admin sees the monitor link")
+
+    # الآن
+    p.goto(URL + "#/monitor"); p.wait_for_selector(".mon-card")
+    check(p.locator(".mon-card").count() == 6, "six employees live")
+    p.screenshot(path=f"{OUT}/m01_live.png", full_page=True)
+    p.click(".stat:has-text('حركة مشبوهة')"); check(p.locator(".mon-card").count() == 1, "filter suspicious")
+
+    # يوم موظف
+    p.click(".mon-card:has-text('سارة يوسف')"); p.wait_for_selector(".mon-tl-m")
+    check(p.locator(".mon-tl-m").count() > 300, "timeline minutes")
+    box = p.locator(".mon-tl").bounding_box(); p.mouse.move(box["x"] + box["width"] * 0.3, box["y"] + 20); p.wait_for_timeout(100)
+    check("EXCEL.EXE" in p.inner_text(".mon-tl-hover") or "chrome.exe" in p.inner_text(".mon-tl-hover"), "hover shows the minute")
+    p.wait_for_selector(".mon-shot img")
+    p.screenshot(path=f"{OUT}/m02_day.png", full_page=True)
+    p.locator(".mon-shot").first.click(); p.wait_for_selector(".mon-viewer-body img")
+    p.keyboard.press("ArrowLeft"); p.wait_for_timeout(150)
+    check("2 /" in p.inner_text(".mon-viewer-nav"), "viewer next with the left arrow")
+    p.screenshot(path=f"{OUT}/m03_viewer.png")
+    p.keyboard.press("Escape"); check(p.locator(".mon-viewer").count() == 0, "viewer closes")
+
+    # لقطات
+    p.goto(URL + "#/monitor/shots"); p.wait_for_selector(".mon-shot img")
+    p.click(".chip:has-text('حاجة غريبة')"); p.wait_for_timeout(150)
+    check(p.locator(".mon-shot").count() == 1, "flagged screenshots")
+
+    # الحضور
+    p.goto(URL + "#/monitor/attendance"); p.wait_for_selector(".table tbody tr")
+    check(p.locator(".table tbody tr").count() == 6, "one row per employee")
+    p.screenshot(path=f"{OUT}/m04_attendance.png", full_page=True)
+    p.click(".chip:has-text('يوم بيوم')"); p.wait_for_selector(".badge:has-text('غياب')")
+    p.click(".chip:has-text('آخر 30 يوم')"); p.wait_for_function("location.hash.includes('from=')")
+
+    # البرامج
+    p.goto(URL + "#/monitor/apps"); p.wait_for_selector(".mon-bar")
+    p.screenshot(path=f"{OUT}/m05_apps.png", full_page=True)
+
+    # الأجهزة
+    p.goto(URL + "#/monitor/devices"); p.wait_for_selector(".table tbody tr")
+    p.click("button:has-text('اعمل كود')"); p.wait_for_selector(".mon-code")
+    check("K7M2P-QX9RT" in p.inner_text(".mon-code"), "enroll code shown")
+    p.click("tr.row-link:has-text('PC-03')"); p.wait_for_selector(".mon-device")
+    check("فرق 7 دقيقة" in p.inner_text("main"), "clock skew flagged")
+    p.click(".mon-commands button:has-text('لقطة شاشة دلوقتي')"); p.wait_for_selector(".alert-ok")
+    p.screenshot(path=f"{OUT}/m06_devices.png", full_page=True)
+
+    # الموظفين والأقسام
+    p.goto(URL + "#/monitor/people"); p.wait_for_selector(".mon-people")
+    p.click("button:has-text('+ موظف')"); p.fill(".mon-form input[required]", "موظف جديد")
+    p.click(".mon-form button.btn-primary"); p.wait_for_selector("td:has-text('موظف جديد')")
+    p.screenshot(path=f"{OUT}/m07_people.png", full_page=True)
+
+    # الإعدادات
+    p.goto(URL + "#/monitor/policies"); p.wait_for_selector(".mon-policy")
+    p.locator(".mon-policy input[type=number]").first.fill("240")
+    p.click("button:has-text('حفظ')"); p.wait_for_selector(".alert-ok")
+    p.click(".chip:has-text('قسم: المخزن')"); p.wait_for_selector(".mon-inherited")
+    check(p.locator(".mon-policy-on input:checked").count() == 1, "group overrides one setting")
+    p.screenshot(path=f"{OUT}/m08_policies.png", full_page=True)
+
+    # التحديثات والسجل
+    p.goto(URL + "#/monitor/releases"); p.wait_for_selector("td:has-text('1.0.1')")
+    p.goto(URL + "#/monitor/audit"); p.wait_for_selector("td:has-text('فتح لقطة شاشة')")
+
+    # a supervisor without screenshots: no screenshot tab, no management tabs
+    p2 = page_with(b, {"mockRole": "editor", "mockPerms": '["monitor_view_group"]'})
+    p2.goto(URL + "#/monitor"); p2.wait_for_selector(".mon-card")
+    tabs = p2.inner_text(".page-tabs")
+    check("لقطات" not in tabs and "الإعدادات" not in tabs and "الحضور" in tabs, f"supervisor tabs: {tabs}")
+    # an editor with no monitor permission: no link
+    p3 = page_with(b, {"mockRole": "editor", "mockPerms": '["import"]'})
+    p3.wait_for_selector(".sidebar")
+    check(p3.locator(".nav-item", has_text="متابعة الأجهزة").count() == 0, "no link without permission")
+    # narrow screen
+    p4 = page_with(b, w=820, h=1000); p4.goto(URL + "#/monitor/day/4"); p4.wait_for_selector(".mon-tl-m")
+    p4.screenshot(path=f"{OUT}/m09_day_narrow.png", full_page=True)
+    b.close()
+
+print("screenshots:", OUT)
+if errors:
+    print("FAILED:\n  " + "\n  ".join(errors)); sys.exit(1)
+print("monitor UI OK")

@@ -355,8 +355,9 @@ with sync_playwright() as pw:
     p.click(".settings-tabs button:has-text('المستخدمون')"); p.wait_for_selector(".invite-form")
     p.fill(".invite-form input[type=email]", "Ali@Example.com"); p.fill(".invite-form label:has-text('الاسم') input", "علي")
     p.select_option("select[aria-label='صلاحية المدعو']", "editor")
-    assert p.locator(".invite-form .perm-item").count() == 10
-    assert p.locator(".invite-form .perm-group").all_inner_texts() == ["الكتالوج", "مهام الفريق"]
+    assert p.locator(".invite-form .perm-item").count() == 15
+    assert p.locator(".invite-form .perm-group").all_inner_texts() == ["الكتالوج", "مهام الفريق", "متابعة الأجهزة"]
+    assert p.locator(".invite-form .perm-item input:checked").count() == 10, 'monitoring is never on by default'
     p.click(".invite-form button:has-text('إلغاء الكل')")
     assert p.locator(".invite-form button:has-text('إرسال الدعوة')").is_disabled(), "editor needs a permission"
     p.click(".invite-form .perm-item:has-text('تعديل عدد القطع والخصم')"); p.click(".invite-form .perm-item:has-text('تعديل سعر Noon')")
