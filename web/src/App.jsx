@@ -1,9 +1,11 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { auth, myProfile, arrivedByInvite } from '@api'
+import { auth, myProfile, arrivedByInvite, navCounts } from '@api'
 import { ROLE } from './lib/format.js'
 import { Loading, ErrorBox, can } from './ui.jsx'
 import AuthScreen, { SetPassword } from './pages/AuthScreen.jsx'
 import Dashboard from './pages/Dashboard.jsx'
+import TopBar from './pages/TopBar.jsx'
+import './shell.css'
 const Catalog = lazy(() => import('./pages/Catalog.jsx'))   // loaded the first time the page opens
 const Product = lazy(() => import('./pages/Product.jsx'))   // loaded the first time the page opens
 const Review = lazy(() => import('./pages/Review.jsx'))   // loaded the first time the page opens
@@ -16,18 +18,34 @@ const ProfitTools = lazy(() => import('./pages/ProfitTools.jsx'))
 const ProductsCheck = lazy(() => import('./pages/ProductsCheck.jsx'))
 const NotificationBell = lazy(() => import('./pages/NotificationBell.jsx'))
 
+// grouped like the redesign: the number beside a link comes from nav_counts (red = money is being lost)
 const NAV = [
   { path: '', label: 'لوحة المتابعة', icon: '◧' },
-  { path: 'catalog', label: 'الكتالوج', icon: '▤' },
-  { path: 'check', label: 'فحص المنتجات', icon: '✓' },
-  { path: 'review', label: 'مراجعة التكلفة', icon: '⚑' },
-  { path: 'noon-tools', label: 'قرارات المخزون', icon: '◫' },
-  { path: 'profit', label: 'الربح والأسعار', icon: '٪' },
-  { path: 'team', label: 'مهام الفريق', icon: '☑' },
-  { path: 'import', label: 'استيراد كتالوج Noon', icon: '⇪', perm: 'import' },
-  { path: 'exports', label: 'التقارير والتصدير', icon: '⇩' },
-  { path: 'settings', label: 'الإعدادات', icon: '⚙' },
+  { group: 'المنتجات', path: 'catalog', label: 'الكتالوج', icon: '▤', count: 'catalog' },
+  { group: 'المنتجات', path: 'check', label: 'فحص المنتجات', icon: '✓', count: 'losing', bad: true },
+  { group: 'المنتجات', path: 'review', label: 'مراجعة التكلفة', icon: '⚑', count: 'review' },
+  { group: 'نون', path: 'noon-tools', label: 'قرارات المخزون', icon: '◫' },
+  { group: 'نون', path: 'profit', label: 'الربح والأسعار', icon: '٪', count: 'offers_losing', bad: true },
+  { group: 'الفريق', path: 'team', label: 'مهام الفريق', icon: '☑', count: 'team' },
+  { group: 'البيانات', path: 'import', label: 'استيراد كتالوج Noon', icon: '⇪', perm: 'import' },
+  { group: 'البيانات', path: 'exports', label: 'التقارير والتصدير', icon: '⇩' },
+  { group: 'البيانات', path: 'settings', label: 'الإعدادات', icon: '⚙' },
 ]
+const nfmt = new Intl.NumberFormat('en-US')
+
+// the sidebar numbers: on load, then every 5 minutes
+function useNavCounts(enabled) {
+  const [c, setC] = useState(null)
+  useEffect(() => {
+    if (!enabled) return undefined
+    let live = true
+    const load = () => navCounts().then((v) => { if (live) setC(v) }).catch(() => {})
+    load()
+    const t = setInterval(load, 5 * 60 * 1000)
+    return () => { live = false; clearInterval(t) }
+  }, [enabled])
+  return c
+}
 
 function useHashRoute() {
   const read = () => window.location.hash.replace(/^#\/?/, '')
@@ -47,6 +65,7 @@ export default function App() {
   const [profile, setProfile] = useState(undefined)
   const [profileError, setProfileError] = useState(null)
   const route = useHashRoute()
+  const counts = useNavCounts(!!profile?.active)
 
   useEffect(() => {
     auth.session().then(setSession).catch(() => setSession(null))
@@ -83,15 +102,18 @@ export default function App() {
     case 'product': page = <Product sku={param} profile={profile} />; break
     case 'check': page = <ProductsCheck />; break
     case 'review': page = <Review profile={profile} />; break
-    case 'noon-tools': page = <NoonTools tab={param || 'restock'} profile={profile} />; break
+    case 'noon-tools': page = <NoonTools tab={param || 'overview'} profile={profile} />; break
     case 'profit': page = <ProfitTools tab={param} profile={profile} />; break
     case 'team': page = <TeamTasks key={query} tab={param || 'mine'} query={query} profile={profile} />; break
     case 'import': page = <Import profile={profile} />; break
-    case 'exports': page = <Exports />; break
+    case 'exports': page = <Exports profile={profile} />; break
     case 'settings': page = <Settings key={param} tab={param} profile={profile} />; break
     default: page = <Dashboard profile={profile} />
   }
   const active = section === 'product' ? 'catalog' : section
+  const nav = NAV.filter((n) => !n.perm || can(profile, n.perm))
+  const cur = NAV.find((n) => n.path === active) || NAV[0]
+  const crumb = section === 'product' ? { group: 'المنتجات / الكتالوج', label: 'المنتج' } : { group: cur.group, label: cur.label }
 
   return (
     <div className="shell">
@@ -105,11 +127,18 @@ export default function App() {
         </div>
         <Suspense fallback={null}><NotificationBell profile={profile} /></Suspense>
         <nav>
-          {NAV.filter((n) => !n.perm || can(profile, n.perm)).map((n) => (
-            <a key={n.path} href={`#/${n.path}`} className={active === n.path ? 'nav-item active' : 'nav-item'}>
-              <span className="nav-icon" aria-hidden="true">{n.icon}</span>{n.label}
-            </a>
-          ))}
+          {nav.map((n, i) => {
+            const v = n.count && counts ? counts[n.count] : null
+            return (
+              <div key={n.path} className="nav-wrap">
+                {n.group && n.group !== nav[i - 1]?.group && <div className="nav-group">{n.group}</div>}
+                <a href={`#/${n.path}`} className={active === n.path ? 'nav-item active' : 'nav-item'}>
+                  <span className="nav-icon" aria-hidden="true">{n.icon}</span>{n.label}
+                  {v > 0 && <span className={`nav-count ${n.bad ? 'bad' : ''}`}>{nfmt.format(v)}</span>}
+                </a>
+              </div>
+            )
+          })}
         </nav>
         <div className="me">
           <div className="me-name">{profile.full_name || profile.email}</div>
@@ -117,7 +146,10 @@ export default function App() {
           <button className="btn btn-ghost btn-sm" onClick={() => auth.signOut()}>تسجيل الخروج</button>
         </div>
       </aside>
-      <main className="content"><Suspense fallback={<Loading />}>{page}</Suspense></main>
+      <div className="main-col">
+        <TopBar crumb={crumb} pages={nav} counts={counts} profile={profile} />
+        <main className="content"><Suspense fallback={<Loading />}>{page}</Suspense></main>
+      </div>
     </div>
   )
 }

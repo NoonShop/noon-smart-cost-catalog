@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { searchProducts, exportSearchProducts, categories } from '@api'
+import { searchProducts, exportSearchProducts, categories, productImages } from '@api'
 import { plain, dateTime, DISCOUNT_TYPE, STATUS, PROBLEM, BUY_BOX, BUY_BOX_TONE, count, pct, change } from '../lib/format.js'
 import {
   QUICK, COST_SOURCE, QTY_SOURCE, SORTS, NOON_LISTING, NOON_SALES, BUY_BOX_FILTER, FBN_STOCK, PRICING, clean, describeFilters,
@@ -8,6 +8,7 @@ import { PRODUCT_COLUMNS, download } from '../lib/exporter.js'
 import { GROWTH, STAG, GROWTH_FILTER, STAG_FILTER, growthText } from '../lib/movement.js'
 import { useLoad, Loading, ErrorBox, StatusBadge, Empty, go } from '../ui.jsx'
 import { SalesPeriodPicker, useSalesForPeriod, periodLabel, isDefault, unitsOf, DEFAULT_PERIOD } from './SalesPeriod.jsx'
+import { useSendToTeam } from './SendToTeam.jsx'
 import './Catalog.css'
 
 const PAGE = 50
@@ -25,7 +26,39 @@ const sortLabel = (s) => {
   const c = COLUMNS.find((x) => x.key === cs.key)
   return `${c ? c.label : cs.key} (${cs.dir === 'asc' ? 'تصاعدي' : 'تنازلي'})`
 }
-const QUICK_SORT = { recent: 'cost_updated', no_sales: 'stock', not_buy_box: 'buy_box', out_of_stock: 'units_30', noon_problem: 'units_30', below_target: 'margin', stagnant: 'stagnation', declining: 'decline', growing: 'growth' }
+// the saved views with their counts on top (the rest of QUICK sits in a quieter row under them)
+const MAIN_VIEWS = ['', 'losing', 'no_cost', 'noon_problem', 'stagnant']
+const VIEW_KEY = 'catalogView.v1'
+const loadView = () => { try { return window.localStorage.getItem(VIEW_KEY) === 'cards' ? 'cards' : 'table' } catch { return 'table' } }
+
+// the product's picture from Noon (0074), or a quiet placeholder
+export function Thumb({ url, size = 'sm' }) {
+  const [bad, setBad] = useState(false)
+  return (
+    <span className={`thumb thumb-${size}`} aria-hidden="true">
+      {url && !bad ? <img src={url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBad(true)} /> : null}
+    </span>
+  )
+}
+
+// counts of the main views (one small query each, three at a time)
+function useViewCounts() {
+  const [c, setC] = useState({})
+  useEffect(() => {
+    let live = true
+    const todo = QUICK.filter((q) => MAIN_VIEWS.includes(q.key))
+    const next = async () => {
+      const q = todo.shift(); if (!q || !live) return
+      try { const r = await searchProducts(q.filters, { pageSize: 1 }); if (live) setC((m) => ({ ...m, [q.key]: r.count })) } catch { /* a hint only */ }
+      return next()
+    }
+    next(); next(); next()
+    return () => { live = false }
+  }, [])
+  return c
+}
+
+const QUICK_SORT = { losing: 'margin', recent: 'cost_updated', no_sales: 'stock', not_buy_box: 'buy_box', out_of_stock: 'units_30', noon_problem: 'units_30', below_target: 'margin', stagnant: 'stagnation', declining: 'decline', growing: 'growth' }
 
 export default function Catalog({ initialFilter = '' }) {
   const quick0 = QUICK.find((q) => q.key === initialFilter) || QUICK[0]
@@ -45,6 +78,18 @@ export default function Catalog({ initialFilter = '' }) {
   const [exportError, setExportError] = useState(null)
   const [cols, setCols] = useState(loadColumns)
   const shown = COLUMNS.filter((c) => c.always || cols.includes(c.key))
+  const [view, setView] = useState(loadView)
+  const [picked, setPicked] = useState(() => new Map())   // id → product row
+  const viewCounts = useViewCounts()
+  const team = useSendToTeam()
+  const qbox = useRef(null)
+  useEffect(() => {   // «/» jumps to the quick filter
+    const on = (e) => {
+      if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) { e.preventDefault(); qbox.current?.focus() }
+    }
+    window.addEventListener('keydown', on)
+    return () => window.removeEventListener('keydown', on)
+  }, [])
 
   useEffect(() => {
     const t = setTimeout(() => { setSearch(searchInput); setPage(0) }, 300)
@@ -66,7 +111,27 @@ export default function Catalog({ initialFilter = '' }) {
   const [period, setPeriod] = useState(DEFAULT_PERIOD)
   const pageSkus = useMemo(() => (list.data?.rows || []).map((p) => p.sku), [list.data])
   const range = useSalesForPeriod(cols.includes('units_30') ? pageSkus : [], period)
+  const imgs = useLoad(() => productImages(pageSkus).catch(() => ({})), [pageSkus.join(',')])
+  const img = (sku) => imgs.data?.[String(sku).toUpperCase()]
   const pages = list.data ? Math.max(1, Math.ceil(list.data.count / PAGE)) : 1
+  const pageRows = list.data?.rows || []
+  const allOn = pageRows.length > 0 && pageRows.every((p) => picked.has(p.id))
+  const pick = (p) => setPicked((m) => { const x = new Map(m); x.has(p.id) ? x.delete(p.id) : x.set(p.id, p); return x })
+  const pickAll = () => setPicked((m) => { const x = new Map(m); if (allOn) pageRows.forEach((p) => x.delete(p.id)); else pageRows.forEach((p) => x.set(p.id, p)); return x })
+  const chosen = [...picked.values()]
+  const switchView = (v) => { setView(v); try { window.localStorage.setItem(VIEW_KEY, v) } catch { /* storage not available */ } }
+
+  function sendPicked() {
+    team.open(chosen.map((p) => ({ product_id: p.id, sku: p.sku, name: p.product_name,
+      reason: [p.problems?.length ? p.problems.map((k) => PROBLEM[k] || k).join('، ') : '', p.noon_live === false ? `مش Live: ${p.noon_issues || ''}` : ''].filter(Boolean).join(' · ').slice(0, 1000) })), 'catalog')
+  }
+  async function exportPicked(format) {
+    setExporting(format); setExportError(null)
+    try {
+      await download(format, { fileName: 'noon-catalog-selected', title: 'الكتالوج (المحدد)', columns: PRODUCT_COLUMNS, rows: chosen,
+        filters: [['المنتجات', `${chosen.length} محدد`]] })
+    } catch (e) { setExportError(e) } finally { setExporting('') }
+  }
   const summary = describeFilters(filters)
   const advCount = Object.keys(clean(adv)).length
 
@@ -86,15 +151,37 @@ export default function Catalog({ initialFilter = '' }) {
 
   return (
     <>
-      <header className="page-head">
+      <header className="page-head cat-head">
         <h1>الكتالوج</h1>
-        {list.data && <span className="muted">{list.data.count} منتج — الأسعار بالريال السعودي</span>}
-        <ColumnPicker cols={cols} onChange={(next) => { setCols(next); saveColumns(next) }} />
+        {list.data && <span className="muted cat-count">{list.data.count.toLocaleString('en-US')} منتج — الأسعار بالريال السعودي</span>}
+        <div className="cat-view" role="group" aria-label="طريقة العرض">
+          <button type="button" className={view === 'cards' ? 'on' : ''} aria-pressed={view === 'cards'} onClick={() => switchView('cards')}>كروت</button>
+          <button type="button" className={view === 'table' ? 'on' : ''} aria-pressed={view === 'table'} onClick={() => switchView('table')}>جدول</button>
+        </div>
       </header>
 
-      <div className="toolbar">
-        <input className="search" type="search" placeholder="ابحث بالـ SKU أو اسم المنتج أو الباركود…"
+      <div className="cat-views">
+        <input ref={qbox} className="search cat-q" type="search" placeholder="فلتر سريع: SKU أو اسم أو باركود…  /"
           value={searchInput} onChange={(e) => setSearchInput(e.target.value)} aria-label="بحث" />
+        <div className="chips cat-main" role="tablist">
+          {QUICK.filter((f) => MAIN_VIEWS.includes(f.key)).map((f) => (
+            <button key={f.key} role="tab" aria-selected={quick === f.key} className={quick === f.key ? 'chip active' : 'chip'}
+              onClick={() => { setQuick(f.key); setPage(0); if (QUICK_SORT[f.key]) setSort(QUICK_SORT[f.key]) }}>
+              {f.label}{viewCounts[f.key] !== undefined && <span className="chip-count">{viewCounts[f.key].toLocaleString('en-US')}</span>}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="chips cat-more" role="tablist" aria-label="عروض تانية">
+        {QUICK.filter((f) => !MAIN_VIEWS.includes(f.key)).map((f) => (
+          <button key={f.key} role="tab" aria-selected={quick === f.key} className={quick === f.key ? 'chip active' : 'chip'}
+            onClick={() => { setQuick(f.key); setPage(0); if (QUICK_SORT[f.key]) setSort(QUICK_SORT[f.key]) }}>
+            {f.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="toolbar cat-tools">
         <select value={adv.categories[0] || ''} onChange={(e) => set({ categories: e.target.value ? [e.target.value] : [] })} aria-label="التصنيف">
           <option value="">كل التصنيفات</option>
           {(cats.data || []).map((c) => <option key={c.category} value={c.category}>{c.category} ({c.products})</option>)}
@@ -105,19 +192,11 @@ export default function Catalog({ initialFilter = '' }) {
         </select>
         <button type="button" className={`btn ${showAdv || advCount ? 'btn-primary' : ''}`} onClick={() => setShowAdv(!showAdv)}
           aria-expanded={showAdv}>فلاتر متقدمة{advCount ? ` (${advCount})` : ''}</button>
+        {view === 'table' && <ColumnPicker cols={cols} onChange={(next) => { setCols(next); saveColumns(next) }} />}
         <div className="export-btns">
           <button type="button" className="btn" disabled={!!exporting} onClick={() => exportAs('xlsx')}>{exporting === 'xlsx' ? 'جاري التجهيز…' : '⇩ Excel'}</button>
           <button type="button" className="btn" disabled={!!exporting} onClick={() => exportAs('csv')}>{exporting === 'csv' ? 'جاري التجهيز…' : '⇩ CSV'}</button>
         </div>
-      </div>
-      <div className="chips" role="tablist">
-        {QUICK.map((f) => (
-          <button key={f.key} role="tab" aria-selected={quick === f.key}
-            className={quick === f.key ? 'chip active' : 'chip'}
-            onClick={() => { setQuick(f.key); setPage(0); if (QUICK_SORT[f.key]) setSort(QUICK_SORT[f.key]) }}>
-            {f.label}
-          </button>
-        ))}
       </div>
 
       {showAdv && (
@@ -214,11 +293,22 @@ export default function Catalog({ initialFilter = '' }) {
           {range.error && <ErrorBox error={range.error} />}
         </div>
       )}
-      {list.data && list.data.rows.length > 0 && (
-        <div className={`table-wrap ${list.loading ? 'dim' : ''}`}>
+      {list.data && list.data.rows.length > 0 && view === 'cards' && (
+        <div className={`cat-cards ${list.loading ? 'dim' : ''}`}>
+          {list.data.rows.map((p) => <ProductCard key={p.id} p={p} url={img(p.sku)} />)}
+        </div>
+      )}
+      {list.data && list.data.rows.length > 0 && view === 'table' && (
+        <div className={`table-wrap cat-table ${list.loading ? 'dim' : ''}`}>
+          <div className={`cat-bulk ${chosen.length ? 'on' : ''}`} aria-live="polite">
+            <b>{chosen.length} محدد</b>
+            <button type="button" className="btn btn-sm" onClick={sendPicked}>ابعت للفريق</button>
+            <button type="button" className="btn btn-sm" disabled={!!exporting} onClick={() => exportPicked('xlsx')}>صدّر المحدد</button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPicked(new Map())}>إلغاء التحديد</button>
+          </div>
           <table className="table table-click">
             <thead>
-              <tr>{shown.map((c) => {
+              <tr><th className="cat-ck"><input type="checkbox" aria-label="حدد الصفحة كلها" checked={allOn} onChange={pickAll} /></th>{shown.map((c) => {
                 const label = c.key === 'units_30' && !isDefault(period) ? `مبيعات ${periodLabel(period)}` : c.label
                 if (!SORTABLE.has(c.key)) return <th key={c.key}>{label}</th>
                 const cs = colSort(sort); const dir = cs && cs.key === c.key ? cs.dir : null
@@ -236,7 +326,8 @@ export default function Catalog({ initialFilter = '' }) {
               {list.data.rows.map((p) => (
                 <tr key={p.id} onClick={() => go(`product/${encodeURIComponent(p.sku)}`)} tabIndex={0}
                   onKeyDown={(e) => e.key === 'Enter' && go(`product/${encodeURIComponent(p.sku)}`)}>
-                  {shown.map((c) => <c.Cell key={c.key} p={isDefault(period) ? p : { ...p, range_units: range.data ? unitsOf(range.data, p.sku) : undefined }} />)}
+                  <td className="cat-ck" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`حدد ${p.sku}`} checked={picked.has(p.id)} onChange={() => pick(p)} /></td>
+                  {shown.map((c) => <c.Cell key={c.key} p={{ ...(isDefault(period) ? p : { ...p, range_units: range.data ? unitsOf(range.data, p.sku) : undefined }), img_url: img(p.sku) }} />)}
                 </tr>
               ))}
             </tbody>
@@ -250,7 +341,32 @@ export default function Catalog({ initialFilter = '' }) {
           <button className="btn btn-sm" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>التالي</button>
         </div>
       )}
+      {team.element}
     </>
+  )
+}
+
+// the cards view: picture, name, SKU, state, and price / margin / 30-day sales in one strip
+function ProductCard({ p, url }) {
+  const m = p.price_margin_now === null || p.price_margin_now === undefined ? null : Number(p.price_margin_now) * 100
+  const open = () => go(`product/${encodeURIComponent(p.sku)}`)
+  return (
+    <div className="cat-card" role="link" tabIndex={0} onClick={open} onKeyDown={(e) => e.key === 'Enter' && open()}>
+      <div className="cat-card-top">
+        <Thumb url={url} size="md" />
+        <div className="cat-card-name"><b>{p.product_name || p.sku}</b><span className="mono" dir="ltr">{p.sku}</span></div>
+      </div>
+      <div className="cat-card-tags">
+        <StatusBadge status={p.match_status} />
+        {p.noon_live === false && <span className="badge badge-bad">مش Live</span>}
+        {p.cost_locked && <span className="tag tag-pin">📌 مثبتة</span>}
+      </div>
+      <div className="cat-card-stats">
+        <div><small>السعر</small><b>{p.price_current ?? p.noon_price ? plain(Math.round(Number(p.price_current ?? p.noon_price))) : '—'}</b></div>
+        <div><small>الهامش</small><b className={m === null ? '' : m < 0 ? 'bad-text' : ''}>{m === null ? '—' : `${Math.round(m)}%`}</b></div>
+        <div><small>30 يوم</small><b>{p.units_30 === null || p.units_30 === undefined ? '—' : count(p.units_30)}</b></div>
+      </div>
+    </div>
   )
 }
 
@@ -283,7 +399,7 @@ function ProfitCell({ p }) {
   return (
     <td className={`num ${m === null ? '' : Number(p.price_profit_now) < 0 ? 'bad-text' : below ? 'margin-low' : 'ok-text'}`}
       title={p.price_base ? `أقل سعر للهدف: ${plain(p.price_base)}` : ''}>
-      {m === null ? '—' : <>{(m * 100).toFixed(1)}%<div className="small">{plain(p.price_profit_now)}</div></>}
+      {m === null ? '—' : <>{(m * 100).toFixed(1)}%<span className="mbar" aria-hidden="true"><i style={{ width: `${Math.max(0, Math.min(100, m * 250))}%` }} /></span><div className="small">{plain(p.price_profit_now)}</div></>}
     </td>
   )
 }
@@ -337,12 +453,13 @@ function StagCell({ p }) {
 
 /** Every column of the catalog table. `on: false` = hidden until the user picks it; `always` = can't be hidden. */
 export const COLUMNS = [
-  { key: 'sku', label: 'SKU', always: true, Cell: ({ p }) => <td className="mono" dir="ltr">{p.sku}</td> },
-  { key: 'name', label: 'اسم المنتج', always: true, Cell: ({ p }) => (
-    <td className="name-cell">{p.product_name || '—'}
+  { key: 'name', label: 'المنتج', always: true, Cell: ({ p }) => (
+    <td className="name-cell">
+      <div className="cat-prod"><Thumb url={p.img_url} /><div><b>{p.product_name || '—'}</b><span className="mono" dir="ltr">{p.sku}</span></div></div>
       {p.problems?.length > 0 && <div className="problem-tags">{p.problems.map((k) => <span key={k} className="tag tag-warn">{PROBLEM[k] || k}</span>)}</div>}
       {p.noon_live === false && <div className="noon-problem small" title={p.noon_issues || ''}><b>مش Live على نون:</b> {p.noon_issues || 'نون ما ذكرش سبب'}</div>}
     </td>) },
+  { key: 'sku', label: 'SKU', on: false, Cell: ({ p }) => <td className="mono" dir="ltr">{p.sku}</td> },
   { key: 'status', label: 'الحالة', on: true, Cell: ({ p }) => <td><StatusBadge status={p.match_status} /></td> },
   { key: 'barcode', label: 'الباركود', on: true, Cell: ({ p }) => <td className="mono" dir="ltr">{p.barcode || '—'}</td> },
   { key: 'unit_price', label: 'سعر الوحدة (Odoo)', on: false, Cell: ({ p }) => (
@@ -367,7 +484,7 @@ export const COLUMNS = [
     <td>{p.noon_url ? <a href={p.noon_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>فتح ↗</a> : '—'}</td>) },
 ]
 const DEFAULT_COLUMNS = COLUMNS.filter((c) => c.on).map((c) => c.key)
-const STORE_KEY = 'catalogColumns.v1'
+const STORE_KEY = 'catalogColumns.v2'   // v2: the SKU moved under the name
 
 // the choice is kept in this browser (per user's device); browsers that refuse storage just use the default
 function loadColumns() {

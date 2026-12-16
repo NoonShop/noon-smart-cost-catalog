@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import {
-  restockList, noonInventory, noonShortage, adCandidates, noonToolSettings, setNoonToolSettings,
+  restockList, noonInventory, noonShortage, adCandidates, noonToolSettings, setNoonToolSettings, managerOverview,
 } from '@api'
 import { plain, count, pct, day, money, BUY_BOX } from '../lib/format.js'
 import { download, n, t, d } from '../lib/exporter.js'
@@ -10,31 +10,42 @@ import { Liquidation, NewProducts, Expiry } from './StockTools.jsx'
 import './NoonTools.css'
 
 const TABS = [
-  ['restock', 'التوريد'],
+  ['overview', 'نظرة عامة'],
+  ['restock', 'التوريد', (o) => o.restock.out + o.restock.soon],
   ['stock', 'المخزون في نون'],
   ['shortage', 'العجز'],
   ['ads', 'طلب إعلانات'],
-  ['liquidation', 'التصفية'],
+  ['liquidation', 'التصفية', (o) => o.issues.stagnant],
   ['new', 'منتجات جديدة واقفة'],
-  ['expiry', 'الصلاحية'],
+  ['expiry', 'الصلاحية', (o) => o.issues.expired + o.issues.expiring_30],
 ]
 
 /** Tools for the Noon team: restock list, Noon stock value, shortage, ads list (database 0039–0041). */
-export default function NoonTools({ tab = 'restock', profile }) {
-  const active = TABS.some(([k]) => k === tab) ? tab : 'restock'
+export default function NoonTools({ tab = 'overview', profile }) {
+  const active = TABS.some(([k]) => k === tab) ? tab : 'overview'
   const settings = useLoad(() => noonToolSettings(), [])
+  const ov = useLoad(() => managerOverview(), [])     // the tab counts + the overview's numbers (kept fresh by the daily refresh)
+  const ex = useExport()
   return (
     <>
-      <header className="page-head">
-        <h1>قرارات المخزون</h1>
-        <span className="muted">من بيانات نون اليومية وOdoo (قراءة بس) — الأسعار بالريال السعودي</span>
+      <header className="page-head st-head">
+        <div>
+          <h1>قرارات المخزون</h1>
+          <span className="muted">مخزون نون بالتكلفة{ov.data?.stock?.day ? ` · قراءة ${day(ov.data.stock.day)}` : ''} — من بيانات نون اليومية وOdoo (قراءة بس)</span>
+        </div>
+        {active === 'overview' && <StockExcel ex={ex} />}
       </header>
-      <div className="chips page-tabs tools-tabs" role="tablist">
-        {TABS.map(([k, label]) => (
-          <button key={k} role="tab" aria-selected={active === k} className={active === k ? 'chip active' : 'chip'}
-            onClick={() => go(`noon-tools/${k}`)}>{label}</button>
-        ))}
+      <div className="st-tabs" role="tablist">
+        {TABS.map(([k, label, cnt]) => {
+          const v = cnt && ov.data ? cnt(ov.data) : null
+          return (
+            <button key={k} role="tab" aria-selected={active === k} className={active === k ? 'on' : ''}
+              onClick={() => go(`noon-tools/${k}`)}>{label}{v > 0 && <em>{count(v)}</em>}</button>
+          )
+        })}
       </div>
+      <ErrorBox error={ex.error} />
+      {active === 'overview' && <Overview ov={ov} />}
       {active === 'restock' && <Restock profile={profile} settings={settings} />}
       {active === 'stock' && <Stock />}
       {active === 'shortage' && <Shortage profile={profile} settings={settings} />}
@@ -43,6 +54,105 @@ export default function NoonTools({ tab = 'restock', profile }) {
       {active === 'new' && <NewProducts profile={profile} />}
       {active === 'expiry' && <Expiry profile={profile} />}
     </>
+  )
+}
+
+// ---------------------------------------------------------------- 0. overview (redesign A)
+function StockExcel({ ex }) {
+  const run = async () => {
+    const j = await noonInventory(90)
+    ex.run('xlsx', { fileName: 'noon-stock-overview', title: 'المخزون في مستودعات نون', filters: [['آخر يوم', day(j.day)]],
+      rows: j.categories, columns: [['التصنيف', (r) => t(r.cat)], ['عدد المنتجات', (r) => n(r.skus)], ['القطع', (r) => n(r.units)], ['القيمة', (r) => n(r.value)], ['قطع بدون تكلفة', (r) => n(r.units_no_cost)]] })
+  }
+  return <button type="button" className="btn" disabled={!!ex.busy} onClick={run}>{ex.busy ? 'جاري التجهيز…' : 'Excel ⇩'}</button>
+}
+
+const SPANS = [[30, '30'], [90, '90 يوم'], [365, 'سنة']]
+function Overview({ ov }) {
+  const [days, setDays] = useState(90)
+  const inv = useLoad(() => noonInventory(days), [days])
+  const o = ov.data
+  const j = inv.data
+  if (ov.error) return <ErrorBox error={ov.error} onRetry={ov.reload} />
+  if (!o) return <Loading />
+  const cats = (j?.categories || []).filter((c) => c.value !== null).slice(0, 6)
+  const maxCat = Math.max(1, ...cats.map((c) => Number(c.value) || 0))
+  return (
+    <div className="st-ov">
+      <div className="st-kpis">
+        <a className="st-kpi dark" href="#/noon-tools/stock">
+          <small>قيمة المخزون</small><b>{count(Math.round(o.stock.value))}</b><span>ر.س · {count(o.stock.units)} قطعة</span>
+        </a>
+        <a className="st-kpi" href="#/noon-tools/restock">
+          <small>محتاج توريد</small><b className={o.restock.out ? 'bad-text' : ''}>{count(o.restock.out + o.restock.soon)}</b>
+          <span>{count(o.restock.out)} خلص · {count(o.restock.soon)} هيخلص</span>
+        </a>
+        <a className="st-kpi" href="#/noon-tools/liquidation">
+          <small>راكد للتصفية</small><b className={o.issues.stagnant ? 'warn-text' : ''}>{count(Math.round(o.issues.stagnant_value || 0))}</b>
+          <span>ر.س في {count(o.issues.stagnant)} منتج</span>
+        </a>
+        <div className="st-kpi">
+          <small>بدون تكلفة</small><b>{j?.summary ? count(j.summary.units_no_cost) : '…'}</b>
+          <span>قطعة{j?.summary ? ` في ${count(j.summary.skus_no_cost)} منتج` : ''}</span>
+        </div>
+      </div>
+      <div className="st-grid">
+        <section className="card st-card">
+          <div className="st-card-head">
+            <h2>قيمة المخزون</h2>
+            <div className="st-seg" role="group" aria-label="الفترة">
+              {SPANS.map(([v, l]) => <button key={v} type="button" className={days === v ? 'on' : ''} aria-pressed={days === v} onClick={() => setDays(v)}>{l}</button>)}
+            </div>
+          </div>
+          {inv.error && <ErrorBox error={inv.error} onRetry={inv.reload} />}
+          {!j && !inv.error && <Loading />}
+          {j && <AreaChart points={(j.daily || []).map((r) => ({ x: r.day, y: Number(r.value), units: Number(r.units) }))} dim={inv.loading} />}
+        </section>
+        <section className="card st-card">
+          <div className="st-card-head"><h2>حسب التصنيف</h2><a className="small" href="#/noon-tools/stock">التفاصيل</a></div>
+          {!j && <Loading />}
+          {j && !cats.length && <Empty>مافيش تصنيفات.</Empty>}
+          {cats.map((c) => (
+            <div key={c.cat} className="st-cat">
+              <div className="st-cat-line"><span>{c.cat}</span><b>{count(Math.round(c.value))}</b></div>
+              <div className="st-cat-bar"><i style={{ width: `${(Number(c.value) / maxCat) * 100}%` }} /></div>
+            </div>
+          ))}
+        </section>
+      </div>
+    </div>
+  )
+}
+
+/** Area chart (value per day) with a hover readout. */
+function AreaChart({ points, dim }) {
+  const [hover, setHover] = useState(null)
+  if (points.length < 2) return <Empty>تاريخ المخزون لسه قصير — بيزيد كل يوم مع المزامنة.</Empty>
+  const W = 640; const H = 200
+  const ys = points.map((p) => p.y)
+  let lo = Math.min(...ys); let hi = Math.max(...ys)
+  const pad = (hi - lo) * 0.2 || hi * 0.05 || 1
+  lo = Math.max(0, lo - pad); hi += pad
+  const x = (i) => W - (i * W) / (points.length - 1)          // right to left: oldest on the right
+  const y = (v) => 8 + (1 - (v - lo) / (hi - lo)) * (H - 16)
+  const line = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.y).toFixed(1)}`).join(' ')
+  const area = `${line} L${x(points.length - 1).toFixed(1)},${H} L${x(0).toFixed(1)},${H} Z`
+  const h = points[hover ?? points.length - 1]
+  const onMove = (e) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    const i = Math.round(((r.right - e.clientX) / r.width) * (points.length - 1))
+    setHover(Math.max(0, Math.min(points.length - 1, i)))
+  }
+  return (
+    <div className={dim ? 'st-area dim' : 'st-area'}>
+      <p className="st-readout"><span className="muted">{day(h.x)}</span> <b>{count(Math.round(h.y))}</b> ر.س · {count(h.units)} قطعة</p>
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="قيمة المخزون يوم بيوم" onMouseMove={onMove} onMouseLeave={() => setHover(null)}>
+        <path d={area} className="st-area-fill" />
+        <path d={line} className="st-area-line" vectorEffect="non-scaling-stroke" />
+        {hover !== null && <line x1={x(hover)} x2={x(hover)} y1="0" y2={H} className="st-area-cross" vectorEffect="non-scaling-stroke" />}
+      </svg>
+      <div className="st-axis"><span>{day(points[0].x)}</span><span>{day(points[points.length - 1].x)}</span></div>
+    </div>
   )
 }
 

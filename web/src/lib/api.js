@@ -191,6 +191,10 @@ export async function noonProductSales(sku, from, to) {
 export async function productsCheck(codes) {
   return check(await sb.rpc('products_check', { p_codes: codes }))
 }
+// the same check over the whole catalog (0074) — what «فحص المنتجات» opens on
+export async function productsCheckAll() {
+  return check(await sb.rpc('products_check_all'))
+}
 // «فحص المنتجات» rules (database 0056/0057): everyone reads, the admin changes them
 export async function checkRules() { return check(await sb.rpc('check_rules')) }
 export async function saveCheckRules(values) { return check(await sb.rpc('check_rules_save', { p_values: values })) }
@@ -575,4 +579,14 @@ export async function runningOffers() {
 // The top of the product page (0073): final price, cost, profit, 30-day sales by day, Noon stock, status
 export async function productSummary(sku) {
   return check(await sb.rpc('product_summary', { p_sku: sku }))
+}
+// the numbers beside the sidebar links (0074)
+export async function navCounts() {
+  return check(await sb.rpc('nav_counts'))
+}
+// the main Noon picture of each product on a catalog page (0074); { sku: url }
+export async function productImages(skus) {
+  if (!skus?.length) return {}
+  const rows = check(await sb.rpc('product_images', { p_skus: skus }))
+  return Object.fromEntries((rows || []).map((r) => [r.sku.toUpperCase(), r.url]))
 }

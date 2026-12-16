@@ -1329,10 +1329,12 @@ export const productsCheck = (codes) => {
      { k: 'why', level: 'why', section: 'price', text: 'السبب: بيتشاف ومحدش بيشتري، 210 زائر واشترى 1 (0.5%)' },
      { k: 'suggest', level: 'action', section: 'price', price: 62.95, margin: 17, text: 'المقترح: الهامش 33% عالي على السرعة دي، نزّل لهامش 17% = سعر 62.95 بدل 79.95' }],
     [{ k: 'new_no_sale', level: 'warn', section: 'ads', text: 'وصل من 10 يوم ومابعش لسه (الـ 4 قطعة اللي في آخر 30 يوم اتباعوا قبل ما يوصل)' },
-     { k: 'buy_box', level: 'warn', section: 'buybox', text: 'ماسكين الـ Buy Box 62% بس من الزوار' }],
+     { k: 'buy_box', level: 'warn', section: 'buybox', text: 'ماسكين الـ Buy Box 62% بس من الزوار' },
+     { k: 'below_target', level: 'warn', section: 'price', text: 'الهامش 9% تحت الهدف 15%، السعر المناسب 52.95' }],
     [{ k: 'slow', level: 'warn', section: 'liquidation', text: 'بطيء: باع 4 في آخر 30 يوم، والمخزون 12 يكفي 90 يوم' },
      { k: 'why', level: 'why', section: 'ads', text: 'السبب: زوار قليلين، 12 زائر في آخر 30 يوم بدل 60؛ محتاج إعلان أو ظهور' },
-     { k: 'with_team', level: 'info', section: null, text: 'عليه شغل مفتوح مع الفريق في: التسعير' }],
+     { k: 'with_team', level: 'info', section: null, text: 'عليه شغل مفتوح مع الفريق في: التسعير' },
+     { k: 'no_cost', level: 'warn', section: 'price', text: 'من غير تكلفة: الربح مش معروف' }],
     [{ k: 'ok', level: 'ok', section: null, text: 'تمام، والهامش 18%' },
      { k: 'new_stock', level: 'info', section: null, text: 'بداية كويسة: باع 4 في آخر 30 يوم، منهم 3 من ساعة ما وصل من 10 يوم' }],
   ]
@@ -1445,3 +1447,7 @@ export const productSummary = (sku) => {
     profit: p.final_cost ? 23.34 : null, margin: p.final_cost ? 27.1 : null, target_price: 80.17, target_pct: 15,
     units_30: daily.reduce((a, b) => a + b, 0), units_prev_30: 31, buy_box_pct: 90, daily, sales_to: '2026-12-14', live: true, noon_stock: 12 })
 }
+export const navCounts = () => delay({ catalog: products.length, noon_at: '2026-12-15T10:03:00Z', losing: 259, review: 12, offers_losing: 56, team: 5 })
+const IMG = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#e8f0fe"/><circle cx="20" cy="17" r="8" fill="#3866df"/><rect x="10" y="28" width="20" height="5" rx="2" fill="#3866df"/></svg>')
+export const productImages = (skus) => delay(Object.fromEntries((skus || []).filter((s, i) => i % 3 !== 2).map((s) => [s.toUpperCase(), IMG])))
+export const productsCheckAll = () => productsCheck(products.map((p) => p.sku)).then((r) => ({ ...r, not_found: [], whole_catalog: true }))

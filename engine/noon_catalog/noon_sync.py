@@ -227,6 +227,18 @@ def content_summary(c: dict) -> dict:
     return {"overall": overall, "qc": qc, "completeness": completeness, "problems": seen[:40]}
 
 
+def content_image(c: Any) -> str | None:
+    """The product's main picture from Noon's content: the visible image with the lowest sort (a valid one first)."""
+    imgs = [i for i in (c.get("images") or []) if isinstance(c, dict) and isinstance(i, dict)
+            and str(i.get("url") or "").startswith("https://")
+            and i.get("visibility") != "VISIBILITY_STATUS_HIDDEN"] if isinstance(c, dict) else []
+    if not imgs:
+        return None
+    imgs.sort(key=lambda i: (i.get("review_status") == "REVIEW_STATUS_INVALID", int(i.get("sort") or 0)))
+    url = str(imgs[0]["url"]).strip()
+    return url if len(url) <= 1000 else None
+
+
 def content_parent(noon_sku: str) -> str:
     """Noon's Content API wants the parent SKU: the product SKU without its "-1" ending (checked 2026-12-01:
     Z7CBF76C85F1D51DBBDE1Z-1 → Z7CBF76C85F1D51DBBDE1Z)."""
@@ -335,6 +347,10 @@ def check_listings(client, store: "NoonStore", run: int, day: dt.date, sleep: Ca
     without = store.call("select count(*) from public.products where coalesce(btrim(partner_sku), '') = ''")
     typed = {r[0].upper() for r in store.conn.execute(
         "select sku from public.noon_product_info where product_type is not null").fetchall()}
+    # a product whose type is known but has no picture yet is read once more for its picture
+    pictured = {r[0].upper() for r in store.conn.execute(
+        "select sku from public.noon_product_images where url is not null or updated_at > now() - interval '30 days'").fetchall()}
+    images: list[dict] = []
     slash: list[tuple[str | None, str]] = []
     stop_at = clock() + max_minutes * 60
     done: set[str] = set()
@@ -364,6 +380,9 @@ def check_listings(client, store: "NoonStore", run: int, day: dt.date, sleep: Ca
         if info:
             store.call("select public.apply_noon_product_info(%s::jsonb)", store.j(info))
             info.clear()
+        if images:
+            store.call("select public.apply_noon_product_images(%s::jsonb)", store.j(images))
+            images.clear()
         store.conn.commit()
 
     def offers_of(psku: str) -> dict:
@@ -411,12 +430,16 @@ def check_listings(client, store: "NoonStore", run: int, day: dt.date, sleep: Ca
         rec = listing_record(sku, psku, data if isinstance(data, dict) else {})
         not_live = rec.get("live") is False
         # product type (for the pricing category) is read once per product, a few hundred a day
-        want_type = bool(sku) and sku.upper() not in typed and type_reads < TYPE_READS_PER_RUN
+        want_type = (bool(sku) and (sku.upper() not in typed or sku.upper() not in pictured)
+                     and type_reads < TYPE_READS_PER_RUN)
         if rec.get("noon_sku") and (not_live or want_type):
             try:
                 content = ask(client.product_content, content_parent(rec["noon_sku"])) or {}
                 if want_type:
                     type_reads += 1
+                    if sku.upper() not in pictured:   # no picture = written down too, asked again after 30 days
+                        images.append({"sku": sku, "url": content_image(content)})
+                        pictured.add(sku.upper())
                     t = content_type(content)
                     if t:
                         info.append({**t, "sku": sku, "brand": rec.get("brand") or t.get("brand")})
@@ -429,7 +452,10 @@ def check_listings(client, store: "NoonStore", run: int, day: dt.date, sleep: Ca
                 if content_unavailable(exc):  # not a product we created: Noon has no content check for it
                     extra["content_not_ours"] += 1
                     if want_type:
-                        typed.add(sku.upper())  # nothing to read; not asked again in this run
+                        typed.add(sku.upper())
+                        if sku.upper() not in pictured:
+                            images.append({"sku": sku})   # no picture from Noon for it; asked again after 30 days
+                            pictured.add(sku.upper())  # nothing to read; not asked again in this run
                 elif not_live:
                     rec["content"] = {"problems": [f"تعذر قراءة فحص المحتوى من نون: {str(exc)[:120]}"]}
         rows.append(rec)

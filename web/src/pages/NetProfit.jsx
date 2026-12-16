@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { netProfit } from '@api'
+import { netProfit, runningOffers } from '@api'
 import { useLoad, Loading, ErrorBox, Empty } from '../ui.jsx'
 import { n, t } from '../lib/exporter.js'
 import { ExportButtons, useExport, rowLink, ltr } from './toolkit.jsx'
@@ -45,20 +45,27 @@ export default function NetProfit() {
   }, [range.from, range.to, ready])
   const d = res.data
 
+  const label = PERIODS.find(([k]) => k === key)?.[1]
   return (
     <div className="np">
+      <div className="np-top">
+        <div>
+          <h2 className="np-title">صافي الربح</h2>
+          <p className="muted np-tsub">الفلوس رايحة فين — {key === 'custom' ? 'فترة مخصصة' : key === 'month' || key === 'last_month' ? label : `آخر ${label}`}</p>
+        </div>
       <div className="np-periods" role="group" aria-label="الفترة">
         {PERIODS.map(([k, l]) => (
-          <button key={k} type="button" className={key === k ? 'chip active' : 'chip'} aria-pressed={key === k}
+          <button key={k} type="button" className={key === k ? 'on' : ''} aria-pressed={key === k}
             onClick={() => { setKey(k); if (k === 'custom' && !custom.from && d) setCustom({ from: d.from, to: d.to }) }}>{l}</button>
         ))}
-        {key === 'custom' && (
-          <span className="np-custom">
-            <label>من <input type="date" value={custom.from} max={custom.to || undefined} onChange={(e) => setCustom({ ...custom, from: e.target.value })} /></label>
-            <label>لـ <input type="date" value={custom.to} min={custom.from || undefined} onChange={(e) => setCustom({ ...custom, to: e.target.value })} /></label>
-          </span>
-        )}
       </div>
+      </div>
+      {key === 'custom' && (
+        <span className="np-custom">
+          <label>من <input type="date" value={custom.from} max={custom.to || undefined} onChange={(e) => setCustom({ ...custom, from: e.target.value })} /></label>
+          <label>لـ <input type="date" value={custom.to} min={custom.from || undefined} onChange={(e) => setCustom({ ...custom, to: e.target.value })} /></label>
+        </span>
+      )}
       {res.error && <ErrorBox error={res.error} onRetry={res.reload} />}
       {res.loading && !d && <Loading text="بيحسب صافي الربح…" />}
       {d && <Report d={d} dim={res.loading} />}
@@ -89,32 +96,26 @@ function Report({ d, dim }) {
   return (
     <div className={dim ? 'np-body dim' : 'np-body'}>
       <section className="np-hero" aria-label="الخلاصة">
-        <div className="np-headline">
-          <div className={loss ? 'np-net bad' : 'np-net'}>{ltr(signed(net))}<span className="np-cur">ر.س</span></div>
-          <p className="np-sub">
-            صافي الربح من {dayTxt(d.from)} لـ {dayTxt(d.to)}
-            {margin !== null && <> — <b>{pct(margin)}</b> من المبيعات</>}
-            {change !== null && (
-              <span className={change >= 0 ? 'np-delta up' : 'np-delta down'}>
-                {change >= 0 ? '▲' : '▼'} {pct(Math.abs(change))} عن الفترة اللي قبلها{prevMargin !== null && <> (كان {pct(prevMargin)})</>}
-              </span>
-            )}
-          </p>
-        </div>
-
-        <figure className="np-split" aria-label="كل 100 ريال مبيعات راحت فين">
-          <figcaption>كل 100 ريال بتبيعها، بتروح فين</figcaption>
-          <div className="np-bar">
-            {parts.map((p) => per(p.v) > 0 && (
-              <span key={p.k} className={`np-seg np-s-${p.k}${p.est ? ' est' : ''}${per(p.v) < 7 ? ' thin' : ''}`} style={{ flexGrow: per(p.v) }} title={`${p.note}: ${pct(per(p.v))}`}>
-                <i>{p.label}</i><b>{one.format(per(p.v))}</b>
-              </span>
-            ))}
-            {!loss && <span className={`np-seg np-s-net${per(net) < 7 ? ' thin' : ''}`} style={{ flexGrow: per(net) }} title={`الصافي: ${pct(per(net))}`}><i>الصافي</i><b>{one.format(per(net))}</b></span>}
+        <Waterfall sales={sales} parts={parts} net={net} />
+        <div className="np-side">
+          <div className="np-card-net">
+            <small>صافي الربح · {dayTxt(d.from)} – {dayTxt(d.to)}</small>
+            <div className={loss ? 'np-net bad' : 'np-net'}>{ltr(signed(net))} <span className="np-cur">ر.س</span></div>
+            <p className="np-sub">
+              {margin !== null && <><b className={loss ? 'np-neg' : 'np-pos'}>{pct(margin)}</b> من المبيعات</>}
+              {change !== null && (
+                <span className={change >= 0 ? 'np-delta up' : 'np-delta down'}>
+                  {' · '}{change >= 0 ? '▲' : '▼'} {pct(Math.abs(change))}{prevMargin !== null && <> (كان {pct(prevMargin)})</>}
+                </span>
+              )}
+            </p>
           </div>
-          {loss && <div className="np-loss">المصاريف أكتر من المبيعات بـ {pct(per(net))} — يعني خسارة.</div>}
-        </figure>
+          <Insights d={d} sales={sales} feePct={feePct} />
+        </div>
+      </section>
 
+      <details className="np-ledger-wrap">
+        <summary>الكشف بالأرقام</summary>
         <table className="np-ledger no-sort">
           <caption className="sr-only">كشف صافي الربح</caption>
           <tbody>
@@ -128,12 +129,77 @@ function Report({ d, dim }) {
             <tr className="np-total"><th scope="row">صافي الربح</th><td className={loss ? 'bad-text' : ''}>{ltr(signed(net))}</td><td className="np-per">{pct(margin)}</td></tr>
           </tbody>
         </table>
-      </section>
+      </details>
 
       <Quality d={d} />
       <Daily d={d} />
       <Products d={d} />
     </div>
+  )
+}
+
+// from sales to net: each cost hangs from where the money stood after the one before it
+const kfmt = (v) => {
+  const a = Math.abs(v)
+  const txt = a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1000 ? `${int.format(Math.round(a / 1000))}K` : int.format(Math.round(a))
+  return `${v < 0 ? '−' : ''}${txt}`
+}
+function Waterfall({ sales, parts, net }) {
+  const order = ['fees', 'cost', 'ads', 'adj']
+  const steps = order.map((k) => parts.find((p) => p.k === k)).filter(Boolean)
+  let level = sales
+  const bars = [{ k: 'sales', label: 'المبيعات', top: sales, bottom: 0, v: sales, cls: 'sales' }]
+  for (const p of steps) {
+    const c = Number(p.v) || 0                  // a cost (negative = money that came back)
+    const next = level - c
+    bars.push({ k: p.k, label: p.label === 'نون' ? 'رسوم نون' : p.label === 'بعد البيع' ? 'تسويات' : p.label, top: Math.max(level, next), bottom: Math.min(level, next),
+      v: -c, cls: c >= 0 ? `cost ${p.k}${p.est ? ' est' : ''}` : 'gain', title: p.note })
+    level = next
+  }
+  bars.push({ k: 'net', label: 'الصافي', top: Math.max(net, 0), bottom: Math.min(net, 0), v: net, cls: net < 0 ? 'net neg' : 'net' })
+  const lo = Math.min(0, ...bars.map((b) => b.bottom))
+  const span = Math.max(1, sales - lo)
+  const H = 230
+  const y = (v) => ((v - lo) / span) * H
+  return (
+    <figure className="np-wf" aria-label="من المبيعات للصافي">
+      <figcaption>من المبيعات للصافي</figcaption>
+      <div className="np-wf-plot" style={{ height: H + 26 }}>
+        {bars.map((b) => (
+          <div key={b.k} className="np-wf-col" title={b.title ? `${b.title}: ${signed(b.v)} ر.س` : `${b.label}: ${signed(b.v)} ر.س`}>
+            <div className={`np-wf-bar ${b.cls}`} style={{ bottom: y(b.bottom), height: Math.max(3, y(b.top) - y(b.bottom)) }}>
+              <b>{kfmt(b.k === 'sales' || b.k === 'net' ? b.v : b.v)}</b>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="np-wf-labels">{bars.map((b) => <span key={b.k}>{b.label}</span>)}</div>
+    </figure>
+  )
+}
+
+// the few things worth acting on, beside the net
+function Insights({ d, sales, feePct }) {
+  const offers = useLoad(() => runningOffers().catch(() => null), [])
+  const losing = (offers.data || []).filter((o) => o.status === 'running' && o.profit !== null && Number(o.profit) < 0)
+  const save = losing.reduce((a, o) => a + Math.max(0, -Number(o.profit)) * Number(o.units_7 || 0) * (30 / 7), 0)
+  const items = []
+  if (feePct !== null && feePct > Number(d.contract_pct) + 0.3) {
+    items.push({ tone: 'warn', t: 'رسوم نون أعلى من العقد', s: `${pct(feePct)} مقابل ${int.format(d.contract_pct)}% — فرق ${sar(((feePct - Number(d.contract_pct)) / 100) * sales)} ر.س. كلّم مدير الحساب.` })
+  }
+  if (d.ads_estimated) items.push({ tone: 'info', t: 'الإعلانات تقدير', s: `محسوبة ${one.format(d.ads_pct)}% من المبيعات — ابعت تقرير Noon Ads عشان الرقم يبقى حقيقي.` })
+  if (losing.length) {
+    items.push({ tone: 'bad', t: `${int.format(losing.length)} عرض شغال بخسارة`, s: save > 0 ? `إيقافهم يوفر ~${sar(save)} ر.س في الشهر.` : 'افتح «العروض الشغالة» وشوفهم.', to: '#/profit/offers' })
+  }
+  if (Number(d.totals.nc_sales) > 0) items.push({ tone: 'info', t: 'مبيعات من غير تكلفة', s: `${sar(d.totals.nc_sales)} ر.س مش داخلة في الصافي — كمّل التكاليف.`, to: '#/catalog?cost=without' })
+  if (!items.length) return null
+  return (
+    <ul className="np-ins">
+      {items.map((x) => {
+        const body = <><span className={`np-ins-ico ${x.tone}`} aria-hidden="true">!</span><span><b>{x.t}</b><span className="muted">{x.s}</span></span></>
+        return <li key={x.t}>{x.to ? <a href={x.to}>{body}</a> : <div>{body}</div>}</li>
+      })}
+    </ul>
   )
 }
 

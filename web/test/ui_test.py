@@ -117,36 +117,42 @@ with sync_playwright() as pw:
     p.screenshot(path=f"{OUT}/53_notify_settings.png", full_page=True)
     # Settings → «صحة النظام»: every job, the next run, run now; sync from Odoo: request → running → finished
     # «فحص المنتجات»: paste codes (SKU, partner SKU, barcode, one unknown) → worst first, filters, not found, export
-    p.goto(URL + "#/check"); p.wait_for_selector(".pc-input textarea")
+    p.goto(URL + "#/check"); p.wait_for_selector(".pc-decs .pc-dec")   # opens on the whole catalog
+    p.screenshot(path=f"{OUT}/54_products_check_all.png", full_page=True)
+    p.click(".pc-dec.d-raise"); p.wait_for_function("[...document.querySelectorAll('.pc-table tbody tr')].every((r) => r.innerText.includes('ارفع السعر'))")
+    p.click(".pc-dec.d-raise")
+    p.click(".pc-box summary"); p.wait_for_selector(".pc-input textarea")
     p.fill(".pc-input textarea", "N40292817A\nbc-sh-400x2, 6290000000777 N81000X\nNOPE-123")
     wait_text(p, ".pc-go .btn-primary", "افحص 5 كود"); p.click(".pc-go .btn-primary")
-    p.wait_for_selector(".pc-table tbody tr")
+    wait_text(p, ".pc-box summary", "الأكواد اللي اتفحصت"); p.wait_for_selector(".pc-table tbody tr")
     assert p.locator(".pc-table tbody tr").count() == 4, "4 products found"
     assert "l-bad" in (p.locator(".pc-table tbody tr").first.get_attribute("class") or ""), "worst first"
     wait_text(p, ".pc-missing summary", "1 كود"); p.click(".pc-missing summary"); wait_text(p, ".pc-codes", "NOPE-123")
     wait_text(p, ".pc-table", "Partner BC-SH-400X2")
     p.screenshot(path=f"{OUT}/55_products_check.png", full_page=True)
-    assert p.inner_text(".pc-tile.l-ok b") == "2" and p.inner_text(".pc-tile.l-bad b") == "1" and p.inner_text(".pc-tile.l-warn b") == "1", "tiles add up"
+    assert p.inner_text(".pc-lvl.l-ok b") == "2" and p.inner_text(".pc-lvl.l-bad b") == "1" and p.inner_text(".pc-lvl.l-warn b") == "1", "levels add up"
     # inside a product: the verdict, then the reason, then the suggested price
     bad = p.locator(".pc-table tbody tr.l-bad .pc-checks li")
-    assert "بطيء جدًا" in bad.nth(0).inner_text() and "السبب" in bad.nth(1).inner_text() and "المقترح" in bad.nth(2).inner_text(), "verdict → why → action"
+    assert "بطيء جدًا" in bad.nth(0).inner_text() and "السبب" in bad.nth(1).inner_text() and "المقترح" in bad.nth(2).text_content(), "verdict → why → action (the rest folded)"
     wait_text(p, ".pc-table", "3 من ساعة ما وصل"); wait_text(p, ".pc-bar", "رصيد نون اليومي متسجل من 2026-11-29")
     wait_text(p, ".pc-table", "2 قطعة في الـ SKU (من الاسم)")
     # another period for the sales column
     p.select_option("#sales-period", "90"); wait_text(p, ".pc-table thead", "مبيعات 90 يوم")
     p.wait_for_function("!document.querySelector('.pc-table thead').innerText.includes('…')")
     p.select_option("#sales-period", "30")
-    p.click(".pc-tile.l-ok"); p.wait_for_function("document.querySelectorAll('.pc-table tbody tr').length === 2")
-    p.click(".pc-tile.l-ok"); p.wait_for_function("document.querySelectorAll('.pc-table tbody tr').length === 4")
+    p.click(".pc-lvl.l-ok"); p.wait_for_function("document.querySelectorAll('.pc-table tbody tr').length === 2")
+    p.click(".pc-lvl.l-ok"); p.wait_for_function("document.querySelectorAll('.pc-table tbody tr').length === 4")
     with p.expect_download() as dl:
         p.click("button:has-text('نزّل النتيجة Excel')")
     assert dl.value.suggested_filename.startswith("products-check-")
     p.click(".pc-table thead input[type=checkbox]"); wait_text(p, ".pc-bar", "اخترت 4")
-    p.click("button:has-text('ابعت المختار للفريق')"); p.wait_for_selector(".modal, [role=dialog]")
+    p.click("button:has-text('ابعت المحدد للفريق')"); p.wait_for_selector(".modal, [role=dialog]")
     p.keyboard.press("Escape")
     # a sheet: the codes column is found by its header
     open("/tmp/check.csv", "w").write("الاسم,Barcode,qty\nشامبو,6281000000011,3\nمكواة,6290000000888,1\n")
-    p.goto(URL + "#/"); p.goto(URL + "#/check"); p.wait_for_selector(".pc-drop")
+    p.goto(URL + "#/"); p.goto(URL + "#/check"); p.wait_for_selector(".pc-decs"); p.evaluate("document.querySelector('.pc-box').open = true")
+    if p.locator(".pc-sheet").count(): p.click(".pc-sheet button:has-text('شيل الملف')")
+    p.fill(".pc-input textarea", ""); p.wait_for_selector(".pc-drop")
     p.set_input_files(".pc-file input[type=file]", "/tmp/check.csv")
     p.wait_for_selector(".pc-sheet select"); assert p.input_value(".pc-sheet select") == "1", "Barcode column picked"
     wait_text(p, ".pc-go .btn-primary", "افحص 2 كود"); p.click(".pc-go .btn-primary")
@@ -278,7 +284,7 @@ with sync_playwright() as pw:
     wait_text(p, ".prod-head", "تكلفة معتمدة")
     # review page with candidates
     p.goto(URL + "#/review"); p.wait_for_selector("text=مراجعة التكلفة"); p.wait_for_selector("table tbody tr")
-    p.locator("button:has-text('التفاصيل')").first.click(); p.wait_for_selector(".details-row")
+    p.locator("tr.rv-row").first.click(); p.wait_for_selector(".details-row")
     p.screenshot(path=f"{OUT}/05_review.png", full_page=True)
     # import
     p.goto(URL + "#/import"); p.set_input_files("input[type=file]", XLSX)
@@ -413,14 +419,14 @@ with sync_playwright() as pw:
     p.click(".range-bar button:has-text('فترة تختارها')"); p.fill(".range-custom label:has-text('من') input", "2026-11-01"); p.fill(".range-custom label:has-text('لـ') input", "2026-11-10")
     p.wait_for_function("document.querySelectorAll('.noon-chart svg g').length === 10")
     p.screenshot(path=f"{OUT}/15_product_noon.png", full_page=True)
-    p.goto(URL + "#/catalog"); p.click(".chips button:has-text('تكلفة مثبتة')"); p.wait_for_selector(".tag-pin:not(.tag-qty-pin)")
+    p.goto(URL + "#/catalog"); p.click(".chips .chip:has-text('تكلفة مثبتة')"); p.wait_for_selector(".tag-pin:not(.tag-qty-pin)")
     assert p.locator("table tbody tr").count() == p.locator(".tag-pin:not(.tag-qty-pin)").count() >= 2
-    p.goto(URL + "#/review"); p.click(".chips button:has-text('تكلفة مثبتة')"); p.wait_for_selector(".pinned-table tbody tr")
+    p.goto(URL + "#/review"); p.click(".rv-seg button:has-text('مثبتة')"); p.wait_for_selector(".pinned-table tbody tr")
     assert p.locator(".pinned-table tr.row-warn").count() >= 1 and "+12%" in p.inner_text(".pinned-table")
     p.screenshot(path=f"{OUT}/16b_pinned.png", full_page=True)
     first = p.inner_text(".pinned-table tbody tr >> nth=0 >> td >> nth=0").strip()
     p.goto(URL + f"#/product/{first}"); wait_text(p, ".pin-notice", "التكلفة دي مثبتة يدوي")
-    p.goto(URL + "#/review"); p.click(".chips button:has-text('تكلفة مثبتة')"); p.wait_for_selector(".pinned-table tbody tr")
+    p.goto(URL + "#/review"); p.click(".rv-seg button:has-text('مثبتة')"); p.wait_for_selector(".pinned-table tbody tr")
     n_pin = p.locator(".pinned-table tbody tr").count()
     p.once("dialog", lambda d: d.accept()); p.locator(".pinned-table tbody tr >> nth=0 >> button:has-text('ألغِ التثبيت')").click()
     p.wait_for_function(f"document.querySelectorAll('.pinned-table tbody tr').length === {n_pin - 1}")
@@ -436,7 +442,7 @@ with sync_playwright() as pw:
     assert "Out of stock" in p.inner_text("[aria-label='حالة المنتج على نون']")
     go_tab(p, "السجل", "تغييرات نون"); wait_text(p, "[aria-label='سجل المنتج على نون']", "سبب المشكلة على نون")
     p.goto(URL + "#/catalog"); p.wait_for_selector("table tbody tr")
-    p.click("button:has-text('فيها مشكلة على نون')"); wait_text(p, ".filter-summary", "فيه مشكلة على نون")
+    p.click(".chips .chip:has-text('مش Live')"); wait_text(p, ".filter-summary", "فيه مشكلة على نون")
     p.wait_for_function("!document.querySelector('.table-wrap.dim') && document.querySelectorAll('table tbody tr').length === 2")
     assert "Brand restricted" in p.inner_text("table") and "Out of stock" in p.inner_text("table")
     p.screenshot(path=f"{OUT}/19_catalog_noon_problems.png")
@@ -516,7 +522,7 @@ with sync_playwright() as pw:
     p.wait_for_function("document.querySelector('table thead').innerText.includes('سعر الوحدة')")
     p.uncheck(".col-picker-menu label:has-text('الباركود') input")
     p.wait_for_function("!document.querySelector('table thead').innerText.includes('الباركود')")
-    assert p.locator(".col-picker-menu label:has-text('SKU') input").is_disabled(), "SKU can't be hidden"
+    assert p.locator(".col-picker-menu label:has-text('المنتج') input").is_disabled(), "the product (name + SKU) can't be hidden"
     p.screenshot(path=f"{OUT}/20b_columns_picker.png")
     p.reload(); p.wait_for_selector("table tbody tr")
     head = p.inner_text("table thead")
@@ -592,7 +598,7 @@ with sync_playwright() as pw:
     pe.goto(URL + "#/noon-tools/restock"); pe.wait_for_selector("table tbody tr")
     assert pe.locator(".tool-settings button:has-text('تعديل')").count() == 0, "editor can't change restock settings"
     # Noon team tools (admin): four tabs, filters, settings, export
-    p.goto(URL + "#/noon-tools"); p.wait_for_selector("table tbody tr"); wait_text(p, ".tool-settings", "14 يوم توريد")
+    p.goto(URL + "#/noon-tools/restock"); p.wait_for_selector("table tbody tr"); wait_text(p, ".tool-settings", "14 يوم توريد")
     total = p.locator("table tbody tr").count()
     p.click(".chips button:has-text('خلص مخزونها')"); p.wait_for_timeout(200)
     assert 0 < p.locator("table tbody tr").count() < total, "restock filter"
@@ -615,23 +621,27 @@ with sync_playwright() as pw:
     assert p.locator(".toolbar button:has-text('ابعت للتخزين')").is_disabled()
     p.locator("table tbody tr input[type=checkbox]:not([disabled]) >> nth=0").check()
     p.locator("table tbody tr input[type=checkbox]:not([disabled]) >> nth=1").check()
-    assert p.locator("tr.row-picked").count() == 2 and p.url.endswith("noon-tools"), "checkbox doesn't open the product"
+    assert p.locator("tr.row-picked").count() == 2 and p.url.endswith("noon-tools/restock"), "checkbox doesn't open the product"
     p.click(".toolbar button:has-text('ابعت للتخزين (2)')"); p.wait_for_selector(".send-team select")
     assert p.locator(".send-team select >> nth=0 >> option:checked").inner_text() == "التوريد والتخزين"
     assert "صالة العرض" in p.inner_text(".send-preview") or "يتشتري" in p.inner_text(".send-preview")
     p.screenshot(path=f"{OUT}/30b_send_to_team.png")
     p.click(".send-team button:has-text('ابعت 2 منتج')"); wait_text(p, ".send-result", "اتبعت 2 بند")
     p.click(".send-result button:has-text('تمام')")
+    # stock decisions overview: tab counts, KPIs, the value chart (30/90/سنة), categories
+    p.goto(URL + "#/noon-tools"); p.wait_for_selector(".st-kpi.dark"); p.wait_for_selector(".st-tabs button:has-text('التوريد') em")
+    p.wait_for_selector(".st-area svg"); p.click(".st-seg button:has-text('30')"); p.wait_for_selector(".st-cat")
+    p.screenshot(path=f"{OUT}/30c_stock_overview.png", full_page=True)
     p.goto(URL + "#/noon-tools/restock"); p.wait_for_selector("table tbody tr")
-    p.click(".tools-tabs button:has-text('المخزون في نون')"); p.wait_for_selector(".line-chart svg")
+    p.click(".st-tabs button:has-text('المخزون في نون')"); p.wait_for_selector(".line-chart svg")
     wait_text(p, ".stats", "القيمة بالتكلفة"); assert p.locator(".line-chart .lc-dot").count() >= 2
     p.hover(".line-chart svg", position={"x": 300, "y": 80}); p.wait_for_selector(".lc-tip")
     p.screenshot(path=f"{OUT}/31_tools_stock.png", full_page=True)
-    p.click(".tools-tabs button:has-text('العجز')"); p.wait_for_selector("table tbody tr")
+    p.click(".st-tabs button:has-text('العجز')"); p.wait_for_selector("table tbody tr")
     assert all(t.strip().startswith("-") for t in p.locator("table tbody tr td:nth-child(9) > bdi").all_inner_texts()), "shortage rows are negative"
     p.click(".chips button:has-text('زيادة عن المتوقع')"); p.wait_for_timeout(200)
     assert all(t.strip().startswith("+") for t in p.locator("table tbody tr td:nth-child(9) > bdi").all_inner_texts()), "excess rows"
-    p.click(".tools-tabs button:has-text('طلب إعلانات')"); p.wait_for_selector("table tbody tr")
+    p.click(".st-tabs button:has-text('طلب إعلانات')"); p.wait_for_selector("table tbody tr")
     p.click(".chips button:has-text('راكد')"); p.wait_for_timeout(200)
     assert all("ركود" in t for t in p.locator("table tbody tr td:nth-child(3)").all_inner_texts()), "stagnant group"
     p.locator("table tbody tr >> nth=0").click(); p.wait_for_selector(".prod-head")   # row opens the product
@@ -916,8 +926,8 @@ with sync_playwright() as pw:
     p.click("th.th-sort:has-text('التكلفة النهائية') button"); p.wait_for_selector("th.th-sort.on[aria-sort=descending]")
     p.wait_for_timeout(200); d = costs(); assert d == sorted(d, reverse=True), d
     assert "تنازلي" in p.eval_on_selector("select[aria-label='الترتيب']", "s => s.options[s.selectedIndex].text")
-    p.goto(URL + "#/review"); p.wait_for_selector("table.table th[data-sortable]")
-    th = p.locator("table.table th[data-sortable]").first
+    p.goto(URL + "#/review?pinned"); p.wait_for_selector("table.pinned-table th[data-sortable]")
+    th = p.locator("table.pinned-table th[data-sortable]").first
     th.click(); p.wait_for_selector("table.table th[data-dir=asc]"); th.click(); p.wait_for_selector("table.table th[data-dir=desc]")
     p.goto(URL + "#/catalog"); p.wait_for_selector(".table tbody tr")
     p.click(".bell-btn"); p.wait_for_selector(".bell-panel li")
@@ -929,8 +939,10 @@ with sync_playwright() as pw:
     p.screenshot(path=f"{OUT}/13_bell_on_top.png"); p.keyboard.press("Escape")
 
     # ---- 2026-12-14: net profit (managers)
-    p.goto(URL + "#/"); p.goto(URL + "#/profit"); p.wait_for_selector(".np-ledger .np-total")
-    assert p.locator(".np-bar .np-s-net").count() == 1 and p.locator(".np-chart .np-b.est").count() > 0
+    p.goto(URL + "#/"); p.goto(URL + "#/profit"); p.wait_for_selector(".np-wf-bar.net")
+    assert p.locator(".np-wf-col").count() == 6 and p.locator(".np-chart .np-b.est").count() > 0, "sales, 4 costs, net"
+    assert p.locator(".np-card-net").count() == 1 and p.locator(".np-ins li").count() >= 2, "net card + insights"
+    p.click(".np-ledger-wrap summary"); p.wait_for_selector(".np-ledger .np-total")
     p.click(".np-periods button:has-text('7 أيام')"); p.wait_for_function("document.querySelectorAll('.np-chart g').length === 7")
     p.click(".np-products-head button:has-text('تصنيفات')"); p.wait_for_selector(".np-table tbody tr")
     assert p.locator(".np-table tbody tr").count() == 5, "5 categories"
@@ -965,6 +977,27 @@ with sync_playwright() as pw:
     p.locator(".verdict-bar").screenshot(path=f"{OUT}/19_verdict.png")
     if p.locator(".verdict-bar button:has-text('جرّب السعر المقترح')").count():
         p.click(".verdict-bar button:has-text('جرّب السعر المقترح')"); p.wait_for_function("[...document.querySelectorAll('#try-price input')].some(i => i.value)")
+
+    # ---- 2026-12-16: redesign — sidebar counts, top bar search, catalog cards/pictures/bulk, reports counts, check → try price
+    p.goto(URL + "#/catalog"); p.wait_for_selector(".table tbody tr")
+    p.wait_for_selector(".sidebar .nav-item:has-text('فحص المنتجات') .nav-count.bad"); wait_text(p, ".topbar .tb-crumb", "الكتالوج")
+    p.wait_for_selector(".cat-main .chip-count"); p.wait_for_selector(".cat-prod .thumb img")
+    p.locator(".cat-ck input").nth(1).check(); p.locator(".cat-ck input").nth(2).check(); wait_text(p, ".cat-bulk", "2 محدد")
+    with p.expect_download() as dl: p.click(".cat-bulk button:has-text('صدّر المحدد')")
+    assert dl.value.suggested_filename.startswith("noon-catalog-selected")
+    p.click(".cat-view button:has-text('كروت')"); p.wait_for_selector(".cat-card"); p.reload(); p.wait_for_selector(".cat-card")   # remembered
+    p.locator(".cat-card").first.click(); p.wait_for_selector(".prod-head"); p.goto(URL + "#/catalog"); p.click(".cat-view button:has-text('جدول')")
+    p.keyboard.press("Control+k"); p.keyboard.type("N40292817B"); p.wait_for_selector(".tb-item:has-text('N40292817B')"); p.keyboard.press("Enter")
+    wait_text(p, ".prod-head", "N40292817B")
+    p.click(".tb-search input"); p.keyboard.type("التقارير"); p.wait_for_selector(".tb-item:has-text('التقارير')"); p.keyboard.press("Enter")
+    p.wait_for_selector(".xp-card"); p.wait_for_function("[...document.querySelectorAll('.xp-count')].filter(c => /\\d/.test(c.innerText)).length >= 8")
+    p.screenshot(path=f"{OUT}/60_reports.png", full_page=True)
+    p.goto(URL + "#/check"); p.wait_for_selector(".pc-try"); sku = p.locator(".pc-table tbody tr:has(.pc-try) .pc-prod small").first.inner_text()
+    p.locator(".pc-try").first.click(); p.wait_for_function("[...document.querySelectorAll('#try-price input')].some(i => i.value)")
+    assert sku.split(' ')[0] in p.url, (sku, p.url)
+    p.goto(URL + "#/review"); p.wait_for_selector("tr.rv-row"); p.locator("tr.rv-row").first.click(); p.wait_for_selector(".rv-cand")
+    p.screenshot(path=f"{OUT}/61_review.png", full_page=True)
+    p.on("dialog", lambda d: d.accept()); p.locator(".rv-cand .rv-approve").first.click(); wait_text(p, ".alert", "اتعتمدت تكلفة")
     b.close()
 srv.shutdown()
 real = [e for e in errors if "ERR_FAILED" not in e]  # blocked web-font requests

@@ -42,3 +42,60 @@
 .col-picker-actions { display: flex; justify-content: space-between; border-top: 1px solid var(--line, #e6e8ec); padding-top: .45rem; }
 .tag-pin { background: #fff7c2; color: #5c4a00; font-weight: 600; white-space: nowrap; margin-top: .2rem; display: inline-block; }
 .period-bar { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; margin-bottom: .5rem; }
+
+/* ---- redesign: quick filter + view chips with counts (C), cards/table toggle and pictures (B) */
+.cat-head { align-items: center; }
+.cat-head h1 { margin: 0; }
+.cat-count { margin-inline-end: auto; }
+.cat-view { display: inline-flex; background: var(--mute-bg); border-radius: 10px; padding: 3px; gap: 2px; }
+.cat-view button { border: 0; background: none; font: inherit; font-size: .86rem; color: var(--ink-2); padding: .35rem 1rem; border-radius: 8px; cursor: pointer; }
+.cat-view button.on { background: #fff; color: var(--ink); font-weight: 700; box-shadow: 0 0 0 1.5px #3866df; }
+.cat-views { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; margin-bottom: .5rem; }
+.cat-q { flex: 0 1 300px; min-width: 200px; }
+.cat-main { margin: 0; }
+.cat-main .chip { display: inline-flex; align-items: center; gap: .45rem; }
+.chip-count { font-size: .76rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chip.active .chip-count { color: inherit; opacity: .75; }
+.cat-more { margin: 0 0 .7rem; gap: .3rem; }
+.cat-more .chip { font-size: .78rem; padding: .2rem .65rem; background: transparent; border-color: transparent; color: var(--ink-2); }
+.cat-more .chip:hover { border-color: var(--line-strong); }
+.cat-more .chip.active { background: var(--ink); color: #fff; }
+.cat-tools { margin-bottom: .8rem; }
+.cat-tools .col-picker { position: relative; }
+.cat-ck { width: 2rem; text-align: center; }
+.cat-ck input { width: 16px; height: 16px; accent-color: #1f1f1f; cursor: pointer; }
+.cat-table { position: relative; }
+.cat-bulk { display: none; align-items: center; gap: .5rem; background: #1f1f1f; color: #fff; padding: .5rem 1rem; border-radius: 10px 10px 0 0; font-size: .88rem; }
+.cat-bulk.on { display: flex; }
+.cat-bulk .btn { background: #2e3034; border-color: #3a3d42; color: #fff; }
+.cat-bulk .btn-ghost { background: none; border-color: transparent; color: #cfd2d6; }
+.cat-prod { display: flex; align-items: center; gap: .6rem; }
+.cat-prod b { display: block; font-weight: 600; }
+.cat-prod .mono { font-size: .75rem; color: var(--muted); }
+.thumb { flex: none; display: inline-block; border-radius: 8px; background: linear-gradient(135deg, #eef0f2, #dcdfe3); overflow: hidden; }
+.thumb img { width: 100%; height: 100%; object-fit: contain; background: #fff; display: block; }
+.thumb-sm { width: 36px; height: 36px; }
+.thumb-md { width: 48px; height: 48px; border-radius: 12px; }
+.mbar { display: inline-block; width: 46px; height: 5px; background: var(--mute-bg); border-radius: 3px; vertical-align: middle; margin-inline-start: .4rem; overflow: hidden; }
+.mbar i { display: block; height: 100%; background: var(--ok); }
+.bad-text .mbar i { background: var(--bad); }
+.margin-low .mbar i { background: var(--warn); }
+.cat-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.cat-card {
+  background: #fff; border-radius: 18px; padding: 1rem; display: flex; flex-direction: column; gap: .65rem; cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 8px 24px rgba(0, 0, 0, .04); border: 1px solid transparent;
+}
+.cat-card:hover, .cat-card:focus-visible { border-color: var(--line-strong); }
+.cat-card-top { display: flex; gap: .7rem; align-items: center; }
+.cat-card-name b { display: block; line-height: 1.45; font-size: .92rem; }
+.cat-card-name .mono { font-size: .75rem; color: var(--muted); }
+.cat-card-tags { display: flex; flex-wrap: wrap; gap: .3rem; }
+.cat-card-stats { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; background: #f6f6f3; border-radius: 12px; padding: .5rem .3rem; margin-top: auto; }
+.cat-card-stats small { display: block; color: var(--muted); font-size: .72rem; }
+.cat-card-stats b { font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) { .cat-q { flex-basis: 100%; } }
+.cat-table .name-cell { min-width: 260px; max-width: 380px; }
+.cat-table .noon-problem { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 340px; }
+.cat-table .problem-tags { margin-inline-start: calc(36px + .6rem); }
+.cat-table .noon-problem { margin-inline-start: calc(36px + .6rem); }
+.cat-table td { vertical-align: middle; }

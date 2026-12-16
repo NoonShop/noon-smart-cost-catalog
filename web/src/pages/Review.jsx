@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { reviewProducts, lastRunResults, pinnedCosts, unlockManualCost } from '@api'
-import { STATUS, REVIEW_STATUSES, money, dateTime, errorText } from '../lib/format.js'
+import { reviewProducts, lastRunResults, pinnedCosts, unlockManualCost, setManualCost } from '@api'
+import { STATUS, REVIEW_STATUSES, money, plain, dateTime, errorText } from '../lib/format.js'
 import { useLoad, Loading, ErrorBox, StatusBadge, Empty, Notice, go, can } from '../ui.jsx'
 import Candidates from './Candidates.jsx'
 import PackQty from './PackQty.jsx'
+import './Review.css'
 
 const HELP = {
   no_barcode: 'أضف الباركود في ملف Noon وأعد الاستيراد.',
@@ -16,73 +17,136 @@ const HELP = {
   odoo_error: 'حصل خطأ أثناء القراءة من Odoo — هيتعاد في التحديث الجاي.',
 }
 
+const TONE = { warn: 'rv-warn', bad: 'rv-bad', info: 'rv-info', muted: 'rv-mute', ok: 'rv-ok' }
+const VIEWS = [['', 'محتاج مراجعة'], ['pinned', 'مثبتة'], ['qty', 'عدد القطع']]
+
 export default function Review({ profile }) {
-  const [status, setStatus] = useState(() => (window.location.hash.includes('pinned') ? 'pinned' : window.location.hash.includes('qty') ? 'qty' : ''))
+  const [view, setView] = useState(() => (window.location.hash.includes('pinned') ? 'pinned' : window.location.hash.includes('qty') ? 'qty' : ''))
+  const [status, setStatus] = useState('')
   const [open, setOpen] = useState(null)
+  const [msg, setMsg] = useState(null)
+  const [busy, setBusy] = useState('')
+  const pinned = useLoad(() => pinnedCosts().catch(() => null), [])
   const { data, error, loading, reload } = useLoad(async () => {
-    if (status === 'pinned' || status === 'qty') return { rows: [], latest: {} }
+    if (view) return null
     const rows = await reviewProducts(status || null)
     const runs = await lastRunResults(rows.slice(0, 300).map((r) => r.id))
     const latest = {}
     for (const r of runs) if (!latest[r.product_id]) latest[r.product_id] = r
     return { rows, latest }
-  }, [status])
+  }, [status, view])
+  const canPin = can(profile, 'manual_cost')
+
+  async function approve(r, c) {
+    if (!window.confirm(`تعتمد ${plain(c.price)} كسعر وحدة لـ ${r.sku}؟ التكلفة هتتثبت لحد ما تلغي التثبيت.`)) return
+    setBusy(`${r.id}:${c.line_id}`); setMsg(null)
+    try {
+      await setManualCost(r.sku, Number(c.price), `اعتماد من مراجعة التكلفة — ${c.po || ''}${c.line_id ? ` سطر #${c.line_id}` : ''}`.trim())
+      setMsg({ ok: true, text: `اتعتمدت تكلفة ${r.sku}: ${plain(c.price)}` }); setOpen(null); reload(); pinned.reload()
+    } catch (e) { setMsg({ ok: false, text: errorText(e) }) } finally { setBusy('') }
+  }
 
   return (
-    <>
+    <div className="rv">
       <header className="page-head">
-        <h1>مراجعة التكلفة</h1>
-        {data && status !== 'pinned' && status !== 'qty' && <span className="muted">{data.rows.length} منتج</span>}
-      </header>
-      <div className="chips">
-        <button className={status === '' ? 'chip active' : 'chip'} onClick={() => setStatus('')}>الكل</button>
-        {REVIEW_STATUSES.map((s) => (
-          <button key={s} className={status === s ? 'chip active' : 'chip'} onClick={() => setStatus(s)}>{STATUS[s].label}</button>
-        ))}
-        <button className={status === 'pinned' ? 'chip active' : 'chip'} onClick={() => setStatus('pinned')}>📌 تكلفة مثبتة</button>
-        <button className={status === 'qty' ? 'chip active' : 'chip'} onClick={() => setStatus('qty')}>عدد القطع</button>
-      </div>
-      {status && HELP[status] && <p className="muted">{HELP[status]}</p>}
-
-      {status === 'pinned' && <Pinned profile={profile} />}
-      {status === 'qty' && <PackQty profile={profile} />}
-      {status !== 'pinned' && status !== 'qty' && loading && <Loading />}
-      {status !== 'pinned' && status !== 'qty' && error && <ErrorBox error={error} onRetry={reload} />}
-      {status !== 'pinned' && status !== 'qty' && data && data.rows.length === 0 && <Empty>لا توجد منتجات تحتاج مراجعة 🎉</Empty>}
-      {data && data.rows.length > 0 && (
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr><th>SKU</th><th>اسم المنتج</th><th>الباركود</th><th>الحالة</th><th>السبب</th><th>التكلفة المحفوظة</th><th>آخر فحص</th><th></th></tr>
-            </thead>
-            <tbody>
-              {data.rows.map((r) => {
-                const run = data.latest[r.id]
-                const hasDetails = Array.isArray(run?.details?.candidates)
-                return [
-                  <tr key={r.id}>
-                    <td className="mono" dir="ltr"><a href={`#/product/${encodeURIComponent(r.sku)}`}>{r.sku}</a></td>
-                    <td className="name-cell">{r.product_name || '—'}</td>
-                    <td className="mono" dir="ltr">{r.barcode || '—'}</td>
-                    <td><StatusBadge status={r.match_status} /></td>
-                    <td className="reason">{r.review_reason || '—'}</td>
-                    <td>{money(r.final_cost)}</td>
-                    <td>{dateTime(r.last_checked_at)}</td>
-                    <td>
-                      {hasDetails && <button className="btn btn-sm" onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? 'إخفاء' : 'التفاصيل'}</button>}
-                      <button className="btn btn-sm btn-ghost" onClick={() => go(`product/${encodeURIComponent(r.sku)}`)}>فتح</button>
-                    </td>
-                  </tr>,
-                  open === r.id && hasDetails && (
-                    <tr key={`${r.id}-d`} className="details-row"><td colSpan={8}><Candidates details={run.details} /></td></tr>
-                  ),
-                ]
-              })}
-            </tbody>
-          </table>
+        <div>
+          <h1>مراجعة التكلفة</h1>
+          {!view && data && <span className="muted">{data.rows.length} منتج محتاجين قرار</span>}
+          {view === 'pinned' && <span className="muted">تكاليف مكتوبة يدوي ومثبتة</span>}
+          {view === 'qty' && <span className="muted">عدد القطع من اسم المنتج</span>}
         </div>
+        <div className="rv-seg" role="tablist">
+          {VIEWS.map(([k, l]) => (
+            <button key={k} role="tab" aria-selected={view === k} className={view === k ? 'on' : ''}
+              onClick={() => { setView(k); setOpen(null); setMsg(null) }}>
+              {l}
+              {k === '' && data && !status && <b>{data.rows.length}</b>}
+              {k === 'pinned' && pinned.data && <b>{pinned.data.length}</b>}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      {view === 'pinned' && <Pinned profile={profile} />}
+      {view === 'qty' && <PackQty profile={profile} />}
+      {!view && (
+        <>
+          <label className="rv-reasons">السبب
+            <select value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="">كل الأسباب</option>
+              {REVIEW_STATUSES.map((s) => <option key={s} value={s}>{STATUS[s].label}</option>)}
+            </select>
+          </label>
+          {status && HELP[status] && <p className="muted">{HELP[status]}</p>}
+          {msg && <Notice tone={msg.ok ? 'ok' : 'bad'}>{msg.text}</Notice>}
+          {loading && <Loading />}
+          {error && <ErrorBox error={error} onRetry={reload} />}
+          {data && data.rows.length === 0 && <Empty>لا توجد منتجات تحتاج مراجعة 🎉</Empty>}
+          {data && data.rows.length > 0 && (
+            <div className="rv-card">
+              <table className="table rv-table no-sort">
+                <thead>
+                  <tr><th aria-label="تفاصيل" /><th>المنتج</th><th>الباركود</th><th>السبب</th><th>طلب الشراء</th><th>التكلفة المحفوظة</th><th /></tr>
+                </thead>
+                <tbody>
+                  {data.rows.map((r) => {
+                    const run = data.latest[r.id]
+                    const cands = Array.isArray(run?.details?.candidates) ? run.details.candidates : null
+                    const prices = cands && cands[0] && 'price' in cands[0]
+                    const isOpen = open === r.id
+                    const st = STATUS[r.match_status] || { label: r.match_status, tone: 'muted' }
+                    const toggle = () => cands && setOpen(isOpen ? null : r.id)
+                    return [
+                      <tr key={r.id} className={`${cands ? 'rv-row' : ''} ${isOpen ? 'open' : ''}`} onClick={toggle}>
+                        <td className="rv-arrow">{cands ? (isOpen ? '▾' : '▸') : ''}</td>
+                        <td className="rv-name">
+                          <b>{r.product_name || '—'}</b>
+                          <a className="mono" dir="ltr" href={`#/product/${encodeURIComponent(r.sku)}`} onClick={(e) => e.stopPropagation()}>{r.sku}</a>
+                        </td>
+                        <td className="mono" dir="ltr">{r.barcode || '—'}</td>
+                        <td><span className={`rv-pill ${TONE[st.tone] || 'rv-mute'}`} title={r.review_reason || HELP[r.match_status] || ''}>{st.label}</span></td>
+                        <td className="mono" dir="ltr">{r.cost_source_po || '—'}</td>
+                        <td className="num">{money(r.final_cost)}</td>
+                        <td className="rv-act" onClick={(e) => e.stopPropagation()}>
+                          {prices && canPin
+                            ? <button className="btn btn-sm rv-approve" onClick={toggle}>{isOpen ? 'إخفاء' : 'اعتمد'}</button>
+                            : cands
+                              ? <button className="btn btn-sm" onClick={toggle}>{isOpen ? 'إخفاء' : 'التفاصيل'}</button>
+                              : <button className="btn btn-sm btn-ghost" onClick={() => go(`product/${encodeURIComponent(r.sku)}`)}>فتح</button>}
+                        </td>
+                      </tr>,
+                      isOpen && (
+                        <tr key={`${r.id}-d`} className="details-row rv-details">
+                          <td />
+                          <td colSpan={6}>
+                            <p className="muted small rv-why">{r.review_reason || HELP[r.match_status] || ''} · آخر فحص {dateTime(r.last_checked_at)}</p>
+                            {prices && canPin ? (
+                              <div className="rv-cands">
+                                {cands.map((c, i) => (
+                                  <div key={i} className="rv-cand">
+                                    <small className="muted"><span dir="ltr">{c.po}</span> · السطر #{c.line_id}</small>
+                                    <b>{plain(c.price)} <small>{c.currency || 'ر.س'}</small></b>
+                                    <span className="muted small">{c.uom || '—'}</span>
+                                    <button className="btn btn-sm rv-approve" disabled={!!busy} onClick={() => approve(r, c)}>
+                                      {busy === `${r.id}:${c.line_id}` ? '…' : 'اعتمد السعر ده'}
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : <Candidates details={run.details} />}
+                            <button className="btn btn-sm btn-ghost rv-open" onClick={() => go(`product/${encodeURIComponent(r.sku)}`)}>افتح المنتج</button>
+                          </td>
+                        </tr>
+                      ),
+                    ]
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
       )}
-    </>
+    </div>
   )
 }
 

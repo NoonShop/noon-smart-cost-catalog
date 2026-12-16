@@ -91,3 +91,54 @@
   .np-ledger td { width: 6.5rem; }
 }
 @media (prefers-reduced-motion: reduce) { .np-body { transition: none; } }
+
+/* ---- redesign B: title + period seg, waterfall beside the dark net card and the insights */
+.np-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: .6rem 1rem; margin-bottom: 1rem; }
+.np-title { font-family: var(--display); font-size: 1.45rem; margin: 0; }
+.np-tsub { margin: .1rem 0 0; font-size: .88rem; }
+.np-periods { display: inline-flex; flex-wrap: wrap; gap: 2px; background: var(--mute-bg); border-radius: 10px; padding: 3px; margin: 0; }
+.np-periods button { border: 0; background: none; font: inherit; font-size: .84rem; color: var(--ink-2); padding: .35rem .8rem; border-radius: 8px; cursor: pointer; min-height: 32px; }
+.np-periods button.on { background: #fff; color: var(--ink); font-weight: 700; box-shadow: 0 1px 2px rgba(0, 0, 0, .1); }
+.np-custom { margin: 0 0 1rem; }
+.np-hero { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr); gap: 1rem; background: none; border: 0; padding: 0; align-items: start; }
+.np-wf, .np-card-net, .np-ins li > * { background: #fff; border-radius: 18px; box-shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 8px 24px rgba(0, 0, 0, .04); }
+.np-wf { margin: 0; padding: 1.1rem 1.3rem 1rem; }
+.np-wf figcaption { font-weight: 700; margin-bottom: .6rem; }
+.np-wf-plot { position: relative; display: flex; gap: 14px; align-items: stretch; padding-top: 22px; }
+.np-wf-col { flex: 1; position: relative; }
+.np-wf-bar { position: absolute; inset-inline: 0; border-radius: 8px; background: #1f1f1f; }
+.np-wf-bar b { position: absolute; bottom: calc(100% + 4px); inset-inline: 0; text-align: center; font-size: .8rem; white-space: nowrap; direction: ltr; }
+.np-wf-bar.cost { background: #d93025; }
+.np-wf-bar.cost.ads { background: #e58b7f; }
+.np-wf-bar.cost.ads.est { background: repeating-linear-gradient(-45deg, #e58b7f 0 6px, #f1b8b0 6px 12px); }
+.np-wf-bar.cost.adj { background: #9aa0a6; }
+.np-wf-bar.gain { background: #7fd1a0; }
+.np-wf-bar.net { background: var(--accent); }
+.np-wf-bar.net.neg { background: var(--bad); }
+.np-wf-labels { display: flex; gap: 14px; margin-top: .5rem; }
+.np-wf-labels span { flex: 1; text-align: center; font-size: .78rem; color: var(--muted); white-space: nowrap; }
+.np-side { display: flex; flex-direction: column; gap: .8rem; }
+.np-card-net { background: #1f1f1f; color: #fff; padding: 1.1rem 1.3rem; }
+.np-card-net small { color: #a3a8b0; font-size: .8rem; }
+.np-card-net .np-net { color: var(--accent); font-size: clamp(1.9rem, 3vw, 2.4rem); margin: .2rem 0; }
+.np-card-net .np-net.bad { color: #ff9b9b; }
+.np-card-net .np-cur { color: #a3a8b0; }
+.np-card-net .np-sub { color: #cfd2d6; font-size: .86rem; }
+.np-pos { color: #6ee7a0; }
+.np-neg { color: #ff9b9b; }
+.np-card-net .np-delta { margin: 0; font-size: .86rem; }
+.np-card-net .np-delta.up { color: #6ee7a0; }
+.np-card-net .np-delta.down { color: #ff9b9b; }
+.np-ins { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .7rem; }
+.np-ins li > * { display: flex; gap: .7rem; padding: .85rem 1rem; color: inherit; text-decoration: none; align-items: flex-start; }
+.np-ins li > a:hover { outline: 1px solid var(--line-strong); text-decoration: none; }
+.np-ins li b { display: block; font-size: .9rem; }
+.np-ins li .muted { display: block; font-size: .82rem; line-height: 1.5; }
+.np-ins-ico { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: .75rem; font-weight: 800; }
+.np-ins-ico.warn { background: var(--warn-bg); color: var(--warn); }
+.np-ins-ico.bad { background: var(--bad-bg); color: var(--bad); }
+.np-ins-ico.info { background: var(--mute-bg); color: var(--ink-2); }
+.np-ledger-wrap { margin-top: .9rem; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: .6rem 1.1rem; }
+.np-ledger-wrap summary { cursor: pointer; font-weight: 600; font-size: .9rem; padding: .2rem 0; }
+.np-ledger-wrap[open] summary { margin-bottom: .5rem; }
+@media (max-width: 900px) { .np-hero { grid-template-columns: 1fr; } .np-wf-plot, .np-wf-labels { gap: 6px; } .np-wf-labels span { font-size: .7rem; } }

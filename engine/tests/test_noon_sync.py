@@ -335,3 +335,17 @@ def test_only_some_steps(dsn):
     assert res["status"] == "completed", res
     assert set(res["counts"]) == {"sales", "movement", "only"}, res["counts"]
     assert res["counts"]["sales"]["rows"] > 0
+
+
+def test_content_image_picks_visible_lowest_sort():
+    from noon_catalog.noon_sync import content_image
+    c = {"images": [
+        {"url": "https://f.nooncdn.com/p/3.jpg", "sort": 3, "visibility": "VISIBILITY_STATUS_VISIBLE"},
+        {"url": "https://f.nooncdn.com/p/0.jpg", "sort": 0, "visibility": "VISIBILITY_STATUS_HIDDEN"},
+        {"url": "https://f.nooncdn.com/p/1.jpg", "sort": 1, "visibility": "VISIBILITY_STATUS_VISIBLE",
+         "review_status": "REVIEW_STATUS_INVALID"},
+        {"url": "https://f.nooncdn.com/p/2.jpg", "sort": 2, "visibility": "VISIBILITY_STATUS_VISIBLE"},
+    ]}
+    assert content_image(c) == "https://f.nooncdn.com/p/2.jpg"
+    assert content_image({}) is None and content_image(None) is None
+    assert content_image({"images": [{"url": "http://x", "sort": 0}]}) is None

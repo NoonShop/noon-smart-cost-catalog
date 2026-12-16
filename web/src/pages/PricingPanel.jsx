@@ -70,7 +70,7 @@ export default function PricingPanel({ sku, profile, quantity }) {
             </div>
           </div>
 
-          <TryBox p={p} current={Number(j.noon_price) || null} key={sku} />
+          <TryBox p={p} sku={sku} current={Number(j.noon_price) || null} key={sku} />
 
           {base && <Breakdown r={base} p={p} title={`تفصيل السعر عند ${money(base.S)}`} />}
         </>
@@ -91,9 +91,14 @@ export default function PricingPanel({ sku, profile, quantity }) {
 }
 
 /** Try another profit % or another price. Kept only on this page: a refresh brings back the saved settings. */
-function TryBox({ p, current }) {
+function TryBox({ p, sku, current }) {
   const [pct, setPct] = useState('')
   const [price, setPrice] = useState('')
+  useEffect(() => {   // «جرّب السعر» from «فحص المنتجات»: the suggested price waits in sessionStorage for this product
+    let v = null
+    try { v = sessionStorage.getItem(`try-price:${sku}`); if (v) sessionStorage.removeItem(`try-price:${sku}`) } catch { /* none */ }
+    if (v) { setPrice(v); setPct(''); setTimeout(() => document.getElementById('try-price')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 300) }
+  }, [sku])
   useEffect(() => {   // the decision banner's «جرّب السعر المقترح» (ProductVerdict)
     const on = (e) => { setPrice(String(e.detail)); setPct('') }
     window.addEventListener('try-price', on)
