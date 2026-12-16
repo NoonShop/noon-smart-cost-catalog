@@ -1,6 +1,6 @@
 name: Server inventory
 # Read-only: lists what runs on the server (containers, images, volumes, domains, ports, folders).
-# Changes nothing. (run 2: domains) Saves the result as server-inventory.txt on this branch.
+# Changes nothing. (run 3: domains) Saves the result as server-inventory.txt on this branch.
 on:
   push:
     branches: [claude/server-inventory]
@@ -31,23 +31,14 @@ jobs:
       - name: Inventory
         run: |
           ssh server 'bash -s' > server-inventory.txt 2>&1 <<'SH' || true
-          hide() { grep -viE 'pass|secret|key|token|pwd|auth' ; }
-          echo "=== DOMAINS -> where they go (nginx / Hestia)"
-          for f in $(ls /etc/nginx/conf.d/domains/*.conf /home/*/conf/web/*/nginx*.conf /etc/nginx/sites-enabled/* 2>/dev/null; sudo -n ls /home/*/conf/web/*/nginx*.conf 2>/dev/null); do
-            echo "--- $f"; (cat "$f" 2>/dev/null || sudo -n cat "$f" 2>/dev/null) | grep -E 'server_name|proxy_pass|listen|root ' | sed 's/^ *//' | sort -u | hide; done
-          echo; echo "=== HESTIA web domains"; ls -d /home/*/web/* 2>/dev/null; sudo -n ls -d /home/*/web/* 2>/dev/null
-          echo; echo "=== HESTIA templates"; ls /usr/local/hestia/data/templates/web/nginx/ 2>/dev/null | grep -v -E '^(default|basedir|caching|hosting|disabled|php)'
-          echo; echo "=== docker-pro compose (ports, labels, images; secrets hidden)"
-          grep -nE 'image:|ports:|- "?[0-9.]*:?[0-9]+:[0-9]+|traefik|Host\(|container_name|command:|entrypoints|api.insecure|dashboard' /var/www/docker-pro/docker-compose.yml 2>/dev/null | hide
-          ls /var/www/docker-pro 2>/dev/null; ls -la /var/www 2>/dev/null
-          for t in /var/www/docker-pro/traefik*.y*ml /var/www/docker-pro/traefik/*; do [ -f "$t" ] && { echo "--- $t"; hide < "$t"; }; done
-          echo; echo "=== ellovora-system compose (ports, images; secrets hidden)"
-          grep -nE 'image:|ports:|- "?[0-9.]*:?[0-9]+:[0-9]+|container_name|build' /opt/ellovora-system/docker-compose.yml 2>/dev/null | hide
-          ls -la /opt/ellovora-system 2>/dev/null
-          echo; echo "=== published container ports"
-          docker ps --format '{{.Names}}  {{.Ports}}'
-          echo; echo "=== odoo databases"
-          docker exec ellovora-system-db-1 psql -U odoo -l -t 2>/dev/null | cut -d'|' -f1 | sed 's/ //g' | grep -v '^$'
+          echo "=== noon catalog domain"; grep -hE '^(SITE_DOMAIN|SITE_URL|API_EXTERNAL_URL)=' /opt/noon-catalog/supabase/.env 2>/dev/null
+          echo "=== odoo web.base.url"; for d in ellovora ellovora_test; do echo "$d: $(docker exec ellovora-system-db-1 psql -U odoo -d $d -tAc "select value from ir_config_parameter where key='web.base.url'" 2>&1 | head -1)"; done
+          echo "=== domains seen in container logs (last 3000 lines each)"
+          for c in frontend-ellovora backend-ellovora ellovora-system-odoo-1 noon-caddy traefik; do echo "--- $c"; docker logs --tail 3000 $c 2>&1 | grep -oE '[a-z0-9.-]*\.(com|net|shop)' | grep -vE 'github|docker|google|cloudflare|npmjs|sentry|gstatic|jsdelivr|unpkg|letsencrypt' | sort | uniq -c | sort -rn | head -8; done
+          echo "=== traefik"; docker inspect traefik -f 'created={{.Created}} cmd={{.Config.Cmd}} ports={{.HostConfig.PortBindings}} networks={{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}'
+          docker logs --tail 5 traefik 2>&1 | cut -c1-200
+          echo "=== hestia ports 8080/8443 owner"; (ss -ltnp 2>/dev/null; sudo -n ss -ltnp 2>/dev/null) | grep -E ':8080|:8443' | head -4
+          ps -eo user,comm,args | grep -E 'apache2|httpd' | grep -v grep | head -2
           SH
           wc -l server-inventory.txt
       - name: Save
