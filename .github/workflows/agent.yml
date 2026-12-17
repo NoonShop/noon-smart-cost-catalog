@@ -9,7 +9,7 @@ name: Raqeeb agent
 #   (make both once with: cargo run -p raqeeb-release -- keygen). Guide: agent/README.md
 on:
   push:
-    branches: [main, "claude/raqeeb-*"]
+    branches: [main]
     paths: ["agent/**", "supabase/functions/agent/**", "supabase/functions/monitor-shot/**", ".github/workflows/agent.yml"]
   pull_request:
     paths: ["agent/**", "supabase/functions/agent/**", "supabase/functions/monitor-shot/**", ".github/workflows/agent.yml"]
