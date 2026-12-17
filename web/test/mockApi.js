@@ -1638,3 +1638,4 @@ export const monitor = {
   setAlertRule: (kind, enabled, severity, params) => { Object.assign(mon.rules.find((r) => r.kind === kind), { enabled, severity, params }); return delay(null) },
   scanNow: () => delay(0),
 }
+export const productNoonPrices = (sku) => { const p = products.find((x) => x.sku === sku); return delay(p ? { final: p.noon_price, basis: 'final', base: p.sku === 'N40292817B' ? 109 : p.noon_price, promo: p.sku === 'N40292817B' } : null) }

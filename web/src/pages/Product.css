@@ -213,3 +213,5 @@
 .mv-t .v { font-family: var(--display); font-weight: 700; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
 .mv-t.warn { background: var(--warn-bg); } .mv-t.warn .v { color: var(--warn); }
 @media (max-width: 1100px) { .mv-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+.promo-tag { display: inline-block; font-size: .7rem; font-weight: 700; background: var(--ok-bg); color: var(--ok); border-radius: 10px; padding: 0 .45rem; margin-inline: .25rem; }

@@ -67,7 +67,7 @@ export default function ProductTop({ p, profile, summary: sum, onSynced, onNoonS
       {stuck && slot && createPortal(   // in the top bar once the header scrolls away
         <div className="prod-sticky show">
           <span className="ps-name">{p.product_name || p.sku}</span>
-          <span className="ps-item">السعر <b>{money(s?.final_price ?? p.noon_price)}</b></span>
+          <span className="ps-item">السعر <b>{money(s?.final_price ?? p.noon_price)}</b>{s?.promo && <span className="promo-tag">عرض</span>}</span>
           {profit !== null && <span className={`ps-item ${profit < 0 ? 'bad-text' : ''}`}>المكسب <b>{money(profit)}</b> ({s.margin}%)</span>}
           {s?.units_30 !== undefined && s?.units_30 !== null && <span className="ps-item ps-more">30 يوم <b>{s.units_30}</b></span>}
           <button type="button" className="btn btn-sm" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>فوق ↑</button>
@@ -104,7 +104,11 @@ export default function ProductTop({ p, profile, summary: sum, onSynced, onNoonS
         <div className="kpi">
           <div className="kpi-l">السعر النهائي</div>
           <div className="kpi-v">{money(s?.final_price ?? p.noon_price)}</div>
-          <div className="kpi-s">{s?.discount_pct ? <>سعرك {money(s.own_price)} · −{s.discount_pct}%</> : s?.price_checked_at ? <>اتقرا من نون {dateTime(s.price_checked_at)}</> : 'من تقرير نون'}</div>
+          <div className="kpi-s">
+            {s?.promo && s.base_price
+              ? <><span className="promo-tag">عرض</span> الأساسي <s>{money(s.base_price)}</s> · −{Math.round((1 - Number(s.final_price) / Number(s.base_price)) * 100)}%</>
+              : s?.discount_pct ? <>سعرك {money(s.own_price)} · −{s.discount_pct}%</> : s?.price_checked_at ? <>اللي العميل شايفه · {dateTime(s.price_checked_at)}</> : 'من تقرير نون'}
+          </div>
         </div>
         <div className="kpi">
           <div className="kpi-l">التكلفة</div>

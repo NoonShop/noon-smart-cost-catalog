@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
-  getProduct, costHistory, lastRunResults, productSummary,
+  getProduct, costHistory, lastRunResults, productSummary, productNoonPrices,
   setQuantity, setDiscount, setNoonPrice, updateProductDetails, setManualCost, unlockManualCost, unpinQuantity, productBarcodeSiblings,
 } from '@api'
 import { money, plain, dateTime, discountText, CHANGE_TYPE, PRICE_SOURCE, DISCOUNT_TYPE } from '../lib/format.js'
@@ -33,7 +33,9 @@ export default function Product({ sku, profile }) {
     return () => window.removeEventListener('product-tab', on)
   }, [])
   const [noonV, setNoonV] = useState(0)
-  const summary = useLoad(() => (data?.p ? productSummary(data.p.sku) : Promise.resolve(null)), [data?.p?.sku, data?.p?.final_cost, data?.p?.noon_price, data?.p?.quantity, noonV])   // bumped after "update from Noon" → Noon / movement / price panels reload
+  const summary = useLoad(() => (data?.p
+    ? Promise.all([productSummary(data.p.sku), productNoonPrices(data.p.sku).catch(() => null)]).then(([sm, np]) => (sm ? { ...sm, base_price: np?.base ?? null, promo: !!np?.promo } : sm))
+    : Promise.resolve(null)), [data?.p?.sku, data?.p?.final_cost, data?.p?.noon_price, data?.p?.quantity, noonV])   // bumped after "update from Noon" → Noon / movement / price panels reload
   useEffect(() => { setEditing(null); setFlash(''); setTab('overview'); setLogView('cost') }, [sku])   // another product opens on its overview
 
   const jump = <ProductJump current={sku} />
@@ -169,7 +171,7 @@ export default function Product({ sku, profile }) {
       {tab === 'noon' && (
         <div className="tab-pane">
           <NoonPanel key={`noon-${p.sku}-${noonV}`} sku={p.sku} productName={p.product_name} withHistory={false}
-            finalPrice={p.noon_price_basis === 'live' ? p.noon_price : null} />
+            finalPrice={p.noon_price_basis === 'live' || p.noon_price_basis === 'final' ? p.noon_price : null} basePrice={summary.data?.base_price ?? null} />
         </div>
       )}
 

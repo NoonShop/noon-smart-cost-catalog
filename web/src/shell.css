@@ -96,3 +96,4 @@ button.tb-av:hover, button.tb-av[aria-expanded=true] { box-shadow: 0 0 0 3px var
 .tb-menu button[role=menuitem]:hover { background: var(--mute-bg); }
 .tb-menu hr { border: 0; border-top: 1px solid var(--line); margin: .3rem 0; }
 .tb-menu .tb-out { color: var(--bad); }
+.topbar .promo-tag { display: inline-block; font-size: .7rem; font-weight: 700; background: var(--ok-bg); color: var(--ok); border-radius: 10px; padding: 0 .45rem; margin-inline-start: .3rem; }

@@ -653,3 +653,7 @@ export const monitor = {
     return URL.createObjectURL(await r.blob())
   },
 }
+// «سعر Noon» = what the customer pays (storefront) + the seller's own base price beside it (0075)
+export async function productNoonPrices(sku) {
+  return check(await sb.rpc('product_noon_prices', { p_sku: sku }))
+}

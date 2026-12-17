@@ -9,7 +9,7 @@ import { useLoad, Loading, ErrorBox, Empty } from '../ui.jsx'
 const SHOW = 60
 
 /** Everything about one product on Noon: offer, last 30 days, Buy Box, FBN stock, the sales chart for any period, history. */
-export default function NoonPanel({ sku, productName, finalPrice = null, withHistory = true }) {
+export default function NoonPanel({ sku, productName, finalPrice = null, basePrice = null, withHistory = true }) {
   const { data, error, loading, reload } = useLoad(() => noonProduct(sku), [sku])
   if (loading && !data) return <section className="card"><h2>على نون</h2><Loading /></section>
   if (error) return <section className="card"><h2>على نون</h2><ErrorBox error={error} onRetry={reload} /></section>
@@ -61,7 +61,8 @@ export default function NoonPanel({ sku, productName, finalPrice = null, withHis
           {offer && (
             <div className="noon-box"><h3 className="pp-sub">الأسعار والكتالوج</h3>
             <dl className="kv">
-              {finalPrice !== null && <><dt>السعر النهائي (اللي العميل شايفه)</dt><dd><b>{money(finalPrice)}</b> <small className="muted">من نون مباشرة</small></dd></>}
+              {finalPrice !== null && <><dt>السعر النهائي (اللي العميل شايفه)</dt><dd><b>{money(finalPrice)}</b> <small className="muted">بعد أي عرض أو حملة أو خصم — الموقع بيحسب الربح عليه</small></dd></>}
+              {basePrice !== null && <><dt>سعرك الأساسي على نون</dt><dd>{money(basePrice)}{finalPrice !== null && Number(basePrice) > Number(finalPrice) + 0.01 && <span className="promo-tag">عليه عرض −{Math.round((1 - Number(finalPrice) / Number(basePrice)) * 100)}%</span>}</dd></>}
               <dt>السعر في تقرير الكتالوج</dt><dd>{money(offer.price)}</dd>
               <dt>سعر العرض في التقرير</dt>
               <dd>{offer.sale_price ? <>{money(offer.sale_price)} <small className="muted">({day(offer.sale_start)} ← {day(offer.sale_end)})</small></> : '—'}</dd>
