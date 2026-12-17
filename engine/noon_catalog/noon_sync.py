@@ -160,11 +160,22 @@ def stock_rows(records: list[dict]) -> list[dict]:
             qty = int(float(pick(r, "qty") or 0))
         except ValueError:
             qty = 0
-        e = out.setdefault(sku.upper(), {"sku": sku, "qty": 0, "wh": set()})
+        e = out.setdefault(sku.upper(), {"sku": sku, "qty": 0, "wh": set(), "types": {}})
         e["qty"] += qty
         if pick(r, "warehouse_code"):
             e["wh"].add(pick(r, "warehouse_code"))
-    return [{"sku": e["sku"], "qty": e["qty"], "warehouses": len(e["wh"])} for e in out.values()]
+        kind = (pick(r, "inventory_type") or "").strip() or "?"   # Noon's label: sellable, or why it can't be sold
+        e["types"][kind] = e["types"].get(kind, 0) + qty
+    return [{"sku": e["sku"], "qty": e["qty"], "warehouses": len(e["wh"]), "types": e["types"]} for e in out.values()]
+
+
+def inventory_type_totals(data: list[dict]) -> dict[str, int]:
+    """Noon's inventory-type labels with their total pieces (labels only, for the run summary)."""
+    tot: dict[str, int] = {}
+    for e in data:
+        for k, v in (e.get("types") or {}).items():
+            tot[k] = tot.get(k, 0) + int(v)
+    return dict(sorted(tot.items(), key=lambda kv: -kv[1]))
 
 
 def order_rows(records: list[dict]) -> list[dict]:
@@ -647,6 +658,9 @@ def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, tri
         if not data:  # an empty report would make every product look "out of stock" → keep yesterday's numbers
             raise ExportFailed("تقرير المخزون رجع فاضي — المخزون ماتحدّثش النهارده")
         res = store.call("select public.apply_noon_stock(%s, %s, %s::jsonb, true)", run, yesterday, store.j(data))
+        res["types"] = store.call("select public.apply_noon_stock_types(%s, %s::jsonb)", yesterday,
+                                  store.j([{"sku": e["sku"], "types": e["types"]} for e in data]))
+        res["inventory_types"] = inventory_type_totals(data)
         sizes = size_info_rows(records)
         res["sizes"] = store.call("select public.apply_noon_product_info(%s::jsonb)", store.j(sizes)) if sizes else 0
         return res

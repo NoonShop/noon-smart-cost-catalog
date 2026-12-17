@@ -165,7 +165,9 @@ def test_daily_sync(dsn):
     # Noon's final price (0070): asked from the Pricing API and it becomes «سعر Noon»
     assert c["live_prices"]["read"] >= 1 and any(x[0] == "pricing" and "P-A" in x[1] for x in client.calls), c
     assert one(dsn, "select price from noon_live_prices where partner_sku = 'P-A'") == 12
-    assert one(dsn, "select noon_price from products where sku = 'A1'") == Decimal("12.00")
+    # 0075: the storefront price (Offer API, read again for the new product after the base) is what the customer pays
+    assert one(dsn, "select noon_base_price from products where sku = 'A1'") == Decimal("12.00")
+    assert one(dsn, "select noon_price from products where sku = 'A1'") == Decimal("22.00")
     reads_day1 = client.calls.count(("content", "ZA"))
 
     # next day: sale price + end date changed, NEW1 gone from the live catalog, Buy Box lost, stock 5 → 4
