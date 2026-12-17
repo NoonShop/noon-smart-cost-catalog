@@ -43,3 +43,12 @@ end $$;
 select set_config('request.jwt.claim.role', '', false);
 reset role;
 \echo 'noon final price tests passed'
+-- 0077: stock split by inventory type
+select set_config('request.jwt.claim.role', 'service_role', false);
+insert into public.noon_daily_stock (sku, day, qty) values ('ZFP1', '2026-12-16', 7);
+do $$ begin
+  assert public.apply_noon_stock_types('2026-12-16', '[{"sku":"zfp1","types":{"Sellable":5,"Unsellable - Brand":2}}]') = 1;
+  assert (select (types->>'Unsellable - Brand')::int from public.noon_daily_stock where sku = 'ZFP1' and day = '2026-12-16') = 2;
+end $$;
+select set_config('request.jwt.claim.role', '', false);
+\echo 'stock types tests passed'
