@@ -24,7 +24,7 @@ from .noon_discovery import DONE, FAILED, read_table
 
 COUNTRY = "sa"
 CONTENT_CHECKS_PER_RUN = 400   # Noon's content check for live products too: each one about once a week
-TYPE_READS_PER_RUN = 400   # Content API reads per day for the product type (pricing category); new products first
+TYPE_READS_PER_RUN = 1600  # Content API reads per run for the product type + picture; only products not read yet, so it drops to the new ones
 LISTING_MAX_MINUTES = 75   # time limit of the "on Noon" check (all ~1,900 products take well under it)
 SAVE_EVERY = 200           # "on Noon" results are saved every 200 products
 CATALOG_MIN_WAIT_S = 900   # the catalog report is asked for first and picked up last: at least 15 more minutes
