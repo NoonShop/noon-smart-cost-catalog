@@ -11,7 +11,7 @@ on:
       job:
         description: "Which job to run"
         type: choice
-        options: [cost-refresh, keep-alive]
+        options: [cost-refresh, odoo-pictures, keep-alive]
         default: cost-refresh
 
 permissions:
@@ -94,6 +94,44 @@ jobs:
           ODOO_API_KEY: ${{ secrets.ODOO_API_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python -m noon_catalog.odoo_supply
+      - name: Product pictures from Odoo where Noon has none (read-only)
+        if: ${{ !cancelled() }}
+        env:
+          ODOO_URL: ${{ secrets.ODOO_URL }}
+          ODOO_DB: ${{ secrets.ODOO_DB }}
+          ODOO_LOGIN: ${{ secrets.ODOO_LOGIN }}
+          ODOO_API_KEY: ${{ secrets.ODOO_API_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python -m noon_catalog.odoo_images
+
+  # Only the pictures from Odoo (read-only), when asked by hand
+  odoo-pictures:
+    if: github.event_name == 'workflow_dispatch' && inputs.job == 'odoo-pictures'
+    runs-on: [self-hosted, noon-server]
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/server-db-tunnel
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          user: ${{ secrets.SERVER_USER }}
+          ssh-key: ${{ secrets.SERVER_SSH_KEY }}
+          known-hosts: ${{ secrets.SERVER_KNOWN_HOSTS }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Product pictures from Odoo where Noon has none (read-only)
+        env:
+          ODOO_URL: ${{ secrets.ODOO_URL }}
+          ODOO_DB: ${{ secrets.ODOO_DB }}
+          ODOO_LOGIN: ${{ secrets.ODOO_LOGIN }}
+          ODOO_API_KEY: ${{ secrets.ODOO_API_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python -m noon_catalog.odoo_images
 
   keep-alive:
     if: github.event.schedule == '41 5 * * *' || (github.event_name == 'workflow_dispatch' && inputs.job == 'keep-alive')
