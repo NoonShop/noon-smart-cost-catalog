@@ -554,6 +554,16 @@ export async function inviteUser({ email, fullName, role, permissions }) {
   }
   return data
 }
+/** Admin edits an account: action 'edit' {full_name, email}, 'set_password' {password}, or 'delete' (switched-off only). */
+export async function manageUser(userId, action, fields = {}) {
+  const { data, error } = await sb.functions.invoke('manage-user', { method: 'POST', body: { action, user_id: userId, ...fields } })
+  if (error) {
+    let message = error.message
+    try { message = (await error.context.json()).message || message } catch { /* keep default */ }
+    throw new Error(message)
+  }
+  return data
+}
 export async function accessLog(limit = 30) {
   return check(await sb.from('user_access_log').select('*').order('changed_at', { ascending: false }).limit(limit))
 }

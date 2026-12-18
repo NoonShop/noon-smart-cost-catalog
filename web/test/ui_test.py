@@ -381,6 +381,24 @@ with sync_playwright() as pw:
     wait_loc(p, "tr:has-text('far@outside.com')", "كل صلاحيات المحرر")
     p.click("text=سجل تغييرات المستخدمين"); wait_text(p, ".access-log", "إضافة: مزامنة منتج واحد")
     p.screenshot(path=f"{OUT}/09b_users.png", full_page=True)
+    # admin edits an account: name/email, a new password; deletes only a switched-off account
+    p.click("button[aria-label='تعديل حساب ali@example.com']"); p.wait_for_selector(".acct-edit")
+    assert p.locator(".acct-edit button:has-text('مسح الحساب')").count() == 0, "an active account can't be deleted"
+    p.fill("input[aria-label='اسم المستخدم']", "علي الزناري"); p.fill("input[aria-label='بريد المستخدم']", "ali.z@example.com")
+    p.click(".acct-edit button:has-text('حفظ البيانات')"); p.wait_for_selector("text=اتحفظت بيانات علي الزناري")
+    p.wait_for_selector("tr:has-text('ali.z@example.com')")
+    p.click("button[aria-label='تعديل حساب ali.z@example.com']") if p.locator(".acct-edit").count() == 0 else None
+    assert p.locator(".acct-edit button:has-text('غيّر كلمة المرور')").is_disabled()
+    p.click(".acct-edit button:has-text('اقترح واحدة')")
+    assert len(p.input_value("input[aria-label='كلمة مرور جديدة']")) == 10
+    p.click(".acct-edit button:has-text('غيّر كلمة المرور')"); p.wait_for_selector("text=اتغيرت كلمة المرور")
+    p.screenshot(path=f"{OUT}/09c_account_edit.png", full_page=False)
+    p.click("button[aria-label='تعديل حساب new.member@example.com']"); p.wait_for_selector(".acct-edit:has-text('أوقفه الأول')")
+    p.click("tr:has-text('new.member') button:has-text('إيقاف')"); p.wait_for_selector(".acct-edit button:has-text('مسح الحساب')")
+    p.click(".acct-edit button:has-text('مسح الحساب')"); p.click(".acct-edit button:has-text('أيوه امسحه')")
+    p.wait_for_selector("text=اتمسح الحساب new.member@example.com")
+    p.wait_for_function("!document.querySelector('.users-table').innerText.includes('new.member@example.com')")
+    wait_text(p, ".access-log", "كلمة مرور جديدة من المدير")
     # vendor + cost from outside the team (accepted, with a note, not on the review page)
     p.goto(URL + "#/product/N40292817A"); p.wait_for_selector(".vendor-name")
     assert "مؤسسة الأرجان للتجارة" in p.inner_text(".vendor-name")

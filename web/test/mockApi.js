@@ -716,6 +716,31 @@ export const inviteUser = ({ email, fullName, role: r, permissions }) => {
   }
   return delay({ ok: true, emailed: true, message: found ? `اتبعتت الدعوة تاني لـ ${email}` : `اتبعتت دعوة لـ ${email}` })
 }
+export const manageUser = (id, action, f = {}) => {
+  if (role !== 'admin') return fail('تعديل المستخدمين للمدير بس')
+  const u = users.find((x) => x.id === id)
+  if (!u) return fail('المستخدم ده مش موجود')
+  if (action === 'set_password') {
+    if (!f.password || f.password.length < 8) return fail('كلمة المرور لازم تبقى 8 حروف أو أرقام على الأقل')
+    accessLogRows.unshift({ id: accessLogRows.length + 1, user_id: id, email: u.email, action: 'changed', old_value: null, new_value: { password: 'set_by_admin' }, changed_at: now() })
+    return delay({ ok: true, message: `اتغيرت كلمة المرور لـ ${u.full_name || u.email}. ابعتهاله بنفسك ويقدر يدخل بيها على طول.` })
+  }
+  if (action === 'edit') {
+    const email = (f.email ?? u.email).trim().toLowerCase()
+    if (users.some((x) => x.id !== id && x.email === email)) return fail('البريد ده عليه حساب تاني')
+    const old = { email: u.email, full_name: u.full_name }
+    Object.assign(u, { email, full_name: (f.full_name ?? u.full_name).trim() })
+    accessLogRows.unshift({ id: accessLogRows.length + 1, user_id: id, email, action: 'changed', old_value: old, new_value: { email, full_name: u.full_name }, changed_at: now() })
+    return delay({ ok: true, message: `اتحفظت بيانات ${u.full_name}` })
+  }
+  if (action === 'delete') {
+    if (id === me.id) return fail('مينفعش تمسح حسابك')
+    if (u.active) return fail('أوقف المستخدم الأول، وبعدها تقدر تمسحه')
+    users.splice(users.indexOf(u), 1)
+    return delay({ ok: true, message: `اتمسح الحساب ${u.email}` })
+  }
+  return fail('طلب غير معروف')
+}
 export const accessLog = () => delay(role === 'admin' ? accessLogRows : [])
 
 // ------------------------------------------------------------------ team tasks (mirrors 0042)

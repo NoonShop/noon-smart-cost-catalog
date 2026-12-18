@@ -26,3 +26,16 @@
 
 .perm-group { font-weight: 700; font-size: .82rem; color: var(--muted); margin-top: .35rem; grid-column: 1 / -1; }
 .perm-group:first-child { margin-top: 0; }
+
+/* Account editor (Settings → المستخدمون → تعديل الحساب) */
+.acct-edit { display: grid; gap: 10px; padding: 4px 0; }
+.acct-grid { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(220px, 1.4fr) auto; gap: 10px; align-items: end; }
+.acct-grid label { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted, #667085); }
+.acct-grid input { width: 100%; }
+.acct-pw { display: flex; gap: 4px; align-items: center; }
+.acct-pw input { flex: 1; min-width: 0; }
+.acct-act { display: flex; align-items: end; }
+.acct-del { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; border-top: 1px dashed var(--line, #e4e7ec); padding-top: 10px; }
+.btn-danger { background: var(--bad-bg); color: var(--bad); border-color: color-mix(in srgb, var(--bad) 30%, transparent); }
+.btn-danger:not(:disabled):hover { background: var(--bad); color: #fff; }
+@media (max-width: 760px) { .acct-grid { grid-template-columns: 1fr; } }
