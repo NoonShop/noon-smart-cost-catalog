@@ -524,6 +524,34 @@ def check_listings(client, store: "NoonStore", run: int, day: dt.date, sleep: Ca
                 if len(rows) >= SAVE_EVERY:
                     flush()
 
+    # Products the Offer API never reached (Partner SKU with "/" or none): their type and picture are read from the
+    # Content API by the Noon SKU directly
+    for (sku,) in store.conn.execute("select sku from public.products where sku ~ '^[A-Z0-9]+-[0-9]+$'").fetchall():
+        if type_reads >= TYPE_READS_PER_RUN or clock() >= stop_at:
+            break
+        if sku.upper() in pictured:
+            continue
+        type_reads += 1
+        extra["read_by_noon_sku"] = extra.get("read_by_noon_sku", 0) + 1
+        try:
+            content = ask(client.product_content, content_parent(sku)) or {}
+        except NoonError as exc:
+            if content_unavailable(exc):
+                extra["content_not_ours"] += 1
+                typed.add(sku.upper())
+                images.append({"sku": sku})
+                pictured.add(sku.upper())
+            continue
+        images.append({"sku": sku, "url": content_image(content)})
+        pictured.add(sku.upper())
+        t = content_type(content)
+        if t:
+            info.append({**t, "sku": sku, "brand": t.get("brand")})
+            typed.add(sku.upper())
+        if len(images) >= SAVE_EVERY:
+            flush()
+        sleep(pause)
+
     flush()
     total.update(extra)
     total["without_partner_sku"] = without
