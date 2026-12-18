@@ -657,3 +657,10 @@ export const monitor = {
 export async function productNoonPrices(sku) {
   return check(await sb.rpc('product_noon_prices', { p_sku: sku }))
 }
+// every Noon problem of one product / of all products, by name, with why and what to do (0078)
+export async function productNoonProblems(sku) {
+  return check(await sb.rpc('product_noon_problems', { p_sku: sku }))
+}
+export async function noonProblems() {
+  return check(await sb.rpc('noon_problems'))
+}

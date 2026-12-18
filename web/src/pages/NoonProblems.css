@@ -1,0 +1,34 @@
+/* Noon problems: chips that open why / Noon's words / what to do */
+.np-chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+.np-chip {
+  display: inline-flex; align-items: center; gap: .35rem; border: 1px solid transparent; font: inherit; font-size: .8rem; font-weight: 600;
+  border-radius: 20px; padding: .2rem .65rem; cursor: pointer; background: var(--warn-bg); color: var(--warn);
+}
+.np-chip b { background: rgba(255, 255, 255, .7); border-radius: 10px; padding: 0 .4rem; font-size: .72rem; }
+.np-chip span { font-size: .65rem; opacity: .7; }
+.np-chip.t-bad { background: var(--bad-bg); color: var(--bad); }
+.np-chip.t-info { background: #e8efff; color: var(--link); }
+.np-chip.on { border-color: currentColor; }
+.np-detail { margin-top: .55rem; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: .7rem .9rem; max-width: 640px; white-space: normal; }
+.np-d-head { display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; margin-bottom: .4rem; }
+.np-detail p { margin: .3rem 0; font-size: .86rem; line-height: 1.6; }
+.np-d-k { display: inline-block; min-width: 5.5rem; color: var(--muted); font-size: .78rem; }
+.np-noon { font-family: ui-monospace, Consolas, monospace; font-size: .78rem; color: var(--ink-2); }
+.np-fix { background: var(--accent-soft); border-radius: 8px; padding: .4rem .6rem; }
+.npp-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: .6rem; margin: .6rem 0 .8rem; }
+.npp-kinds button {
+  --c: var(--warn); text-align: start; font: inherit; background: #fff; border: 1px solid var(--line); border-top: 3px solid var(--c);
+  border-radius: 10px; padding: .6rem .8rem; cursor: pointer; display: flex; flex-direction: column;
+}
+.npp-kinds button.t-bad { --c: var(--bad); } .npp-kinds button.t-info { --c: var(--link); }
+.npp-kinds button:first-child { --c: #1f1f1f; }
+.npp-kinds button.on { box-shadow: inset 0 0 0 2px var(--c); }
+.npp-kinds small { color: var(--ink-2); font-size: .78rem; }
+.npp-kinds b { font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+.npp-kinds span { color: var(--muted); font-size: .74rem; }
+.npp-q { max-width: 320px; margin-bottom: .7rem; }
+.npp-wrap { background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+.npp-table td { vertical-align: top; }
+.npp-prod .btn-link { font-weight: 600; text-align: start; }
+.npp-prod small { display: block; color: var(--muted); font-size: .75rem; }
+.npp-none { padding: 1rem; }

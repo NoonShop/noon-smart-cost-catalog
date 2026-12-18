@@ -8,6 +8,7 @@ import { useLoad, Loading, ErrorBox, Empty, Stat, go, can } from '../ui.jsx'
 import { useSendToTeam } from './SendToTeam.jsx'
 import { Liquidation, NewProducts, Expiry } from './StockTools.jsx'
 import './NoonTools.css'
+import NoonProblems from './NoonProblems.jsx'
 
 const TABS = [
   ['overview', 'نظرة عامة'],
@@ -18,6 +19,7 @@ const TABS = [
   ['liquidation', 'التصفية', (o) => o.issues.stagnant],
   ['new', 'منتجات جديدة واقفة'],
   ['expiry', 'الصلاحية', (o) => o.issues.expired + o.issues.expiring_30],
+  ['problems', 'مشاكل نون'],
 ]
 
 /** Tools for the Noon team: restock list, Noon stock value, shortage, ads list (database 0039–0041). */
@@ -46,6 +48,7 @@ export default function NoonTools({ tab = 'overview', profile }) {
       </div>
       <ErrorBox error={ex.error} />
       {active === 'overview' && <Overview ov={ov} />}
+      {active === 'problems' && <NoonProblems />}
       {active === 'restock' && <Restock profile={profile} settings={settings} />}
       {active === 'stock' && <Stock />}
       {active === 'shortage' && <Shortage profile={profile} settings={settings} />}

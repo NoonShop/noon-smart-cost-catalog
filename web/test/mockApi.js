@@ -1639,3 +1639,12 @@ export const monitor = {
   scanNow: () => delay(0),
 }
 export const productNoonPrices = (sku) => { const p = products.find((x) => x.sku === sku); return delay(p ? { final: p.noon_price, basis: 'final', base: p.sku === 'N40292817B' ? 109 : p.noon_price, promo: p.sku === 'N40292817B' } : null) }
+const PROB = {
+  stock_issue: { k: 'stock_issue', group: 'مخزون', label: 'مشكلة مخزون في نون', why: 'نون شايف إن المنتج مالوش مخزون قابل للبيع في مستودعاتها.', fix: 'شوف المخزون القابل للبيع وغير القابل للبيع. لو عندك قطع قابلة للبيع كلّم مدير الحساب.', noon: 'Stock Issues — No sellable stock', src: 'offer' },
+  content_brand: { k: 'content_brand', group: 'علامة تجارية', label: 'مشكلة في العلامة التجارية', why: 'نون شايفة إن البراند المكتوب مش مطابق للمنتج.', fix: 'راجع اسم البراند في المحتوى.', noon: 'QC مرفوض: BRAND_MISMATCH', src: 'content', at: '2026-12-17T02:10:00Z' },
+  returns: { k: 'returns', group: 'مخزون غير قابل للبيع', label: 'مرتجعات عملاء', why: 'قطع رجّعها عملاء ولسه مش راجعة للبيع.', fix: 'شوف أسباب المرتجعات في لوحة نون واسحب القطع.', noon: 'Customer Returns', qty: 4, src: 'stock', at: '2026-12-17' },
+  inbound_qc: { k: 'inbound_qc', group: 'مخزون غير قابل للبيع', label: 'فشل فحص الاستلام', why: 'قطع اترفضت في فحص الاستلام.', fix: 'اطلب سحبها وصلّح الليبل.', noon: 'ASN Inbound QC Fail', qty: 5, src: 'stock', at: '2026-12-17' },
+}
+export const productNoonProblems = (sku) => delay(sku === 'N40292817B' ? { problems: [PROB.stock_issue, PROB.content_brand, PROB.returns], saleable: 0 } : { problems: [], saleable: 12 })
+export const noonProblems = () => delay(products.slice(0, 6).map((p, i) => ({ id: p.id, sku: p.sku, product_name: p.product_name, live: i % 2 === 1, stock: 9 - i,
+  problems: [[PROB.stock_issue, PROB.returns], [PROB.content_brand], [PROB.inbound_qc, PROB.returns], [PROB.stock_issue], [PROB.returns], [PROB.content_brand, PROB.inbound_qc]][i] })))

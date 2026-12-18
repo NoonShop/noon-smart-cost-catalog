@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
-  getProduct, costHistory, lastRunResults, productSummary, productNoonPrices,
+  getProduct, costHistory, lastRunResults, productSummary, productNoonPrices, productNoonProblems,
   setQuantity, setDiscount, setNoonPrice, updateProductDetails, setManualCost, unlockManualCost, unpinQuantity, productBarcodeSiblings,
 } from '@api'
 import { money, plain, dateTime, discountText, CHANGE_TYPE, PRICE_SOURCE, DISCOUNT_TYPE } from '../lib/format.js'
@@ -9,6 +9,7 @@ import Candidates from './Candidates.jsx'
 import ProductTop from './ProductTop.jsx'
 import ProductTasks from './ProductTasks.jsx'
 import NoonPanel, { NoonHistoryTab } from './NoonPanel.jsx'
+import { ProblemList } from './NoonProblems.jsx'
 import ProductTabs from './ProductTabs.jsx'
 import PricingPanel from './PricingPanel.jsx'
 import MovementPanel from './MovementPanel.jsx'
@@ -34,7 +35,8 @@ export default function Product({ sku, profile }) {
   }, [])
   const [noonV, setNoonV] = useState(0)
   const summary = useLoad(() => (data?.p
-    ? Promise.all([productSummary(data.p.sku), productNoonPrices(data.p.sku).catch(() => null)]).then(([sm, np]) => (sm ? { ...sm, base_price: np?.base ?? null, promo: !!np?.promo } : sm))
+    ? Promise.all([productSummary(data.p.sku), productNoonPrices(data.p.sku).catch(() => null), productNoonProblems(data.p.sku).catch(() => null)])
+      .then(([sm, np, pr]) => (sm ? { ...sm, base_price: np?.base ?? null, promo: !!np?.promo, promo_kind: np?.kind ?? null, noon_problems: pr?.problems || [], saleable: pr?.saleable ?? null } : sm))
     : Promise.resolve(null)), [data?.p?.sku, data?.p?.final_cost, data?.p?.noon_price, data?.p?.quantity, noonV])   // bumped after "update from Noon" → Noon / movement / price panels reload
   useEffect(() => { setEditing(null); setFlash(''); setTab('overview'); setLogView('cost') }, [sku])   // another product opens on its overview
 
@@ -170,6 +172,11 @@ export default function Product({ sku, profile }) {
 
       {tab === 'noon' && (
         <div className="tab-pane">
+          <section className="card np-card" id="noon-problems">
+            <h2>مشاكل نون على المنتج {summary.data?.noon_problems?.length ? <span className="muted small">({summary.data.noon_problems.length}) — اضغط على أي مشكلة تشوف سببها والمقترح</span> : null}</h2>
+            {summary.data ? <ProblemList problems={summary.data.noon_problems} /> : <span className="muted small">…</span>}
+            {summary.data?.saleable !== null && summary.data?.saleable !== undefined && <p className="muted small">القابل للبيع في مستودعات نون: <b>{summary.data.saleable}</b> قطعة</p>}
+          </section>
           <NoonPanel key={`noon-${p.sku}-${noonV}`} sku={p.sku} productName={p.product_name} withHistory={false}
             finalPrice={p.noon_price_basis === 'live' || p.noon_price_basis === 'final' ? p.noon_price : null} basePrice={summary.data?.base_price ?? null} />
         </div>

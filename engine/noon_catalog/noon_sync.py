@@ -23,6 +23,7 @@ from .noon_client import NoonClient, NoonCredentials, NoonError
 from .noon_discovery import DONE, FAILED, read_table
 
 COUNTRY = "sa"
+CONTENT_CHECKS_PER_RUN = 400   # Noon's content check for live products too: each one about once a week
 TYPE_READS_PER_RUN = 400   # Content API reads per day for the product type (pricing category); new products first
 LISTING_MAX_MINUTES = 75   # time limit of the "on Noon" check (all ~1,900 products take well under it)
 SAVE_EVERY = 200           # "on Noon" results are saved every 200 products
@@ -362,6 +363,10 @@ def check_listings(client, store: "NoonStore", run: int, day: dt.date, sleep: Ca
     pictured = {r[0].upper() for r in store.conn.execute(
         "select sku from public.noon_product_images where url is not null or updated_at > now() - interval '30 days'").fetchall()}
     images: list[dict] = []
+    checked = {r[0].upper() for r in store.conn.execute(
+        "select partner_sku from public.noon_content_checks where checked_at > now() - interval '7 days'").fetchall()}
+    checks: list[dict] = []
+    check_reads = 0
     slash: list[tuple[str | None, str]] = []
     stop_at = clock() + max_minutes * 60
     done: set[str] = set()
@@ -394,6 +399,9 @@ def check_listings(client, store: "NoonStore", run: int, day: dt.date, sleep: Ca
         if images:
             store.call("select public.apply_noon_product_images(%s::jsonb)", store.j(images))
             images.clear()
+        if checks:
+            store.call("select public.apply_noon_content_checks(%s::jsonb)", store.j(checks))
+            checks.clear()
         store.conn.commit()
 
     def offers_of(psku: str) -> dict:
@@ -443,9 +451,14 @@ def check_listings(client, store: "NoonStore", run: int, day: dt.date, sleep: Ca
         # product type (for the pricing category) is read once per product, a few hundred a day
         want_type = (bool(sku) and (sku.upper() not in typed or sku.upper() not in pictured)
                      and type_reads < TYPE_READS_PER_RUN)
-        if rec.get("noon_sku") and (not_live or want_type):
+        want_check = (not not_live and psku.upper() not in checked and check_reads < CONTENT_CHECKS_PER_RUN)
+        if rec.get("noon_sku") and (not_live or want_type or want_check):
             try:
                 content = ask(client.product_content, content_parent(rec["noon_sku"])) or {}
+                if want_check or (not not_live and want_type):   # live: Noon's content check kept on its own
+                    check_reads += 1 if want_check else 0
+                    checks.append({"partner_sku": psku, "sku": sku, "summary": content_summary(content)})
+                    checked.add(psku.upper())
                 if want_type:
                     type_reads += 1
                     if sku.upper() not in pictured:   # no picture = written down too, asked again after 30 days
@@ -458,6 +471,9 @@ def check_listings(client, store: "NoonStore", run: int, day: dt.date, sleep: Ca
                 if not_live:
                     rec["content"] = content_summary(content)
             except NoonError as exc:
+                if want_check:
+                    check_reads += 1
+                    checked.add(psku.upper())
                 if want_type:
                     type_reads += 1
                 if content_unavailable(exc):  # not a product we created: Noon has no content check for it

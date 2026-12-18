@@ -215,3 +215,7 @@
 @media (max-width: 1100px) { .mv-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
 .promo-tag { display: inline-block; font-size: .7rem; font-weight: 700; background: var(--ok-bg); color: var(--ok); border-radius: 10px; padding: 0 .45rem; margin-inline: .25rem; }
+.np-card { margin-bottom: 1rem; }
+.np-card h2 { margin-bottom: .6rem; }
+.chip-btn { border: 0; font: inherit; cursor: pointer; }
+.promo-tag:not(.yours) { background: var(--warn-bg); color: var(--warn); }

@@ -1000,6 +1000,15 @@ with sync_playwright() as pw:
     p.goto(URL + "#/check"); p.wait_for_selector(".pc-try"); sku = p.locator(".pc-table tbody tr:has(.pc-try) .pc-prod small").first.inner_text()
     p.locator(".pc-try").first.click(); p.wait_for_function("[...document.querySelectorAll('#try-price input')].some(i => i.value)")
     assert sku.split(' ')[0] in p.url, (sku, p.url)
+    # 0078: Noon problems — product header chip → Noon tab → a problem opens why / Noon's words / what to do; the problems page
+    p.goto(URL + "#/product/N40292817B"); p.wait_for_selector(".chip-btn"); p.click(".chip-btn"); p.wait_for_selector(".np-card .np-chip")
+    p.locator(".np-card .np-chip").first.click(); wait_text(p, ".np-detail", "المقترح")
+    wait_text(p, ".kpi", "حملة أو خصم نون")
+    p.goto(URL + "#/noon-tools/problems"); p.wait_for_selector(".npp-kinds button")
+    n_all = p.locator(".npp-table tbody tr").count(); p.locator(".npp-kinds button").nth(1).click()
+    assert p.locator(".npp-table tbody tr").count() < n_all, "a kind card filters"
+    p.locator(".npp-table .np-chip").first.click(); wait_text(p, ".npp-table .np-detail", "المقترح")
+    p.screenshot(path=f"{OUT}/62_noon_problems.png", full_page=True)
     p.goto(URL + "#/review"); p.wait_for_selector("tr.rv-row"); p.locator("tr.rv-row").first.click(); p.wait_for_selector(".rv-cand")
     p.screenshot(path=f"{OUT}/61_review.png", full_page=True)
     p.on("dialog", lambda d: d.accept()); p.locator(".rv-cand .rv-approve").first.click(); wait_text(p, ".alert", "اتعتمدت تكلفة")

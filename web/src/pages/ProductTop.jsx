@@ -67,7 +67,7 @@ export default function ProductTop({ p, profile, summary: sum, onSynced, onNoonS
       {stuck && slot && createPortal(   // in the top bar once the header scrolls away
         <div className="prod-sticky show">
           <span className="ps-name">{p.product_name || p.sku}</span>
-          <span className="ps-item">السعر <b>{money(s?.final_price ?? p.noon_price)}</b>{s?.promo && <span className="promo-tag">عرض</span>}</span>
+          <span className="ps-item">السعر <b>{money(s?.final_price ?? p.noon_price)}</b>{s?.promo && <span className={`promo-tag ${s.promo_kind === 'yours' ? 'yours' : ''}`}>{s.promo_kind === 'yours' ? 'عرضك' : 'حملة أو خصم نون'}</span>}</span>
           {profit !== null && <span className={`ps-item ${profit < 0 ? 'bad-text' : ''}`}>المكسب <b>{money(profit)}</b> ({s.margin}%)</span>}
           {s?.units_30 !== undefined && s?.units_30 !== null && <span className="ps-item ps-more">30 يوم <b>{s.units_30}</b></span>}
           <button type="button" className="btn btn-sm" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>فوق ↑</button>
@@ -85,6 +85,10 @@ export default function ProductTop({ p, profile, summary: sum, onSynced, onNoonS
           <div className="ph-chips">
             {s?.live === true && <span className="chip-s ok">Live على نون</span>}
             {s?.live === false && <span className="chip-s bad">مش Live</span>}
+            {s?.noon_problems?.length > 0 && (
+              <button type="button" className="chip-s bad chip-btn" onClick={() => window.dispatchEvent(new CustomEvent('product-tab', { detail: 'noon' }))}
+                title={s.noon_problems.map((x) => x.label).join('، ')}>⚠ {s.noon_problems.length === 1 ? s.noon_problems[0].label : `${s.noon_problems.length} مشاكل من نون`}</button>
+            )}
             {s?.buy_box_pct !== null && s?.buy_box_pct !== undefined && (
               <span className={`chip-s ${Number(s.buy_box_pct) >= 80 ? 'ok' : Number(s.buy_box_pct) >= 50 ? 'warn' : 'bad'}`}>Buy Box {s.buy_box_pct}%</span>)}
             {s?.discount_pct && <span className="chip-s warn">عرض شغال −{s.discount_pct}%{s.sale_end ? ` لحد ${day(s.sale_end)}` : ''}</span>}
@@ -106,7 +110,7 @@ export default function ProductTop({ p, profile, summary: sum, onSynced, onNoonS
           <div className="kpi-v">{money(s?.final_price ?? p.noon_price)}</div>
           <div className="kpi-s">
             {s?.promo && s.base_price
-              ? <><span className="promo-tag">عرض</span> الأساسي <s>{money(s.base_price)}</s> · −{Math.round((1 - Number(s.final_price) / Number(s.base_price)) * 100)}%</>
+              ? <><span className={`promo-tag ${s.promo_kind === 'yours' ? 'yours' : ''}`}>{s.promo_kind === 'yours' ? 'عرضك' : 'حملة أو خصم نون'}</span> الأساسي <s>{money(s.base_price)}</s> · −{Math.round((1 - Number(s.final_price) / Number(s.base_price)) * 100)}%</>
               : s?.discount_pct ? <>سعرك {money(s.own_price)} · −{s.discount_pct}%</> : s?.price_checked_at ? <>اللي العميل شايفه · {dateTime(s.price_checked_at)}</> : 'من تقرير نون'}
           </div>
         </div>
