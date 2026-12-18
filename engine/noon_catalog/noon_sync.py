@@ -362,6 +362,7 @@ def check_listings(client, store: "NoonStore", run: int, day: dt.date, sleep: Ca
     # a product whose type is known but has no picture yet is read once more for its picture
     pictured = {r[0].upper() for r in store.conn.execute(
         "select sku from public.noon_product_images where url is not null or updated_at > now() - interval '30 days'").fetchall()}
+    pictured_before = len(pictured)
     images: list[dict] = []
     checked = {r[0].upper() for r in store.conn.execute(
         "select partner_sku from public.noon_content_checks where checked_at > now() - interval '7 days'").fetchall()}
@@ -527,6 +528,8 @@ def check_listings(client, store: "NoonStore", run: int, day: dt.date, sleep: Ca
     total.update(extra)
     total["without_partner_sku"] = without
     total["types_read"] = type_reads
+    total["content_checks_read"] = check_reads
+    total["pictures_asked"] = len(pictured) - pictured_before
     return total
 
 
