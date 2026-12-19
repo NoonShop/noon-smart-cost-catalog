@@ -174,6 +174,18 @@ impl Outbox {
         }
     }
 
+    /// A break started or ended, or «كنت فين؟» was answered, and the server has not got it yet: the dashboard
+    /// shows these live, so the service sends them right away instead of waiting for the next upload.
+    pub fn has_urgent_events(&self) -> R<bool> {
+        let n: i64 = self.db.query_row(
+            r#"select count(*) from events
+                where batch is null and (row like '%"kind":"break^_%' escape '^' or row like '%"kind":"away^_explained"%' escape '^')"#,
+            [],
+            |r| r.get(0),
+        )?;
+        Ok(n > 0)
+    }
+
     pub fn counts(&self) -> R<(i64, i64)> {
         let m: i64 = self.db.query_row("select count(*) from minutes", [], |r| r.get(0))?;
         let s: i64 = self.db.query_row("select count(*) from shots", [], |r| r.get(0))?;
@@ -230,6 +242,22 @@ mod tests {
 
     fn minute(t: &str, m: u32) -> MinuteRow {
         MinuteRow { t: t.into(), m, ..Default::default() }
+    }
+
+    #[test]
+    fn breaks_are_urgent() {
+        let o = Outbox::open_memory().unwrap();
+        o.push_event("logon", serde_json::json!({})).unwrap();
+        o.push_event("breakfast", serde_json::json!({})).unwrap();
+        assert!(!o.has_urgent_events().unwrap());
+        o.push_event("break_end", serde_json::json!({ "reason": "lunch" })).unwrap();
+        assert!(o.has_urgent_events().unwrap());
+        // once it is in a batch being sent, it is the upload's job
+        let b = o.next_batch(10).unwrap().unwrap();
+        assert!(!o.has_urgent_events().unwrap());
+        o.ack_batch(&b.id).unwrap();
+        o.push_event("away_explained", serde_json::json!({})).unwrap();
+        assert!(o.has_urgent_events().unwrap());
     }
 
     #[test]

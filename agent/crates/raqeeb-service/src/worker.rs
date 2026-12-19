@@ -37,6 +37,8 @@ pub struct Worker {
     next_enroll_ms: i64,
     next_heartbeat_ms: i64,
     next_upload_ms: i64,
+    /// last time a break / «كنت فين؟» answer was sent on its own (at most one such send every 10 s)
+    last_urgent_ms: i64,
     reached_server: bool,
     force_update: bool,
     failures: u32,
@@ -118,6 +120,7 @@ impl Worker {
             next_enroll_ms: 0,
             next_heartbeat_ms: 0,
             next_upload_ms: now_ms() + 20_000,
+            last_urgent_ms: 0,
             reached_server: false,
             force_update: false,
             failures: 0,
@@ -207,6 +210,12 @@ impl Worker {
         if now >= self.next_upload_ms {
             self.upload();
             self.next_upload_ms = now + self.settings.upload_seconds as i64 * 1000;
+        }
+        // a break started or ended: the dashboard shows it live, so it goes now, not with the next upload
+        // (not while the server cannot be reached: then the normal upload retries it)
+        if self.failures == 0 && now - self.last_urgent_ms >= 10_000 && self.db.has_urgent_events().unwrap_or(false) {
+            self.last_urgent_ms = now;
+            self.upload_batches();
         }
     }
 
@@ -425,8 +434,9 @@ impl Worker {
     }
 
     /// Sends what is queued: minute/event batches first (small, important), then screenshots.
-    fn upload(&mut self) {
-        let Some(id) = &self.id else { return };
+    /// Minutes and events (not screenshots). false = the server could not be reached: try again later.
+    fn upload_batches(&mut self) -> bool {
+        let Some(id) = &self.id else { return false };
         for _ in 0..20 {
             let batch = match self.db.next_batch(500) {
                 Ok(Some(b)) => b,
@@ -447,10 +457,18 @@ impl Worker {
                 }
                 Err(e) => {
                     log::warn!("batch {}: {e}", batch.id);
-                    return;
+                    return false;
                 }
             }
         }
+        true
+    }
+
+    fn upload(&mut self) {
+        if !self.upload_batches() {
+            return;
+        }
+        let Some(id) = &self.id else { return };
         match self.db.trim_shots(MAX_QUEUED_SHOTS) {
             Ok(n) if n > 0 => self.event("screenshots_dropped", serde_json::json!({ "count": n, "why": "queue full" })),
             _ => {}
