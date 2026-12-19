@@ -70,13 +70,21 @@ def _sections_html(sections: list[dict]) -> str:
     return "".join(out)
 
 
+_INVISIBLE = dict.fromkeys(map(ord, "\u200b\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\ufeff\u00a0"))
+
+
+def _env(name: str, default: str = "") -> str:
+    """A secret as typed, minus invisible direction marks that come along when copying from an Arabic page."""
+    return os.environ.get(name, default).translate(_INVISIBLE).strip()
+
+
 class Mailer:
     def __init__(self) -> None:
-        self.host = os.environ.get("SMTP_HOST", "").strip()
-        self.port = int(os.environ.get("SMTP_PORT", "587") or 587)
-        self.user = os.environ.get("SMTP_USER", "").strip()
-        self.password = os.environ.get("SMTP_PASSWORD", "")
-        self.sender = os.environ.get("SMTP_FROM", "").strip() or self.user
+        self.host = _env("SMTP_HOST").removeprefix("smtp://").removeprefix("smtps://").rstrip("/")
+        self.port = int("".join(ch for ch in _env("SMTP_PORT", "587") if ch.isdigit()) or 587)
+        self.user = _env("SMTP_USER")
+        self.password = _env("SMTP_PASSWORD")
+        self.sender = _env("SMTP_FROM") or self.user
         self.smtp: smtplib.SMTP | None = None
 
     @property
