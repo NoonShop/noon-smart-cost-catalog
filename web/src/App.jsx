@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { auth, myProfile, arrivedByInvite, navCounts } from '@api'
+import { auth, myProfile, arrivedByInvite, navCounts, getWorkHours } from '@api'
+import { setWorkCalendar } from './lib/team.js'
 import { Loading, ErrorBox, can } from './ui.jsx'
 import AuthScreen, { SetPassword } from './pages/AuthScreen.jsx'
 import Dashboard from './pages/Dashboard.jsx'
@@ -79,7 +80,11 @@ export default function App() {
   useEffect(() => {
     if (!session) { setProfile(undefined); return }
     setProfileError(null)
-    myProfile(session.user.id).then(setProfile).catch(setProfileError)
+    myProfile(session.user.id).then((p) => {
+      // the company's work calendar for the team's deadlines (a missing one keeps the default: Sat–Thu 9–5)
+      if (p?.active) getWorkHours().then(setWorkCalendar).catch(() => {})
+      setProfile(p)
+    }).catch(setProfileError)
   }, [session])
 
   if (session === undefined) return <div className="center-page"><Loading /></div>

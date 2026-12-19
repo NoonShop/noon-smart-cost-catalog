@@ -7,21 +7,31 @@ export const HOLD_REASONS = ['مستني المورد', 'مستني بضاعة �
 const SLA_HOURS = { 'سحب وإعادة إضافة': 8, 'إضافة من المستودع': 8, 'منتج جديد': 16, 'تخزين': 4, 'توريد لنون': 24, 'تحديث بيانات': 4, 'متابعة مخزون': 8, 'أخرى': 8 }
 export const slaHours = (type) => SLA_HOURS[type] || 8
 
-// work days: every day but Friday, 9:00–17:00 (local time)
-const START = 9; const END = 17
-const isWorkDay = (d) => d.getDay() !== 5
+// the company's work calendar (database 0082, «مواعيد الشغل»), same as the server's deadlines; until it loads:
+// every day but Friday, 9:00–17:00 (local time)
+let CAL = { days: [0, 1, 2, 3, 4, 6], start: [9, 0], end: [17, 0] }
+const hm = (t) => String(t).split(':').map(Number)
+/** called once the site has the company calendar ({days: [0 = Sunday …], start: 'HH:MM', end: 'HH:MM'}) */
+export function setWorkCalendar(w) {
+  if (!w || !Array.isArray(w.days) || !w.days.length) return
+  CAL = { days: w.days.map(Number), start: hm(w.start), end: hm(w.end) }
+}
+export const workCalendar = () => CAL
+const isWorkDay = (d) => CAL.days.includes(d.getDay())
+const atStart = (d) => d.setHours(CAL.start[0], CAL.start[1], 0, 0)
+const atEnd = (d) => d.setHours(CAL.end[0], CAL.end[1], 0, 0)
 export function addWorkHours(fromMs, hours) {
   let left = hours * 3600e3
   const d = new Date(fromMs)
   for (let guard = 0; guard < 400 && left > 0; guard++) {
-    const dayStart = new Date(d); dayStart.setHours(START, 0, 0, 0)
-    const dayEnd = new Date(d); dayEnd.setHours(END, 0, 0, 0)
-    if (!isWorkDay(d) || d >= dayEnd) { d.setDate(d.getDate() + 1); d.setHours(START, 0, 0, 0); continue }
+    const dayStart = new Date(d); atStart(dayStart)
+    const dayEnd = new Date(d); atEnd(dayEnd)
+    if (!isWorkDay(d) || d >= dayEnd) { d.setDate(d.getDate() + 1); atStart(d); continue }
     if (d < dayStart) d.setTime(dayStart.getTime())
     const room = dayEnd - d
     if (left <= room) return d.getTime() + left
     left -= room
-    d.setDate(d.getDate() + 1); d.setHours(START, 0, 0, 0)
+    d.setDate(d.getDate() + 1); atStart(d)
   }
   return d.getTime()
 }
@@ -30,9 +40,9 @@ export function addWorkHours(fromMs, hours) {
 export const isScheduled = (t) => !!t.send_at && Date.parse(t.send_at) > Date.now()
 const startOf = (t) => Date.parse(t.send_at || t.created_at)
 
-// next work day (not Friday) at 9:00, skipping today
+// next work day at the start of work, skipping today
 export function nextWorkMorning(fromMs = Date.now(), skip = 1) {
-  const d = new Date(fromMs); d.setHours(START, 0, 0, 0)
+  const d = new Date(fromMs); atStart(d)
   let left = skip
   while (left > 0) { d.setDate(d.getDate() + 1); if (isWorkDay(d)) left-- }
   return d.getTime()

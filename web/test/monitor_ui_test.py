@@ -130,18 +130,23 @@ with sync_playwright() as pw:
     check(dl.value.suggested_filename == "raqeeb-logs-3.txt", "log download")
     p.screenshot(path=f"{OUT}/m15_device_health.png", full_page=True)
 
-    # الموظفين والأقسام
+    # الموظفين = الفريق (0082): no separate employee form; follow someone from the team
     p.goto(URL + "#/monitor/people"); p.wait_for_selector(".mon-people")
-    p.click("button:has-text('+ موظف')"); p.fill(".mon-form input[required]", "موظف جديد")
-    p.click(".mon-form button.btn-primary"); p.wait_for_selector("td:has-text('موظف جديد')")
+    check(p.locator("button:has-text('+ موظف')").count() == 0 and p.locator("button:has-text('+ قسم')").count() == 0, "no separate employees / departments")
+    check(p.locator(".mon-people td.strong:has-text('Osama')").count() == 0, "only the followed by default")
+    p.click(".chip:has-text('الفريق كله')"); p.wait_for_selector(".mon-people td.strong:has-text('Osama')")
+    p.click("tr:has-text('Osama') button:has-text('تعديل')"); p.check(".mon-form input[type=checkbox]")
+    p.click(".mon-form button.btn-primary"); p.wait_for_selector("tr:has-text('Osama'):not(.dim)")
+    check(p.locator("button:has-text('تعديل الأقسام')").count() == 1, "sections are edited in the team settings")
     p.screenshot(path=f"{OUT}/m07_people.png", full_page=True)
 
     # الإعدادات
     p.goto(URL + "#/monitor/policies"); p.wait_for_selector(".mon-policy")
     p.locator(".mon-policy input[type=number]").first.fill("240")
     p.click("button:has-text('حفظ')"); p.wait_for_selector(".alert-ok")
-    p.click(".chip:has-text('قسم: المخزن')"); p.wait_for_selector(".mon-inherited")
-    check(p.locator(".mon-policy-on input:checked").count() == 1, "group overrides one setting")
+    check(p.locator("optgroup[label='قسم']").count() == 0, "no department level")
+    p.click(".chip:has-text('محمود فتحي')"); p.wait_for_selector(".mon-inherited")
+    check(p.locator(".mon-policy-on input:checked").count() == 1, "an employee overrides one setting")
     check(p.locator(".mon-policy:has-text('ابدأ استراحة')").count() == 1 and p.locator(".mon-policy:has-text('كنت فين؟')").count() == 1, "break settings")
     p.screenshot(path=f"{OUT}/m08_policies.png", full_page=True)
 

@@ -452,7 +452,7 @@ function Apps({ from: f0, to: t0, employeeId }) {
   const extra = (
     <select className="input" value={employeeId || ''} onChange={(e) => nav(from, to, e.target.value)} aria-label="الموظف">
       <option value="">كل الموظفين</option>
-      {(emps.data || []).map((e) => <option key={e.id} value={e.id}>{e.full_name}</option>)}
+      {(emps.data || []).filter((e) => e.active).map((e) => <option key={e.id} value={e.id}>{e.full_name}</option>)}
     </select>
   )
   return (

@@ -1,4 +1,4 @@
-// «متابعة الأجهزة» — the managing tabs: devices, employees & groups, settings (policies), updates, audit log.
+// «متابعة الأجهزة» — the managing tabs: devices, employees (the team), settings (policies), updates, audit log.
 import { Fragment, useEffect, useState } from 'react'
 import { monitor } from '@api'
 import { useLoad, Loading, ErrorBox, Empty, Notice, go } from '../../ui.jsx'
@@ -13,6 +13,9 @@ export default function MonitorAdmin({ tab, id, access }) {
   if (tab === 'releases') return <Releases />
   return <Audit />
 }
+
+/** whom a PC can be given to: the followed, anyone on the team with a working account, and whoever has it now */
+const pickable = (employees, current = null) => employees.filter((e) => e.active || e.user_active || e.id === current)
 
 /** run one write with busy / error / done state */
 function useAction() {
@@ -94,7 +97,7 @@ function Enroll({ employees }) {
       <div className="row-gap">
         <select value={emp} onChange={(e) => setEmp(e.target.value)} aria-label="الموظف">
           <option value="">الموظف (ممكن تحدده بعدين)</option>
-          {employees.filter((e) => e.active).map((e) => <option key={e.id} value={e.id}>{e.full_name}</option>)}
+          {pickable(employees).map((e) => <option key={e.id} value={e.id}>{e.full_name}{e.active ? '' : ' (هيبقى متابَع)'}</option>)}
         </select>
         <select value={ring} onChange={(e) => setRing(e.target.value)} aria-label="مجموعة التحديث">
           <option value="stable">تحديثات عادية</option>
@@ -234,7 +237,7 @@ function DeviceDetail({ device, employees, manage, onChanged }) {
   const [emp, setEmp] = useState(device.employee_id || '')
   const [ring, setRing] = useState(device.ring)
   const a = useAction()
-  const active = employees.filter((e) => e.active)
+  const active = pickable(employees, device.employee_id)
   async function save(status = device.status) {
     if (status === 'revoked' && !window.confirm(`إيقاف الجهاز ${device.hostname}؟ البرنامج هيتمنع يبعت أي بيانات لحد ما تشغّله تاني.`)) return
     const ok = await a.run(() => monitor.setDevice(device.id, emp ? Number(emp) : null, ring, status))
@@ -343,7 +346,7 @@ function WinUser({ device, u, employees, manage, onChanged }) {
           <span className="row-gap">
             <select value={emp} onChange={(e) => setEmp(e.target.value)} aria-label="الموظف">
               <option value="">الموظف الأساسي للجهاز</option>
-              {employees.map((e) => <option key={e.id} value={e.id}>{e.full_name}</option>)}
+              {pickable(employees, u.employee_id).map((e) => <option key={e.id} value={e.id}>{e.full_name}</option>)}
             </select>
             <button className="btn btn-sm" disabled={a.busy || String(emp) === String(u.employee_id || '')}
               onClick={async () => { if (await a.run(() => monitor.setDeviceUser(device.id, u.win_sid, emp ? Number(emp) : null)) !== undefined) onChanged() }}>حفظ</button>
@@ -355,31 +358,50 @@ function WinUser({ device, u, employees, manage, onChanged }) {
   )
 }
 
-// ================================================================ الموظفين والأقسام
+// ================================================================ الموظفين (= الفريق)
+// The names and sections come from the team («الإعدادات ← أقسام الفريق»); here only who is followed, the consent
+// form and notes. Someone becomes «متابَع» by themselves when a PC is given to them.
 function People() {
   const emps = useLoad(() => monitor.employees(), [])
   const groups = useLoad(() => monitor.groups(), [])
-  const people = useLoad(() => monitor.people(), [])
-  const [edit, setEdit] = useState(null)   // employee being edited, or {} for a new one
-  const [gEdit, setGEdit] = useState(null)
-  const reload = () => { emps.reload(); groups.reload() }
-  if (emps.error || groups.error) return <ErrorBox error={emps.error || groups.error} onRetry={reload} />
+  const [edit, setEdit] = useState(null)
+  const [show, setShow] = useState('followed')
+  if (emps.error || groups.error) return <ErrorBox error={emps.error || groups.error} onRetry={() => { emps.reload(); groups.reload() }} />
   if (!emps.data || !groups.data) return <Loading />
-  const gName = Object.fromEntries(groups.data.map((g) => [g.id, g.name]))
+  const rows = emps.data.filter((e) => show === 'all' || e.active)
+  const followed = emps.data.filter((e) => e.active).length
   return (
     <div className="grid-2 mon-people">
       <div className="card">
-        <div className="mon-card-title"><h2>الأقسام</h2><button className="btn btn-sm" onClick={() => setGEdit({ supervisors: [], active: true })}>+ قسم</button></div>
-        <p className="muted small">المشرف على قسم بيشوف موظفي القسم ده بس (لو عنده صلاحية «يتابع موظفي الأقسام اللي هو مشرف عليها»).</p>
-        {gEdit && <GroupForm g={gEdit} people={people.data || []} onDone={(saved) => { setGEdit(null); if (saved) reload() }} />}
-        {!groups.data.length ? <Empty>مفيش أقسام.</Empty> : (
+        <div className="mon-card-title">
+          <h2>الموظفين</h2>
+          <div className="chips">
+            <button className={show === 'followed' ? 'chip active' : 'chip'} onClick={() => setShow('followed')}>المتابَعين ({followed})</button>
+            <button className={show === 'all' ? 'chip active' : 'chip'} onClick={() => setShow('all')}>الفريق كله ({emps.data.length})</button>
+          </div>
+        </div>
+        <p className="muted small">
+          الموظفين هم نفس فريق البرنامج: الاسم والقسم بيتعدّلوا من «الإعدادات ← أقسام الفريق». الموظف بيبقى «متابَع» لوحده أول ما جهاز يتربط بيه.
+        </p>
+        {edit && <EmployeeForm key={edit.id} e={edit} onDone={(saved) => { setEdit(null); if (saved) emps.reload() }} />}
+        {!rows.length ? <Empty>{show === 'all' ? 'لسه مفيش حد في الفريق.' : 'لسه مفيش حد متابَع — اعمل كود تسطيب لموظف من «الأجهزة».'}</Empty> : (
           <table className="table table-compact">
+            <thead><tr><th>الاسم</th><th>القسم</th><th>أجهزة</th><th>الموافقة</th><th /></tr></thead>
             <tbody>
-              {groups.data.map((g) => (
-                <tr key={g.id} className="row-link" onClick={() => setGEdit(g)}>
-                  <td className="strong">{g.name} {!g.active && <span className="badge badge-muted">موقوف</span>}</td>
-                  <td className="small muted">{g.supervisors.map((s) => people.data?.find((p) => p.id === s)?.name || '…').join('، ') || 'من غير مشرف'}</td>
-                  <td>{emps.data.filter((e) => e.group_id === g.id && e.active).length} موظف</td>
+              {rows.map((e) => (
+                <tr key={e.id} className={e.active ? '' : 'dim'}>
+                  <td className="strong">
+                    {e.full_name}
+                    {!e.active && <span className="badge badge-muted">مش متابَع</span>}
+                    {!e.user_active && <span className="badge badge-muted" title="حسابه موقوف في البرنامج">حساب موقوف</span>}
+                  </td>
+                  <td className="small">{e.group || '—'}</td>
+                  <td>{e.devices}</td>
+                  <td>{e.consent_at ? <span className="badge badge-ok" title="وقّع إقرار المتابعة">{e.consent_at}</span> : e.active ? <span className="badge badge-warn">مفيش</span> : '—'}</td>
+                  <td className="row-gap">
+                    <button className="btn btn-link btn-sm" onClick={() => setEdit(e)}>تعديل</button>
+                    {e.active && <button className="btn btn-link btn-sm" onClick={() => go(`monitor/day/${e.id}?d=${cairoToday()}`)}>يومه</button>}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -387,24 +409,24 @@ function People() {
         )}
       </div>
       <div className="card">
-        <div className="mon-card-title"><h2>الموظفين</h2><button className="btn btn-sm" onClick={() => setEdit({ active: true })}>+ موظف</button></div>
-        {edit && <EmployeeForm e={edit} groups={groups.data} people={people.data || []} onDone={(saved) => { setEdit(null); if (saved) reload() }} />}
-        {!emps.data.length ? <Empty>لسه مفيش موظفين.</Empty> : (
+        <div className="mon-card-title"><h2>الأقسام</h2><button className="btn btn-sm" onClick={() => go('settings/team')}>تعديل الأقسام</button></div>
+        <p className="muted small">
+          الأقسام هي أقسام الفريق نفسها. المشرف على قسم بيشوف متابعة أعضاء القسم ده بس (ومش بيشوف نفسه)،
+          لو معاه صلاحية «يتابع موظفي الأقسام اللي هو مشرف عليها» من «المستخدمون والصلاحيات».
+        </p>
+        {!groups.data.length ? <Empty>مفيش أقسام.</Empty> : (
           <table className="table table-compact">
-            <thead><tr><th>الاسم</th><th>القسم</th><th>أجهزة</th><th>الموافقة</th><th /></tr></thead>
             <tbody>
-              {emps.data.map((e) => (
-                <tr key={e.id} className={e.active ? '' : 'dim'}>
-                  <td className="strong">{e.full_name}{e.code && <span className="muted small"> · {e.code}</span>}</td>
-                  <td>{gName[e.group_id] || '—'}</td>
-                  <td>{e.devices}</td>
-                  <td>{e.consent_at ? <span className="badge badge-ok" title="وقّع إقرار المتابعة">{e.consent_at}</span> : <span className="badge badge-warn">مفيش</span>}</td>
-                  <td className="row-gap">
-                    <button className="btn btn-link btn-sm" onClick={() => setEdit(e)}>تعديل</button>
-                    <button className="btn btn-link btn-sm" onClick={() => go(`monitor/day/${e.id}?d=${cairoToday()}`)}>يومه</button>
-                  </td>
-                </tr>
-              ))}
+              {groups.data.map((g) => {
+                const sup = g.supervisors.map((s) => emps.data.find((e) => e.profile_id === s)?.full_name || '…').join('، ')
+                return (
+                  <tr key={g.id} className={g.active ? '' : 'dim'}>
+                    <td className="strong">{g.name} {!g.active && <span className="badge badge-muted">موقوف</span>}</td>
+                    <td className="small muted">{sup || 'من غير مشرف'}</td>
+                    <td>{g.members} عضو</td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         )}
@@ -413,64 +435,18 @@ function People() {
   )
 }
 
-function GroupForm({ g, people, onDone }) {
-  const [name, setName] = useState(g.name || '')
-  const [sup, setSup] = useState(g.supervisors || [])
-  const [active, setActive] = useState(g.active ?? true)
-  const a = useAction()
-  const toggle = (id) => setSup((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))
-  return (
-    <form className="mon-form" onSubmit={async (ev) => { ev.preventDefault(); if (await a.run(() => monitor.saveGroup(g.id || null, name, sup, active)) !== undefined) onDone(true) }}>
-      <label className="field">اسم القسم <input value={name} onChange={(e) => setName(e.target.value)} required minLength={2} /></label>
-      <div className="field">المشرفين
-        <div className="mon-checks">
-          {people.map((p) => (
-            <label key={p.id} title={p.can_view_group || p.role === 'admin' ? '' : 'محتاج صلاحية متابعة الأقسام علشان يشوف حاجة'}>
-              <input type="checkbox" checked={sup.includes(p.id)} onChange={() => toggle(p.id)} /> {p.name}
-              {!p.can_view_group && p.role !== 'admin' && <span className="badge badge-muted">من غير صلاحية</span>}
-            </label>
-          ))}
-        </div>
-      </div>
-      {g.id && <label className="mon-inline"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> القسم شغّال</label>}
-      <ActionMsg a={a} />
-      <div className="row-gap">
-        <button className="btn btn-primary btn-sm" disabled={a.busy}>حفظ</button>
-        <button type="button" className="btn btn-sm btn-ghost" onClick={() => onDone(false)}>إلغاء</button>
-      </div>
-    </form>
-  )
-}
-
-function EmployeeForm({ e, groups, people, onDone }) {
-  const [v, setV] = useState({ full_name: '', code: '', group_id: '', profile_id: '', consent_at: '', notes: '', active: true, ...e })
+function EmployeeForm({ e, onDone }) {
+  const [v, setV] = useState({ consent_at: e.consent_at || '', notes: e.notes || '', active: e.active })
   const a = useAction()
   const set = (k) => (ev) => setV((x) => ({ ...x, [k]: ev.target.type === 'checkbox' ? ev.target.checked : ev.target.value }))
   return (
-    <form className="mon-form" onSubmit={async (ev) => { ev.preventDefault(); if (await a.run(() => monitor.saveEmployee(e.id || null, { ...v, group_id: v.group_id ? Number(v.group_id) : null })) !== undefined) onDone(true) }}>
+    <form className="mon-form" onSubmit={async (ev) => { ev.preventDefault(); if (await a.run(() => monitor.setEmployee(e.id, v)) !== undefined) onDone(true) }}>
+      <div className="strong">{e.full_name}{e.group && <span className="muted small"> · {e.group}</span>}</div>
+      <label className="mon-inline"><input type="checkbox" checked={v.active} onChange={set('active')} /> متابَع (لو شلت العلامة مش هيظهر في المتابعة الحية والحضور والتقارير)</label>
       <div className="field-row">
-        <label className="field">الاسم <input value={v.full_name} onChange={set('full_name')} required minLength={2} maxLength={100} /></label>
-        <label className="field">كود الموظف <input value={v.code || ''} onChange={set('code')} dir="ltr" /></label>
+        <label className="field">تاريخ توقيع إقرار المتابعة <input type="date" value={v.consent_at} onChange={set('consent_at')} /></label>
+        <label className="field">ملاحظات <input value={v.notes} onChange={set('notes')} maxLength={500} /></label>
       </div>
-      <div className="field-row">
-        <label className="field">القسم
-          <select value={v.group_id || ''} onChange={set('group_id')}>
-            <option value="">— من غير —</option>
-            {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-          </select>
-        </label>
-        <label className="field">حسابه على الموقع (لو عنده)
-          <select value={v.profile_id || ''} onChange={set('profile_id')}>
-            <option value="">— مفيش —</option>
-            {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-        </label>
-      </div>
-      <div className="field-row">
-        <label className="field">تاريخ توقيع إقرار المتابعة <input type="date" value={v.consent_at || ''} onChange={set('consent_at')} /></label>
-        <label className="field">ملاحظات <input value={v.notes || ''} onChange={set('notes')} /></label>
-      </div>
-      {e.id && <label className="mon-inline"><input type="checkbox" checked={v.active} onChange={set('active')} /> موظف حالي (لو شلت العلامة مش هيظهر في الحضور)</label>}
       <ActionMsg a={a} />
       <div className="row-gap">
         <button className="btn btn-primary btn-sm" disabled={a.busy}>حفظ</button>
@@ -506,18 +482,16 @@ const KEYS = [
 
 function Policies() {
   const pol = useLoad(() => monitor.policies(), [])
-  const groups = useLoad(() => monitor.groups(), [])
   const emps = useLoad(() => monitor.employees(), [])
   const [level, setLevel] = useState('company:')
   if (pol.error) return <ErrorBox error={pol.error} onRetry={pol.reload} />
-  if (!pol.data || !groups.data || !emps.data) return <Loading />
+  if (!pol.data || !emps.data) return <Loading />
   const company = pol.data.levels.find((l) => l.scope === 'company')?.settings || {}
   const [scope, target] = level.split(':')
   const stored = scope === 'company' ? company
-    : pol.data.levels.find((l) => l.scope === scope && String(scope === 'group' ? l.group_id : l.employee_id) === target)?.settings || {}
-  const overrides = pol.data.levels.filter((l) => l.scope !== 'company')
-  const nameOf = (l) => (l.scope === 'group' ? `قسم: ${groups.data.find((g) => g.id === l.group_id)?.name || l.group_id}`
-    : `موظف: ${emps.data.find((e) => e.id === l.employee_id)?.full_name || l.employee_id}`)
+    : pol.data.levels.find((l) => l.scope === 'employee' && String(l.employee_id) === target)?.settings || {}
+  const overrides = pol.data.levels.filter((l) => l.scope === 'employee')
+  const nameOf = (l) => emps.data.find((e) => e.id === l.employee_id)?.full_name || l.employee_id
   return (
     <>
       <div className="card">
@@ -525,16 +499,18 @@ function Policies() {
           <label className="field mon-level">الإعدادات لـ
             <select value={level} onChange={(e) => setLevel(e.target.value)}>
               <option value="company:">الشركة كلها (الأساس)</option>
-              <optgroup label="قسم">{groups.data.map((g) => <option key={g.id} value={`group:${g.id}`}>{g.name}</option>)}</optgroup>
               <optgroup label="موظف">{emps.data.filter((e) => e.active).map((e) => <option key={e.id} value={`employee:${e.id}`}>{e.full_name}</option>)}</optgroup>
             </select>
           </label>
         </div>
-        <p className="muted small">الترتيب: الشركة ← القسم ← الموظف. أي إعداد مش متغيّر في القسم أو الموظف بياخد قيمة اللي فوقه. الأجهزة بتستلم التغيير في خلال دقايق من غير ما حد يلمسها.</p>
+        <p className="muted small">
+          الترتيب: الشركة ← الموظف. أي إعداد مش متغيّر للموظف بياخد قيمة الشركة. الأجهزة بتستلم التغيير في خلال دقايق من غير ما حد يلمسها.
+          أيام ومواعيد الشغل بتاعة الشركة هي نفسها اللي مهام الفريق بتحسب بيها المواعيد النهائية — لو اتغيرت هنا بتتغير هناك.
+        </p>
         {overrides.length > 0 && (
           <div className="chips">
             {overrides.map((l) => {
-              const k = `${l.scope}:${l.scope === 'group' ? l.group_id : l.employee_id}`
+              const k = `employee:${l.employee_id}`
               return <button key={k} className={level === k ? 'chip active' : 'chip'} onClick={() => setLevel(k)}>{nameOf(l)} ({Object.keys(l.settings).length})</button>
             })}
           </div>

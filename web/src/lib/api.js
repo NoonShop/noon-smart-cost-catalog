@@ -267,6 +267,11 @@ export async function teamItemsSend({ section, rows, to = null, urgent = false, 
 export async function teamItemAction(ids, action, body = null, to = null, data = null) {
   return check(await sb.rpc('team_item_action', { p_ids: ids, p_action: action, p_body: body, p_to: to, p_data: data }))
 }
+/** the company's work calendar {days: [0 = Sunday …], start, end} — team deadlines and monitoring (0082) */
+export async function getWorkHours() { return check(await sb.rpc('work_hours')) }
+export async function setWorkHours(days, start, end) {
+  return check(await sb.rpc('work_hours_set', { p_days: days, p_start: start, p_end: end }))
+}
 export async function teamSectionSave({ id = null, name, sla, active, auto, steps = null, reasons = null }) {
   return check(await sb.rpc('team_section_save', { p_id: id, p_name: name, p_sla: sla, p_active: active, p_auto: auto, p_steps: steps, p_reasons: reasons }))
 }
@@ -615,16 +620,13 @@ export const monitor = {
   device: (id) => rpc('monitor_device_detail', { p_device: id }),
   employees: () => rpc('monitor_employees'),
   groups: () => rpc('monitor_groups'),
-  people: () => rpc('monitor_people'),
   policies: (employeeId = null) => rpc('monitor_policies', { p_employee_id: employeeId }),
   releases: () => rpc('monitor_releases'),
   audit: (before = null, limit = 100) => rpc('monitor_audit', { p_before: before, p_limit: limit }),
   enrollCodes: () => rpc('monitor_enroll_codes'),
-  saveGroup: (id, name, supervisors = [], active = true) =>
-    rpc('monitor_group_save', { p_id: id, p_name: name, p_supervisors: supervisors, p_active: active }),
-  saveEmployee: (id, e) => rpc('monitor_employee_save', {
-    p_id: id, p_full_name: e.full_name, p_group_id: e.group_id || null, p_code: e.code || null, p_profile_id: e.profile_id || null,
-    p_active: e.active ?? true, p_consent_at: e.consent_at || null, p_notes: e.notes || null,
+  /** monitoring's own part of a team member (0082): followed or not, the consent form, notes */
+  setEmployee: (id, e) => rpc('monitor_employee_set', {
+    p_id: id, p_active: e.active ?? true, p_consent_at: e.consent_at || null, p_notes: e.notes || null,
   }),
   createEnrollCode: (employeeId, ring = 'stable', hours = 48) =>
     rpc('monitor_enroll_code_create', { p_employee_id: employeeId || null, p_ring: ring, p_hours: hours }),

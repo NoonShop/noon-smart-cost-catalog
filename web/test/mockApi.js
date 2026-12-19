@@ -78,6 +78,10 @@ export const auth = {
   updatePassword: () => delay(),
 }
 export const myProfile = () => delay(me)
+// the company's work calendar (database 0082): team deadlines and monitoring
+const workHours = { days: [0, 1, 2, 3, 4, 6], start: '09:00', end: '17:00' }
+export const getWorkHours = () => delay(workHours)
+export const setWorkHours = (days, start, end) => { Object.assign(workHours, { days: [...new Set(days)].sort(), start, end }); return delay(workHours) }
 
 export const dashboardStats = () => delay({
   total_products: products.length, with_cost: products.filter((p) => p.unit_price !== null).length,
@@ -1481,14 +1485,16 @@ export const productsCheckAll = () => productsCheck(products.map((p) => p.sku)).
 const mon = (() => {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date())
   const at = (d, hhmm) => new Date(`${d}T${hhmm}:00+02:00`).toISOString()
-  const groups = [{ id: 1, name: 'خدمة العملاء', active: true, supervisors: ['u-1'] }, { id: 2, name: 'المخزن', active: true, supervisors: [] }]
+  // the departments are the team's sections; the employees are the team (database 0082)
+  const groups = [{ id: 1, name: 'خدمة العملاء', active: true, supervisors: ['u-1'], members: 5 }, { id: 2, name: 'المخزن', active: true, supervisors: [], members: 2 }]
   const names = ['أحمد علي', 'منى حسن', 'كريم سامي', 'سارة يوسف', 'محمود فتحي', 'نهى عادل']
-  const employees = names.map((n, i) => ({ id: i + 1, full_name: n, code: `E-0${i + 1}`, group_id: i < 4 ? 1 : 2, group: i < 4 ? 'خدمة العملاء' : 'المخزن', profile_id: null, active: true, consent_at: i === 5 ? null : '2026-12-01', notes: null, devices: i === 5 ? 0 : 1 }))
+  const employees = names.map((n, i) => ({ id: i + 1, full_name: n, group_id: i < 4 ? 1 : 2, group: i < 4 ? 'خدمة العملاء' : 'المخزن', profile_id: `p-${i + 1}`, role: 'editor', user_active: true, active: true, consent_at: i === 5 ? null : '2026-12-01', notes: null, devices: i === 5 ? 0 : 1 }))
+  employees.push({ id: 7, full_name: 'Osama', group_id: 1, group: 'خدمة العملاء', profile_id: 'u-1', role: 'admin', user_active: true, active: false, consent_at: null, notes: null, devices: 0 })
   const states = ['active', 'active', 'idle', 'suspicious', 'offline', 'no_device']
   const apps = [['EXCEL.EXE', 'تقرير المبيعات.xlsx'], ['chrome.exe', 'Noon Seller Center'], ['WhatsApp.exe', 'WhatsApp'], ['explorer.exe', ''], [null, null], [null, null]]
   const summary = (i) => (i >= 4 ? { first: null, last: null, work: 0, idle: 0, locked: 0, suspicious: 0, online: 0, activity: null }
     : { first: at(today, `09:${String(5 + i * 9).padStart(2, '0')}`), last: new Date().toISOString(), work: 260 - i * 40, idle: 20 + i * 9, locked: 12, suspicious: i === 3 ? 47 : 0, online: 300, activity: 78 - i * 11 })
-  const live = employees.map((e, i) => ({
+  const live = employees.filter((e) => e.active).map((e, i) => ({
     id: e.id, name: e.full_name, group: e.group, group_id: e.group_id, device: i < 5 ? `PC-0${i + 1}` : null, device_id: `d-${i + 1}`, agent_version: '1.0.0',
     online: i < 4, last_seen: i < 4 ? new Date().toISOString() : at(today, '08:10'), state: states[i], app: apps[i][0], title: apps[i][1], today: summary(i), last_shot: null,
     on_break: null,
@@ -1519,15 +1525,15 @@ const mon = (() => {
     health_7d: i === 4 ? null : { mem_avg: 17.9 + i, mem_max: i === 3 ? 84 : 21 + i, cpu_avg: i === 3 ? 2.4 : 0.4, cpu_max: i === 3 ? 6.5 : 1.2 },
     users: [{ win_sid: `S-1-5-21-1000-${i}`, win_name: `PC-0${i + 1}\\user`, employee_id: null, last_seen: '2026-12-16T08:00:00Z' }],
   }))
-  const levels = [{ scope: 'company', group_id: null, employee_id: null, updated_at: '2026-12-10T08:00:00Z', settings: {
+  const levels = [{ scope: 'company', employee_id: null, updated_at: '2026-12-10T08:00:00Z', settings: {
     screenshots_per_hour: 6, screenshot_max_width: 1280, screenshot_quality: 60, screenshot_blur: false, screenshots_outside_hours: false, idle_after_seconds: 180,
     track_titles: true, heartbeat_seconds: 60, upload_seconds: 300, work_days: [0, 1, 2, 3, 4, 6], work_start: '09:00', work_end: '17:00', timezone: 'Africa/Cairo', tray_icon: true, screenshot_keep_days: 90,
     break_button: true, break_max_minutes: 60, ask_away: true, ask_away_minutes: 10 } },
-  { scope: 'group', group_id: 2, employee_id: null, updated_at: '2026-12-11T08:00:00Z', settings: { screenshots_per_hour: 2 } }]
+  { scope: 'employee', employee_id: 5, updated_at: '2026-12-11T08:00:00Z', settings: { screenshots_per_hour: 2 } }]
   const releases = [{ version: '1.0.1', ring: 'pilot', rollout_percent: 100, yanked: false, notes: 'تحسين استهلاك الذاكرة', created_at: '2026-12-15T10:00:00Z', size: 6291456, devices: 1 },
     { version: '1.0.0', ring: 'stable', rollout_percent: 100, yanked: false, notes: null, created_at: '2026-12-10T10:00:00Z', size: 6188000, devices: 4 }]
   const audit = [{ id: 3, at: '2026-12-16T09:40:00Z', actor: 'Osama', action: 'screenshot_viewed', target: shots[0].id, detail: { employee_id: 4, taken_at: shots[0].at } },
-    { id: 2, at: '2026-12-15T09:00:00Z', actor: 'Osama', action: 'policy_set', target: 'group:2', detail: { screenshots_per_hour: 2 } },
+    { id: 2, at: '2026-12-15T09:00:00Z', actor: 'Osama', action: 'policy_set', target: 'employee:5', detail: { screenshots_per_hour: 2 } },
     { id: 1, at: '2026-12-10T08:00:00Z', actor: null, action: 'device_enrolled', target: 'd-1', detail: { hostname: 'PC-01' } }]
   const A = (id, kind, label, severity, employee_id, device, title, extra = {}) => ({ id, kind, label, severity, employee_id, employee: names[employee_id - 1],
     group: employees[employee_id - 1].group, device_id: `d-${employee_id}`, device, day: today, started_at: at(today, '11:10'), ended_at: at(today, '11:57'),
@@ -1574,7 +1580,7 @@ export const monitor = {
     const out = []
     for (let d = new Date(`${from}T12:00:00Z`); d <= new Date(`${to}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 1)) {
       const day = d.toISOString().slice(0, 10); const wd = d.getUTCDay() !== 5
-      mon.employees.forEach((e, i) => {
+      mon.employees.filter((e) => e.active).forEach((e, i) => {
         const absent = wd && (i === 5 || (i === 4 && d.getUTCDate() % 3 === 0))
         const s = !wd || absent ? null : mon.live[Math.min(i, 3)].today
         out.push({ employee_id: e.id, name: e.full_name, group: e.group, day, work_day: wd, shift_start: '09:00', shift_end: '17:00',
@@ -1626,28 +1632,19 @@ export const monitor = {
     'collector-1.log': '2026-12-16 09:00:03 INFO  collector 1.0.1 started in session 1\n' } }),
   employees: () => delay(mon.employees),
   groups: () => delay(mon.groups),
-  people: () => delay(users.map((u) => ({ id: u.id, name: u.full_name, role: u.role, can_view_group: u.role === 'admin' }))),
-  policies: () => delay({ levels: mon.levels, effective: null }),
+  policies: () => delay({ levels: mon.levels.map((l) => (l.scope === 'company' ? { ...l, settings: { ...l.settings, work_days: workHours.days, work_start: workHours.start, work_end: workHours.end } } : l)), effective: null }),
   releases: () => delay(mon.releases),
   audit: () => delay(mon.audit),
   enrollCodes: () => delay([{ id: 1, employee: 'أحمد علي', created_at: '2026-12-10T08:00:00Z', expires_at: '2026-12-12T08:00:00Z', used_at: '2026-12-10T08:05:00Z', device: 'PC-01', ring: 'pilot' }]),
-  saveGroup: (id, name, supervisors, active) => {
-    if (id) Object.assign(mon.groups.find((g) => g.id === id), { name, supervisors, active })
-    else mon.groups.push({ id: mon.groups.length + 1, name, supervisors, active: true })
-    return delay(id || mon.groups.length)
-  },
-  saveEmployee: (id, e) => {
-    if (id) Object.assign(mon.employees.find((x) => x.id === id), e)
-    else mon.employees.push({ ...e, id: mon.employees.length + 1, devices: 0 })
-    return delay(id || mon.employees.length)
-  },
+  setEmployee: (id, e) => { Object.assign(mon.employees.find((x) => x.id === id), e); return delay(null) },
   createEnrollCode: () => delay({ code: 'K7M2P-QX9RT', expires_at: new Date(Date.now() + 48 * 3600e3).toISOString() }),
   setDevice: (id, emp, ring, status) => { Object.assign(mon.devices.find((d) => d.id === id), { employee_id: emp, ring, status }); return delay(null) },
   setDeviceUser: () => delay(null),
   setPolicy: (scope, target, settings) => {
-    const l = mon.levels.find((x) => x.scope === scope && (scope === 'company' || (x.group_id ?? x.employee_id) === target))
+    const l = mon.levels.find((x) => x.scope === scope && (scope === 'company' || x.employee_id === target))
     if (l) l.settings = settings
-    else mon.levels.push({ scope, group_id: scope === 'group' ? target : null, employee_id: scope === 'employee' ? target : null, settings })
+    else mon.levels.push({ scope, employee_id: target, settings })
+    if (scope === 'company') Object.assign(workHours, { days: settings.work_days, start: settings.work_start, end: settings.work_end })
     return delay(settings)
   },
   setRelease: (v, ring, rollout, yanked) => { Object.assign(mon.releases.find((r) => r.version === v), { ring, rollout_percent: rollout, yanked }); return delay(null) },

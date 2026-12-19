@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { teamSectionsInfo, teamSectionSave, teamSectionMember, teamSetAway } from '@api'
+import { teamSectionsInfo, teamSectionSave, teamSectionMember, teamSetAway, getWorkHours, setWorkHours } from '@api'
+import { setWorkCalendar } from '../lib/team.js'
 import { useLoad, Loading, ErrorBox, Notice } from '../ui.jsx'
 import { errorText } from '../lib/format.js'
 import { CHECK_LABEL } from '../lib/work.js'
@@ -24,6 +25,8 @@ export default function TeamSections() {
     <div className="team-sections">
       <p className="muted">كل قسم ليه موظفين ومشرفين. القسم اللي مفيهوش موظفين محددين، أي حد معاه صلاحية «يستلم مهام» يقدر يشتغل فيه. المشرف يوزّع ويراجع ويعتمد بنود قسمه، والمدير بيعمل كده في كل الأقسام.</p>
       {msg && <Notice tone={msg.ok ? 'ok' : 'bad'}>{msg.text}</Notice>}
+
+      <WorkHours manager={m} onDone={(t) => setMsg({ ok: true, text: t })} onFail={fail} />
 
       <section className="card">
         <h3>الفريق</h3>
@@ -120,6 +123,47 @@ function SectionCard({ s, team, manager, open, onToggle, onDone, onFail }) {
           )}
         </div>
       )}
+    </section>
+  )
+}
+
+// ---------------------------------------------------------------- مواعيد الشغل
+const WEEK = [[6, 'السبت'], [0, 'الأحد'], [1, 'الاتنين'], [2, 'التلات'], [3, 'الأربع'], [4, 'الخميس'], [5, 'الجمعة']]
+
+// one calendar for the company: the sections' deadlines (work hours), the reminders and «رقيب» use it
+function WorkHours({ manager, onDone, onFail }) {
+  const cal = useLoad(() => getWorkHours(), [])
+  const [v, setV] = useState(null)
+  const [busy, setBusy] = useState(false)
+  if (cal.error) return <ErrorBox error={cal.error} onRetry={cal.reload} />
+  if (!cal.data) return <Loading />
+  const w = v || cal.data
+  const toggle = (day) => setV({ ...w, days: w.days.includes(day) ? w.days.filter((x) => x !== day) : [...w.days, day] })
+  async function save() {
+    setBusy(true)
+    try {
+      const saved = await setWorkHours(w.days, w.start, w.end)
+      setWorkCalendar(saved); setV(null); cal.reload()
+      onDone('اتحفظت مواعيد الشغل — المواعيد النهائية للبنود الجديدة ومتابعة الأجهزة هيمشوا عليها')
+    } catch (e) { onFail(e) } finally { setBusy(false) }
+  }
+  return (
+    <section className="card">
+      <h3>مواعيد الشغل</h3>
+      <div className="away-list">
+        {WEEK.map(([day, label]) => (
+          <label key={day} className="check-inline">
+            <input type="checkbox" checked={w.days.includes(day)} disabled={!manager} onChange={() => toggle(day)} /> {label}
+          </label>
+        ))}
+      </div>
+      <div className="row-gap">
+        <label className="field">من <input type="time" value={w.start} disabled={!manager} onChange={(e) => setV({ ...w, start: e.target.value })} /></label>
+        <label className="field">لـ <input type="time" value={w.end} disabled={!manager} onChange={(e) => setV({ ...w, end: e.target.value })} /></label>
+        {manager && v && <button className="btn btn-primary btn-sm" disabled={busy || !w.days.length} onClick={save}>حفظ</button>}
+        {manager && v && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setV(null)}>إلغاء</button>}
+      </div>
+      <p className="muted small">ساعات الشغل اللي بتتحسب بيها مدة كل بند والتنبيهات، وهي نفسها مواعيد الشغل في «متابعة الأجهزة» (الحضور والتأخير).</p>
     </section>
   )
 }
