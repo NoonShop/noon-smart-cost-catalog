@@ -51,4 +51,12 @@ jobs:
             break
           done
           [ -n "$L" ] || echo "no readable mail log (needs root)"
+          d=${host#mail.}
+          echo "--- DNS for $d (what Gmail checks)"
+          q() { docker run --rm alpine:3.20 sh -c "apk add -q bind-tools >/dev/null 2>&1; dig +short $1 $2"; }
+          echo "MX:    $(q MX $d | tr '\n' ' ')"
+          echo "SPF:   $(q TXT $d | grep -i spf | tr '\n' ' ')"
+          echo "DKIM:  $(q TXT mail._domainkey.$d | cut -c1-60)"
+          echo "DMARC: $(q TXT _dmarc.$d | tr '\n' ' ')"
+          echo "mail host IP: $(q A $host | tr '\n' ' ')   this server's public IP: $(curl -s -4 --max-time 10 https://api.ipify.org)"
           SH
