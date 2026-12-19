@@ -1,5 +1,5 @@
 -- Tests for 0076: «رقيب» dashboard reads — minute states, the day, attendance, apps, screenshots, scope, audit.
--- Runs after 19s (its groups, employees and the supervisor e7 who follows «خدمة العملاء»).
+-- Runs after 19s (its sections, employees and the supervisor e7 who follows «خدمة العملاء»).
 \set ON_ERROR_STOP 1
 \pset tuples_only on
 set client_min_messages = warning;
@@ -10,8 +10,11 @@ do $$
 declare e bigint; d uuid := '00000000-0000-0000-0000-00000000d076';
         t0 timestamptz := '2026-01-05 09:30:00+02'; i int;
 begin
-  insert into monitor.employees (full_name, group_id, code)
-  values ('سارة يوسف', (select id from monitor.groups where name = 'خدمة العملاء'), 'E-76') returning id into e;
+  insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000ab06', 'sara@test');
+  update public.profiles set full_name = 'سارة يوسف', role = 'editor', active = true where id = '00000000-0000-0000-0000-00000000ab06';
+  insert into public.team_section_members (section_id, user_id, role)
+  select id, '00000000-0000-0000-0000-00000000ab06', 'employee' from public.team_sections where name = 'خدمة العملاء';
+  update monitor.employees set code = 'E-76' where profile_id = '00000000-0000-0000-0000-00000000ab06' returning id into e;
   insert into monitor.devices (id, employee_id, hostname, public_key, last_seen_at)
   values (d, e, 'PC-76', decode(md5('raqeeb-76') || md5('raqeeb-76b'), 'hex'), now());
 

@@ -6,7 +6,25 @@ reset role;
 
 -- a supervisor (editor) of one group, another editor with nothing, the viewer from 10_
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000e7', 'supervisor@test'),
-                                          ('00000000-0000-0000-0000-0000000000e8', 'plain-editor@test');
+                                          ('00000000-0000-0000-0000-0000000000e8', 'plain-editor@test'),
+                                          ('00000000-0000-0000-0000-00000000ab01', 'ahmed@test'),
+                                          ('00000000-0000-0000-0000-00000000ab02', 'mona@test');
+-- the two employees are team members (0082): their monitoring rows come from their profiles
+update public.profiles set full_name = 'أحمد علي', role = 'editor', active = true where email = 'ahmed@test';
+update public.profiles set full_name = 'منى حسن', role = 'editor', active = true where email = 'mona@test';
+-- the departments are the team's sections: the supervisor runs «خدمة العملاء» where أحمد works; منى is in «المخزن»
+insert into public.team_sections (name, check_kind, sort) values ('خدمة العملاء', 'human', 101), ('المخزن', 'human', 102);
+insert into public.team_section_members (section_id, user_id, role)
+select s.id, u.id::uuid, u.role from (values ('خدمة العملاء', '00000000-0000-0000-0000-0000000000e7', 'supervisor'),
+                                             ('خدمة العملاء', '00000000-0000-0000-0000-00000000ab01', 'employee'),
+                                             ('المخزن', '00000000-0000-0000-0000-00000000ab02', 'employee')) u(sec, id, role)
+  join public.team_sections s on s.name = u.sec;
+do $$ begin
+  assert (select full_name from monitor.employees where profile_id = '00000000-0000-0000-0000-00000000ab01') = 'أحمد علي',
+    'every team member has a monitoring row named like their profile';
+  assert not (select active from monitor.employees where profile_id = '00000000-0000-0000-0000-00000000ab01'),
+    'not followed until a PC is theirs';
+end $$;
 update public.profiles set role = 'editor', active = true, permissions = array['monitor_view_group']
  where email = 'supervisor@test';
 update public.profiles set role = 'editor', active = true where email = 'plain-editor@test';
@@ -29,10 +47,17 @@ set role authenticated;
 do $$
 declare g1 bigint; g2 bigint; e1 bigint; e2 bigint; c jsonb;
 begin
-  g1 := public.monitor_group_save(null, 'خدمة العملاء', array['00000000-0000-0000-0000-0000000000e7']::uuid[]);
-  g2 := public.monitor_group_save(null, 'المخزن');
-  e1 := public.monitor_employee_save(null, 'أحمد علي', g1, 'E-01');
-  e2 := public.monitor_employee_save(null, 'منى حسن', g2, 'E-02');
+  g1 := (select id from public.team_sections where name = 'خدمة العملاء');
+  g2 := (select id from public.team_sections where name = 'المخزن');
+  e1 := (select (x->>'id')::bigint from jsonb_array_elements(public.monitor_employees()) x where x->>'full_name' = 'أحمد علي');
+  e2 := (select (x->>'id')::bigint from jsonb_array_elements(public.monitor_employees()) x where x->>'full_name' = 'منى حسن');
+  assert e1 is not null and e2 is not null, 'the team is listed for the manager';
+  assert (select x->>'group' from jsonb_array_elements(public.monitor_employees()) x where (x->>'id')::bigint = e1) = 'خدمة العملاء',
+    'their department is their section';
+  assert exists (select 1 from jsonb_array_elements(public.monitor_groups()) x where (x->>'id')::bigint = g1
+                   and x->'supervisors' @> '["00000000-0000-0000-0000-0000000000e7"]'), 'sections with their supervisors';
+  perform public.monitor_employee_set(e1, true, '2026-12-01', 'وقّع الموافقة');
+  perform public.monitor_employee_set(e2, true);
   c := public.monitor_enroll_code_create(e1, 'pilot');
   assert c->>'code' ~ '^[A-Z2-9]{5}-[A-Z2-9]{5}$', 'code format: ' || (c->>'code');
   insert into t_ids values ('g1', g1), ('g2', g2), ('e1', e1), ('e2', e2), ('code', c->>'code'),
@@ -208,14 +233,18 @@ begin
   assert (select employee_id from monitor.activity_minutes where device_id = d and win_sid = 'S-1-5-21-2') = e2,
     'the guest account''s minutes now belong to e2';
 
-  -- policy: group override, then employee override; unknown keys and bad values refused
-  perform public.monitor_policy_set('group', (select v::bigint from t_ids where k = 'g1'), '{"screenshots_per_hour": 10}');
-  perform public.monitor_policy_set('employee', (select v::bigint from t_ids where k = 'e1'), '{"screenshot_blur": true}');
+  -- policy: an employee override on the company's; unknown keys, bad values and the old department level refused
+  perform public.monitor_policy_set('employee', (select v::bigint from t_ids where k = 'e1'), '{"screenshots_per_hour": 10, "screenshot_blur": true}');
   r := public.monitor_policies((select v::bigint from t_ids where k = 'e1'))->'effective';
   assert (r->>'screenshots_per_hour')::int = 10 and (r->>'screenshot_blur')::boolean and r->>'work_start' = '09:00', 'merged: ' || r::text;
-  begin perform public.monitor_policy_set('group', 1, '{"keylogger": true}'); assert false, 'unknown key';
+  begin perform public.monitor_policy_set('group', 1, '{"screenshots_per_hour": 10}'); assert false, 'no department level any more';
   exception when invalid_parameter_value then null; end;
-  begin perform public.monitor_policy_set('group', 1, '{"screenshots_per_hour": 500}'); assert false, 'out of range';
+  begin perform public.monitor_policy_set('employee', (select v::bigint from t_ids where k = 'e2'), '{"keylogger": true}'); assert false, 'unknown key';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.monitor_policy_set('employee', (select v::bigint from t_ids where k = 'e2'), '{"screenshots_per_hour": 500}'); assert false, 'out of range';
+  exception when invalid_parameter_value then null; end;
+  begin perform public.monitor_policy_set('employee', (select v::bigint from t_ids where k = 'e2'), '{"work_start": "18:00", "work_end": "10:00"}');
+    assert false, 'a shift must start before it ends';
   exception when invalid_parameter_value then null; end;
   begin perform public.monitor_policy_set('company', null, '{"screenshots_per_hour": 4}'); assert false, 'company must be complete';
   exception when invalid_parameter_value then null; end;

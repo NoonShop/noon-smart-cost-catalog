@@ -4,6 +4,7 @@
 \pset tuples_only on
 set client_min_messages = warning;
 reset role;
+select set_config('t.emp', (select id::text from monitor.employees where code = 'E-76'), false) is not null;
 
 select set_config('t.dev', (select id::text from monitor.devices where hostname = 'PC-76'), false),
        set_config('t.emp', (select employee_id::text from monitor.devices where hostname = 'PC-76'), false),
@@ -104,12 +105,12 @@ begin
   assert (public.monitor_day(e, dd)->'summary'->>'away')::int = 28, 'accepted again';
 
   -- the new settings are checked
-  begin perform public.monitor_policy_set('group', 1, '{"break_max_minutes": 500}'); assert false, 'break too long';
+  begin perform public.monitor_policy_set('employee', current_setting('t.emp')::bigint, '{"break_max_minutes": 500}'); assert false, 'break too long';
   exception when invalid_parameter_value then null; end;
-  begin perform public.monitor_policy_set('group', 1, '{"ask_away": "yes"}'); assert false, 'ask_away must be boolean';
+  begin perform public.monitor_policy_set('employee', current_setting('t.emp')::bigint, '{"ask_away": "yes"}'); assert false, 'ask_away must be boolean';
   exception when invalid_parameter_value then null; end;
-  perform public.monitor_policy_set('group', 1, '{"ask_away_minutes": 15}');
-  perform public.monitor_policy_set('group', 1, '{}');
+  perform public.monitor_policy_set('employee', current_setting('t.emp')::bigint, '{"ask_away_minutes": 15}');
+  perform public.monitor_policy_set('employee', current_setting('t.emp')::bigint, '{}');
 end $$;
 reset role;
 do $$ begin

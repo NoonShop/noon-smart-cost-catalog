@@ -4,6 +4,7 @@
 \pset tuples_only on
 set client_min_messages = warning;
 reset role;
+select set_config('t.emp', (select id::text from monitor.employees where code = 'E-76'), false) is not null;
 
 -- an old screenshot (past 90 days) and a fresh one, both «stored»
 insert into monitor.screenshots (id, device_id, employee_id, taken_at, path, bytes, stored)
@@ -24,9 +25,9 @@ declare d uuid := current_setting('t.dev')::uuid;
 begin
   perform set_config('t.cmd', public.monitor_command(d, 'upload_logs')::text, false);
   -- the new setting is checked
-  begin perform public.monitor_policy_set('group', 1, '{"screenshot_keep_days": 3}'); assert false, 'keep at least 7 days';
+  begin perform public.monitor_policy_set('employee', current_setting('t.emp')::bigint, '{"screenshot_keep_days": 3}'); assert false, 'keep at least 7 days';
   exception when invalid_parameter_value then null; end;
-  begin perform public.monitor_policy_set('group', 1, '{"screenshots_per_hour": 500}'); assert false, 'old checks still there';
+  begin perform public.monitor_policy_set('employee', current_setting('t.emp')::bigint, '{"screenshots_per_hour": 500}'); assert false, 'old checks still there';
   exception when invalid_parameter_value then null; end;
 end $$;
 
