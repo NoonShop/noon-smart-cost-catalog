@@ -89,6 +89,8 @@ class Mailer:
 
     @property
     def ready(self) -> bool:
+        if os.environ.get("NOTIFY_EMAIL_OFF") == "1":   # e-mails paused by the owner: the bell still works
+            return False
         return bool(self.host and self.user and self.password and self.sender)
 
     def __enter__(self) -> "Mailer":

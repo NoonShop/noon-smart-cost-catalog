@@ -52,4 +52,5 @@ jobs:
           SMTP_FROM: ${{ secrets.SMTP_FROM }}
           SITE_URL: ${{ vars.SITE_URL || format('https://{0}', vars.SITE_DOMAIN || secrets.SITE_DOMAIN) }}
           NOTIFY_TEST: ${{ inputs.test && '1' || '' }}
+          NOTIFY_EMAIL_OFF: "1"   # Osama paused the notification e-mails (2026-12-19); remove this line to send them
         run: python -m noon_catalog.notify_mail
