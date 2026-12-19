@@ -206,7 +206,30 @@ with sync_playwright() as pw:
     p.click("text=تحتاج مراجعة >> nth=0"); p.wait_for_timeout(300)
     n_review = p.locator("table.table-click tbody tr").count(); assert n_review == 5, n_review
     p.click(".chip >> text=كل المنتجات"); p.wait_for_timeout(300)
-    p.click("text=التالي"); p.wait_for_timeout(300); assert "صفحة 2 من 2" in p.inner_text(".pager")
+    assert p.locator(".cat-pager").count() == 2, "page controls above and below"
+    p.click(".cat-pager-top >> text=التالي"); p.wait_for_timeout(300)
+    assert p.input_value(".cat-pager-top input[aria-label='رقم الصفحة']") == "2" and "من 2" in p.inner_text(".cat-pager-top")
+    p.fill(".cat-pager-top input[aria-label='رقم الصفحة']", "1"); p.press(".cat-pager-top input[aria-label='رقم الصفحة']", "Enter"); p.wait_for_timeout(300)
+    assert p.input_value(".cat-pager-bottom input[aria-label='رقم الصفحة']") == "1"
+    p.select_option(".cat-pager-top select", "25"); p.wait_for_timeout(300)
+    assert p.locator("table.table-click tbody tr").count() == 25 and "من 3" in p.inner_text(".cat-pager-top")
+    p.fill(".cat-pager-top input[aria-label='رقم الصفحة']", "3"); p.press(".cat-pager-top input[aria-label='رقم الصفحة']", "Enter"); p.wait_for_timeout(300)
+    # open a product and come back: same filter, page and spot
+    p.click(".chip >> text=تحتاج مراجعة"); p.wait_for_timeout(300)
+    p.click(".chip >> text=كل المنتجات"); p.wait_for_timeout(300)
+    p.fill(".cat-pager-top input[aria-label='رقم الصفحة']", "2"); p.press(".cat-pager-top input[aria-label='رقم الصفحة']", "Enter"); p.wait_for_timeout(400)
+    p.evaluate("window.scrollTo(0, 900)"); p.wait_for_timeout(400)
+    row = p.locator("table.table-click tbody tr").nth(12); row_sku = row.inner_text().split("\n")[0]
+    row.focus(); p.keyboard.press("Enter"); p.wait_for_function("location.hash.includes('product')"); p.wait_for_timeout(600)
+    p.go_back(); p.wait_for_selector("table.table-click tbody tr"); p.wait_for_timeout(500)
+    assert p.input_value(".cat-pager-top input[aria-label='رقم الصفحة']") == "2", "same page after back"
+    assert p.input_value(".cat-pager-top select") == "25", "same page size"
+    assert p.evaluate("window.scrollY") > 600, p.evaluate("window.scrollY")
+    p.select_option(".cat-pager-top select", "50"); p.wait_for_timeout(300)
+    p.click(".cat-pager-top >> text=التالي"); p.wait_for_timeout(300)
+    assert "من 2" in p.inner_text(".cat-pager-top")
+    p.screenshot(path=f"{OUT}/02b_catalog_pager.png", full_page=False)
+    p.evaluate("sessionStorage.clear()")
     # product details + edits
     p.goto(URL + "#/product/N40292817B"); p.wait_for_selector(".cost-final")
     p.screenshot(path=f"{OUT}/03_product.png", full_page=True)
@@ -481,7 +504,8 @@ with sync_playwright() as pw:
     p.click("button:has-text('ما بيبعش (30 يوم)')"); wait_text(p, ".filter-summary", "ما باعش ولا قطعة")
     p.wait_for_function("!document.querySelector('.table-wrap.dim') && document.querySelector('table tbody tr') && document.querySelector('table').innerText.includes('N40292817B')")
     p.click("button:has-text('كل المنتجات')")
-    p.click("button:has-text('فلاتر متقدمة')"); p.wait_for_selector(".filters-panel")
+    if p.locator(".filters-panel").count() == 0: p.click("button:has-text('فلاتر متقدمة')")
+    p.wait_for_selector(".filters-panel")
     p.select_option(".filters-panel label:has-text('المبيعات') select", "down")
     p.select_option(".filters-panel label:has-text('مخزون FBN') select", "in")
     wait_text(p, ".filter-summary", "مبيعاته قلّت"); wait_text(p, ".filter-summary", "ليه مخزون FBN")
@@ -948,7 +972,7 @@ with sync_playwright() as pw:
     p.goto(URL + "#/review?pinned"); p.wait_for_selector("table.pinned-table th[data-sortable]")
     th = p.locator("table.pinned-table th[data-sortable]").first
     th.click(); p.wait_for_selector("table.table th[data-dir=asc]"); th.click(); p.wait_for_selector("table.table th[data-dir=desc]")
-    p.goto(URL + "#/catalog"); p.wait_for_selector(".table tbody tr")
+    p.evaluate("sessionStorage.clear()"); p.goto(URL + "#/"); p.goto(URL + "#/catalog"); p.wait_for_selector(".table tbody tr"); p.wait_for_timeout(300)
     p.click(".bell-btn"); p.wait_for_selector(".bell-panel li")
     top = p.evaluate("""() => { const r = document.querySelector('.bell-panel').getBoundingClientRect();
       const th = document.querySelector('.table thead th').getBoundingClientRect();

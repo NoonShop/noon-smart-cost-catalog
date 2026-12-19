@@ -140,3 +140,11 @@
 @media (max-width: 640px) { .filters-panel .filters-grid { grid-template-columns: 1fr; } }
 .filters-panel legend { float: right; width: 100%; }
 .filters-panel legend + * { clear: both; }
+
+/* page controls, above and below the list */
+.cat-pager { display: flex; flex-direction: row; flex: none; overflow: visible; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 10px 0; }
+.cat-pager .cp-nav { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cat-pager .cp-go, .cat-pager .cp-size { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.cat-pager .cp-go input { width: 64px; text-align: center; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: 6px; font: inherit; }
+.cat-pager .cp-size select { padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: 6px; font: inherit; background: #fff; }
+.cat-pager-bottom { justify-content: center; margin-top: 16px; }

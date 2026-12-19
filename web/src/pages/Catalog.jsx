@@ -11,7 +11,13 @@ import { SalesPeriodPicker, useSalesForPeriod, periodLabel, isDefault, unitsOf, 
 import { useSendToTeam } from './SendToTeam.jsx'
 import './Catalog.css'
 
-const PAGE = 50
+const PAGE_SIZES = [25, 50, 100, 200]
+const SIZE_KEY = 'catalogPageSize.v1'
+const loadSize = () => { try { const n = Number(window.localStorage.getItem(SIZE_KEY)); return PAGE_SIZES.includes(n) ? n : 50 } catch { return 50 } }
+// what the catalog looked like (filters, page, scroll) — kept for this tab, so «back» from a product returns to the same spot
+const STATE_KEY = (q) => `catalogState.v1:${q || ''}`
+const loadState = (q) => { try { return JSON.parse(window.sessionStorage.getItem(STATE_KEY(q)) || 'null') } catch { return null } }
+const saveState = (q, st) => { try { window.sessionStorage.setItem(STATE_KEY(q), JSON.stringify(st)) } catch { /* storage not available */ } }
 const BLANK = {
   categories: [], statuses: [], problems: [], cost: '', cost_source: '', qty_source: '', added_from: '', added_to: '',
   cost_updated_from: '', cost_updated_to: '', noon_listing: '', noon_sales: '', buy_box: '', fbn_stock: '', pricing: '',
@@ -67,13 +73,16 @@ export default function Catalog({ initialFilter = '' }) {
   // …and ?status=no_barcode / ?cost=with (from the dashboard's catalog panel)
   const linked = !v0 ? null : ['growth', 'stagnation', 'cost'].includes(k0) ? { [k0]: decodeURIComponent(v0) }
     : k0 === 'status' ? { statuses: [decodeURIComponent(v0)] } : null
-  const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
-  const [quick, setQuick] = useState(quick0.key)
-  const [adv, setAdv] = useState(linked ? { ...BLANK, ...linked } : BLANK)
-  const [showAdv, setShowAdv] = useState(false)
-  const [sort, setSort] = useState(QUICK_SORT[quick0.key] || (linked?.stagnation ? 'stagnation' : linked?.growth ? 'growth' : 'sku'))
-  const [page, setPage] = useState(0)
+  const saved = useMemo(() => loadState(initialFilter), [initialFilter])
+  const [searchInput, setSearchInput] = useState(saved?.search ?? '')
+  const [search, setSearch] = useState(saved?.search ?? '')
+  const [quick, setQuick] = useState(saved?.quick ?? quick0.key)
+  const [adv, setAdv] = useState(saved?.adv ?? (linked ? { ...BLANK, ...linked } : BLANK))
+  const [showAdv, setShowAdv] = useState(saved?.showAdv ?? false)
+  const [sort, setSort] = useState(saved?.sort ?? (QUICK_SORT[quick0.key] || (linked?.stagnation ? 'stagnation' : linked?.growth ? 'growth' : 'sku')))
+  const [page, setPage] = useState(saved?.page ?? 0)
+  const [pageSize, setPageSizeRaw] = useState(saved?.pageSize ?? loadSize)
+  const setPageSize = (n) => { setPageSizeRaw(n); setPage(0); try { window.localStorage.setItem(SIZE_KEY, String(n)) } catch { /* storage not available */ } }
   const [exporting, setExporting] = useState('')
   const [exportError, setExportError] = useState(null)
   const [cols, setCols] = useState(loadColumns)
@@ -92,8 +101,10 @@ export default function Catalog({ initialFilter = '' }) {
   }, [])
 
   useEffect(() => {
+    if (searchInput === search) return            // nothing typed (e.g. coming back): keep the page
     const t = setTimeout(() => { setSearch(searchInput); setPage(0) }, 300)
     return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchInput])
 
   const cats = useLoad(() => categories(), [])
@@ -107,14 +118,37 @@ export default function Catalog({ initialFilter = '' }) {
   }, [quick, adv, search])
   const key = JSON.stringify(filters)
 
-  const list = useLoad(() => searchProducts(filters, { page, pageSize: PAGE, sort }), [key, page, sort])
-  const [period, setPeriod] = useState(DEFAULT_PERIOD)
+  const list = useLoad(() => searchProducts(filters, { page, pageSize, sort }), [key, page, pageSize, sort])
+  const [period, setPeriod] = useState(saved?.period ?? DEFAULT_PERIOD)
   const pageSkus = useMemo(() => (list.data?.rows || []).map((p) => p.sku), [list.data])
   const range = useSalesForPeriod(cols.includes('units_30') ? pageSkus : [], period)
   const imgs = useLoad(() => productImages(pageSkus).catch(() => ({})), [pageSkus.join(',')])
   const img = (sku) => imgs.data?.[String(sku).toUpperCase()]
-  const pages = list.data ? Math.max(1, Math.ceil(list.data.count / PAGE)) : 1
+  const pages = list.data ? Math.max(1, Math.ceil(list.data.count / pageSize)) : 1
   const pageRows = list.data?.rows || []
+
+  // remember filters/page/scroll; come back to the same product after opening one
+  const stateRef = useRef({})
+  stateRef.current = { search, quick, adv, showAdv, sort, page, pageSize, period }
+  useEffect(() => { saveState(initialFilter, { ...stateRef.current, scrollY: loadState(initialFilter)?.scrollY ?? 0 }) },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [search, quick, adv, showAdv, sort, page, pageSize, period])
+  useEffect(() => {
+    let t = null
+    const keep = () => { if (!window.location.hash.startsWith('#/catalog')) return; clearTimeout(t); t = setTimeout(() => saveState(initialFilter, { ...stateRef.current, scrollY: window.scrollY }), 120) }
+    window.addEventListener('scroll', keep, { passive: true })
+    return () => { clearTimeout(t); window.removeEventListener('scroll', keep) }
+  }, [initialFilter])
+  const restored = useRef(!saved?.scrollY)
+  useEffect(() => {
+    if (restored.current || !list.data) return
+    restored.current = true
+    requestAnimationFrame(() => window.scrollTo(0, saved.scrollY))
+  }, [list.data, saved])
+  const goPage = (n) => { setPage(Math.min(Math.max(0, n), pages - 1)); window.scrollTo(0, 0) }
+  const pager = (where) => list.data && list.data.count > 0 && (
+    <Pager where={where} page={page} pages={pages} count={list.data.count} size={pageSize} onPage={goPage} onSize={setPageSize} />
+  )
   const allOn = pageRows.length > 0 && pageRows.every((p) => picked.has(p.id))
   const pick = (p) => setPicked((m) => { const x = new Map(m); x.has(p.id) ? x.delete(p.id) : x.set(p.id, p); return x })
   const pickAll = () => setPicked((m) => { const x = new Map(m); if (allOn) pageRows.forEach((p) => x.delete(p.id)); else pageRows.forEach((p) => x.set(p.id, p)); return x })
@@ -295,6 +329,7 @@ export default function Catalog({ initialFilter = '' }) {
           {range.error && <ErrorBox error={range.error} />}
         </div>
       )}
+      {pager('top')}
       {list.data && list.data.rows.length > 0 && view === 'cards' && (
         <div className={`cat-cards ${list.loading ? 'dim' : ''}`}>
           {list.data.rows.map((p) => <ProductCard key={p.id} p={p} url={img(p.sku)} />)}
@@ -336,19 +371,47 @@ export default function Catalog({ initialFilter = '' }) {
           </table>
         </div>
       )}
-      {list.data && pages > 1 && (
-        <div className="pager">
-          <button className="btn btn-sm" disabled={page === 0} onClick={() => setPage(page - 1)}>السابق</button>
-          <span>صفحة {page + 1} من {pages}</span>
-          <button className="btn btn-sm" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>التالي</button>
-        </div>
-      )}
+      {pager('bottom')}
       {team.element}
     </>
   )
 }
 
 // the cards view: picture, name, SKU, state, and price / margin / 30-day sales in one strip
+// Page controls (above and below the list): previous/next, type any page number, and how many products a page shows
+function Pager({ where, page, pages, count, size, onPage, onSize }) {
+  const [typed, setTyped] = useState(String(page + 1))
+  useEffect(() => { setTyped(String(page + 1)) }, [page])
+  const jump = () => {
+    const n = parseInt(typed, 10)
+    if (Number.isFinite(n)) onPage(n - 1); else setTyped(String(page + 1))
+  }
+  const from = page * size + 1
+  const to = Math.min(count, (page + 1) * size)
+  return (
+    <nav className={`cat-pager cat-pager-${where}`} aria-label={where === 'top' ? 'الصفحات (فوق)' : 'الصفحات (تحت)'}>
+      <span className="muted small">{from.toLocaleString('en')}–{to.toLocaleString('en')} من {count.toLocaleString('en')}</span>
+      <span className="cp-nav">
+        <button type="button" className="btn btn-sm" disabled={page === 0} onClick={() => onPage(0)} aria-label="أول صفحة">»</button>
+        <button type="button" className="btn btn-sm" disabled={page === 0} onClick={() => onPage(page - 1)}>السابق</button>
+        <label className="cp-go">صفحة
+          <input type="number" inputMode="numeric" min={1} max={pages} value={typed} aria-label="رقم الصفحة"
+            onChange={(e) => setTyped(e.target.value)} onBlur={jump}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); jump() } }} />
+          من {pages}
+        </label>
+        <button type="button" className="btn btn-sm" disabled={page + 1 >= pages} onClick={() => onPage(page + 1)}>التالي</button>
+        <button type="button" className="btn btn-sm" disabled={page + 1 >= pages} onClick={() => onPage(pages - 1)} aria-label="آخر صفحة">«</button>
+      </span>
+      <label className="cp-size">في الصفحة
+        <select value={size} onChange={(e) => onSize(Number(e.target.value))} aria-label="عدد المنتجات في الصفحة">
+          {PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </label>
+    </nav>
+  )
+}
+
 function ProductCard({ p, url }) {
   const m = p.price_margin_now === null || p.price_margin_now === undefined ? null : Number(p.price_margin_now) * 100
   const open = () => go(`product/${encodeURIComponent(p.sku)}`)
