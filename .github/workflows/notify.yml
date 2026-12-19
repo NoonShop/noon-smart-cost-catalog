@@ -10,6 +10,11 @@ on:
     - cron: "7 0-4,16-23 * * *"     # outside work hours: money and sync alerts only
     - cron: "7 5-15 * * 5"          # Friday
   workflow_dispatch:
+    inputs:
+      test:
+        description: "Send one test e-mail to the admins only (nothing else runs)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -45,5 +50,6 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           SMTP_FROM: ${{ secrets.SMTP_FROM }}
-          SITE_URL: ${{ vars.SITE_URL }}
+          SITE_URL: ${{ vars.SITE_URL || format('https://{0}', vars.SITE_DOMAIN || secrets.SITE_DOMAIN) }}
+          NOTIFY_TEST: ${{ inputs.test && '1' || '' }}
         run: python -m noon_catalog.notify_mail

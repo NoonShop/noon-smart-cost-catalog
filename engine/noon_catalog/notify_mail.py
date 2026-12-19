@@ -124,7 +124,39 @@ def _due(store: db.Store, key: str, today: str) -> bool:
     return row is not None
 
 
+def send_test() -> int:
+    """One test e-mail to every active admin, to check SMTP. Prints counts only."""
+    mailer = Mailer()
+    if not mailer.ready:
+        print("❌ الإيميل مش متظبط: ناقص سر من SMTP_HOST / SMTP_USER / SMTP_PASSWORD / SMTP_FROM", file=sys.stderr)
+        return 1
+    sent = failed = 0
+    try:
+        with db.Store(config.database_url()) as store, mailer:
+            admins = store.conn.execute(
+                "select email, coalesce(nullif(full_name, ''), email) from public.profiles where role = 'admin' and active").fetchall()
+            for email, name in admins:
+                body = _page("تجربة الإيميل", [f"<p>أهلًا {html.escape(name)}، لو الرسالة دي وصلتك يبقى إيميل الإشعارات شغال.</p>"])
+                if mailer.send(email, "تجربة إيميل الإشعارات — كتالوج تكاليف نون", body, "لو الرسالة دي وصلتك يبقى إيميل الإشعارات شغال."):
+                    sent += 1
+                else:
+                    failed += 1
+    except (config.ConfigError, db.DatabaseError) as exc:
+        print(f"❌ {exc}", file=sys.stderr)
+        return 1
+    except smtplib.SMTPAuthenticationError:
+        print("❌ الإيميل: السيرفر رفض اليوزر أو الباسورد (SMTP_USER / SMTP_PASSWORD)", file=sys.stderr)
+        return 1
+    except (smtplib.SMTPException, OSError) as exc:
+        print(f"❌ الإيميل: {type(exc).__name__}: {str(exc)[:160]}", file=sys.stderr)
+        return 1
+    print(f"✅ تجربة الإيميل: اتبعت {sent}" + (f"، وفشل {failed}" if failed else ""))
+    return 0 if sent and not failed else 1
+
+
 def main() -> int:
+    if os.environ.get("NOTIFY_TEST") == "1":
+        return send_test()
     now = datetime.now(CAIRO)
     today = now.date().isoformat()
     workday = now.weekday() != 4           # Friday off (Monday = 0)
