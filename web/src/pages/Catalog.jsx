@@ -391,14 +391,14 @@ function Pager({ where, page, pages, count, size, onPage, onSize }) {
   return (
     <nav className={`cat-pager cat-pager-${where}`} aria-label={where === 'top' ? 'الصفحات (فوق)' : 'الصفحات (تحت)'}>
       <span className="cp-count">{from.toLocaleString('en')}–{to.toLocaleString('en')} من {count.toLocaleString('en')}</span>
-      <button type="button" className="cp-btn" disabled={page === 0} onClick={() => onPage(0)} aria-label="أول صفحة" title="أول صفحة">»</button>
-      <button type="button" className="cp-btn" disabled={page === 0} onClick={() => onPage(page - 1)} aria-label="السابق" title="السابق">›</button>
+      <button type="button" className="cp-btn" disabled={page === 0} onClick={() => onPage(0)} aria-label="أول صفحة" title="أول صفحة">«</button>
+      <button type="button" className="cp-btn" disabled={page === 0} onClick={() => onPage(page - 1)} aria-label="السابق" title="السابق">‹</button>
       <input type="number" inputMode="numeric" min={1} max={pages} value={typed} aria-label="رقم الصفحة" title="اكتب رقم الصفحة"
         onChange={(e) => setTyped(e.target.value)} onBlur={jump}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); jump() } }} />
       <span className="cp-of">/ {pages}</span>
-      <button type="button" className="cp-btn" disabled={page + 1 >= pages} onClick={() => onPage(page + 1)} aria-label="التالي" title="التالي">‹</button>
-      <button type="button" className="cp-btn" disabled={page + 1 >= pages} onClick={() => onPage(pages - 1)} aria-label="آخر صفحة" title="آخر صفحة">«</button>
+      <button type="button" className="cp-btn" disabled={page + 1 >= pages} onClick={() => onPage(page + 1)} aria-label="التالي" title="التالي">›</button>
+      <button type="button" className="cp-btn" disabled={page + 1 >= pages} onClick={() => onPage(pages - 1)} aria-label="آخر صفحة" title="آخر صفحة">»</button>
       <select value={size} onChange={(e) => onSize(Number(e.target.value))} aria-label="عدد المنتجات في الصفحة" title="عدد المنتجات في الصفحة">
         {PAGE_SIZES.map((n) => <option key={n} value={n}>{n} / صفحة</option>)}
       </select>
