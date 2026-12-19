@@ -74,6 +74,15 @@ export async function verifyEd25519(publicKey: Bytes, signature: Bytes, data: By
 }
 
 /** Database error → HTTP status. 4xx tells the agent not to resend the same thing; 5xx = try again later. */
+/** a database refusal: the PC gets the message, the server log gets the details (codes only, no request data) */
+function rpcFail(fn: string, e: RpcError): Response {
+  const status = statusFor(e);
+  if (status >= 500 || status === 400) {
+    console.error(`${fn}: ${e.code ?? "?"} ${e.message}${(e as { details?: string }).details ? ` — ${(e as { details?: string }).details}` : ""}`);
+  }
+  return fail(status, e.message);
+}
+
 export function statusFor(e: RpcError): number {
   const c = e.code ?? "";
   if (c === "28000") return 401;
@@ -154,13 +163,13 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
 
   const call = async (fn: string, args: Record<string, unknown>) => {
     const { data, error } = await deps.rpc(fn, { ...auth, ...args });
-    return error ? fail(statusFor(error), error.message) : json(200, { ok: true, data });
+    return error ? rpcFail(fn, error) : json(200, { ok: true, data });
   };
 
   switch (route) {
     case "heartbeat": {
       const { data, error } = await deps.rpc("agent_heartbeat", { ...auth, p_ip: clientIp(req), p_body: parsed });
-      if (error) return fail(statusFor(error), error.message);
+      if (error) return rpcFail("agent_heartbeat", error);
       // retention work the database hands out now and then: never shown to the PC, never fails the heartbeat
       const { purge, ...reply } = (data ?? {}) as Record<string, unknown>;
       if (Array.isArray(purge) && purge.length) {
