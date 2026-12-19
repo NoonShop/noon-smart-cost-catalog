@@ -1,7 +1,13 @@
 name: Server mail check
 # Read-only: why sign-in e-mails (forgot password, invitations) don't arrive. Shows the SMTP host/port the sign-in
 # service uses (never the password), tries to reach it, and prints the sign-in service's mail errors (addresses masked).
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      probe:
+        description: "Also send a test e-mail to the admins and read bounces (read-only)"
+        type: boolean
+        default: false
 permissions: { contents: read }
 
 jobs:
@@ -60,3 +66,32 @@ jobs:
           echo "DMARC: $(q TXT _dmarc.$d | tr '\n' ' ')"
           echo "mail host IP: $(q A $host | tr '\n' ' ')   this server's public IP: $(curl -s -4 --max-time 10 https://api.ipify.org)"
           SH
+
+  probe:
+    if: inputs.probe
+    runs-on: [self-hosted, noon-server]
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/server-db-tunnel
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          user: ${{ secrets.SERVER_USER }}
+          ssh-key: ${{ secrets.SERVER_SSH_KEY }}
+          known-hosts: ${{ secrets.SERVER_KNOWN_HOSTS }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r requirements.txt
+      - name: Send a test and read bounces
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+        run: python -m noon_catalog.mail_probe
