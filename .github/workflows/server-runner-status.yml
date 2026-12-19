@@ -29,8 +29,8 @@ jobs:
         run: |
           ssh server 'bash -s' <<'SH'
           docker ps --format '{{.Names}}' | tr '\n' ' '; echo
-          for c in $(docker ps --format '{{.Names}}' | grep -E 'envoy|kong|caddy|functions'); do
+          for c in $(docker ps --format '{{.Names}}' | grep -E '^supabase-(db|rest)$'); do
             echo "=== $c"
-            timeout 30 docker logs --since 3h "$c" </dev/null 2>&1 | grep -iE 'agent|heartbeat|error' | grep -viE 'token|apikey|secret' | tail -40 | cut -c1-300
+            timeout 30 docker logs --since 3h "$c" </dev/null 2>&1 | grep -iE -A3 'ERROR|heartbeat' | grep -viE 'token|apikey|secret' | tail -40 | cut -c1-300
           done
           SH
