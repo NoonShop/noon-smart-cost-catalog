@@ -141,10 +141,14 @@
 .filters-panel legend { float: right; width: 100%; }
 .filters-panel legend + * { clear: both; }
 
-/* page controls, above and below the list */
-.cat-pager { display: flex; flex-direction: row; flex: none; overflow: visible; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 10px 0; }
-.cat-pager .cp-nav { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.cat-pager .cp-go, .cat-pager .cp-size { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
-.cat-pager .cp-go input { width: 64px; text-align: center; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: 6px; font: inherit; }
-.cat-pager .cp-size select { padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: 6px; font: inherit; background: #fff; }
-.cat-pager-bottom { justify-content: center; margin-top: 16px; }
+/* page controls, above and below the list: small, on the left */
+.cat-pager { display: flex; flex-direction: row; flex: none; flex-wrap: wrap; align-items: center; justify-content: flex-end;
+  gap: 4px; margin: 6px 0; font-size: 12.5px; color: var(--ink-2); }
+.cat-pager .cp-count { color: var(--muted); margin-inline-end: 8px; }
+.cat-pager .cp-btn { min-width: 26px; height: 26px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff;
+  color: var(--ink); font-size: 14px; line-height: 1; cursor: pointer; }
+.cat-pager .cp-btn:not(:disabled):hover { border-color: var(--line-strong); background: var(--mute-bg); }
+.cat-pager .cp-btn:disabled { opacity: .4; cursor: default; }
+.cat-pager input { width: 46px; height: 26px; text-align: center; padding: 0 4px; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
+.cat-pager .cp-of { color: var(--muted); margin-inline-end: 2px; }
+.cat-pager select { height: 26px; padding: 0 4px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: #fff; margin-inline-start: 6px; }

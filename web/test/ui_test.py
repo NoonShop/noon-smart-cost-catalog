@@ -207,12 +207,12 @@ with sync_playwright() as pw:
     n_review = p.locator("table.table-click tbody tr").count(); assert n_review == 5, n_review
     p.click(".chip >> text=كل المنتجات"); p.wait_for_timeout(300)
     assert p.locator(".cat-pager").count() == 2, "page controls above and below"
-    p.click(".cat-pager-top >> text=التالي"); p.wait_for_timeout(300)
-    assert p.input_value(".cat-pager-top input[aria-label='رقم الصفحة']") == "2" and "من 2" in p.inner_text(".cat-pager-top")
+    p.click(".cat-pager-top button[aria-label='التالي']"); p.wait_for_timeout(300)
+    assert p.input_value(".cat-pager-top input[aria-label='رقم الصفحة']") == "2" and "/ 2" in p.inner_text(".cat-pager-top")
     p.fill(".cat-pager-top input[aria-label='رقم الصفحة']", "1"); p.press(".cat-pager-top input[aria-label='رقم الصفحة']", "Enter"); p.wait_for_timeout(300)
     assert p.input_value(".cat-pager-bottom input[aria-label='رقم الصفحة']") == "1"
     p.select_option(".cat-pager-top select", "25"); p.wait_for_timeout(300)
-    assert p.locator("table.table-click tbody tr").count() == 25 and "من 3" in p.inner_text(".cat-pager-top")
+    assert p.locator("table.table-click tbody tr").count() == 25 and "/ 3" in p.inner_text(".cat-pager-top")
     p.fill(".cat-pager-top input[aria-label='رقم الصفحة']", "3"); p.press(".cat-pager-top input[aria-label='رقم الصفحة']", "Enter"); p.wait_for_timeout(300)
     # open a product and come back: same filter, page and spot
     p.click(".chip >> text=تحتاج مراجعة"); p.wait_for_timeout(300)
@@ -226,8 +226,8 @@ with sync_playwright() as pw:
     assert p.input_value(".cat-pager-top select") == "25", "same page size"
     assert p.evaluate("window.scrollY") > 600, p.evaluate("window.scrollY")
     p.select_option(".cat-pager-top select", "50"); p.wait_for_timeout(300)
-    p.click(".cat-pager-top >> text=التالي"); p.wait_for_timeout(300)
-    assert "من 2" in p.inner_text(".cat-pager-top")
+    p.click(".cat-pager-top button[aria-label='التالي']"); p.wait_for_timeout(300)
+    assert "/ 2" in p.inner_text(".cat-pager-top")
     p.screenshot(path=f"{OUT}/02b_catalog_pager.png", full_page=False)
     p.evaluate("sessionStorage.clear()")
     # product details + edits
