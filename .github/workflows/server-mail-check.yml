@@ -41,4 +41,14 @@ jobs:
           docker run --rm --network "$net" alpine:3.20 sh -c "nc -z -w 10 '$host' '$port' && echo reachable || echo NOT reachable; nslookup '$host' 2>&1 | tail -3" || true
           echo "--- sign-in service log, last 2 hours (mail related)"
           docker compose logs --since 2h auth 2>&1 | grep -iE 'smtp|mail|recover|error|tls|x509|auth fail|535|550|553' | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/***@***/g' | tail -40
+          echo "--- Hestia mail log, last 200 lines about our sender (addresses masked)"
+          for f in /var/log/exim4/mainlog /var/log/exim/main.log /var/log/maillog /var/log/mail.log; do
+            if [ -r "$f" ]; then L="$f"; elif sudo -n test -r "$f" 2>/dev/null; then L="sudo:$f"; else continue; fi
+            echo "log: $f"
+            if [ "${L%%:*}" = sudo ]; then sudo -n tail -n 4000 "$f"; else tail -n 4000 "$f"; fi \
+              | grep -E "$(date -u +%Y-%m-%d)" | grep -iE 'info@|<=|=>|\*\*|==|rejected|defer|spam|dkim|spf|frozen|Completed' \
+              | sed -E 's/[A-Za-z0-9._%+-]+@(gmail|yahoo|hotmail|outlook)[A-Za-z0-9.-]*/***@\1/g' | tail -60
+            break
+          done
+          [ -n "$L" ] || echo "no readable mail log (needs root)"
           SH
