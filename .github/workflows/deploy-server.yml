@@ -96,6 +96,11 @@ jobs:
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           SMTP_FROM: ${{ secrets.SMTP_FROM }}
         run: |
+          # drop invisible direction marks that come along when copying from an Arabic page (they broke the host name)
+          clean() { printf '%s' "$1" | python3 -c 'import sys; s=sys.stdin.read(); print("".join(c for c in s if c not in "\u200b\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\ufeff\u00a0").strip(), end="")'; }
+          SMTP_HOST=$(clean "$SMTP_HOST"); SMTP_PORT=$(clean "$SMTP_PORT" | tr -cd '0-9'); SMTP_USER=$(clean "$SMTP_USER")
+          SMTP_PASSWORD=$(clean "$SMTP_PASSWORD"); SMTP_FROM=$(clean "$SMTP_FROM")
+          [ -n "$SMTP_FROM" ] || SMTP_FROM="$SMTP_USER"
           from_email=$(printf '%s' "$SMTP_FROM" | grep -oE '[^<> ]+@[^<> ]+' | head -1 || true)
           {
             echo "GITHUB_REPO=${{ github.repository }}"
