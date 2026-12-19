@@ -769,7 +769,7 @@ function seedTask(o) {
   teamTaskRows.push(t); tEvent(t.id, t.from_user, 'created', null, t.to_user, t.created_at)
   return t
 }
-seedTask({ to_user: 'u-1', from_user: 't-abd', type: 'سحب وإعادة إضافة', urgent: true, created_at: hoursAgo(30), items: [tItem('N40292817A', { qty: '10', reason: 'السعر اتغير' }), tItem('N50011223A')] })
+seedTask({ to_user: 'u-1', from_user: 't-abd', type: 'سحب وإعادة إضافة', urgent: true, created_at: hoursAgo(30), due_at: hoursAgo(2), items: [tItem('N40292817A', { qty: '10', reason: 'السعر اتغير' }), tItem('N50011223A')] })
 seedTask({ to_user: 'u-1', from_user: 't-hus', type: 'منتج جديد', note: 'الصور في الدرايف', created_at: hoursAgo(1), items: [tItem('N81000X'), tItem('NEW-SKU-1')] })
 seedTask({ to_user: 't-abd', type: 'تخزين', status: 'doing', created_at: hoursAgo(5), items: [tItem('N81001X', { qty: '24' })] })
 seedTask({ to_user: 't-hus', type: 'تحديث بيانات', status: 'review', created_at: hoursAgo(20), items: [tItem('N60000001A')] })
