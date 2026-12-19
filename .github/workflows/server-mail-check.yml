@@ -1,0 +1,44 @@
+name: Server mail check
+# Read-only: why sign-in e-mails (forgot password, invitations) don't arrive. Shows the SMTP host/port the sign-in
+# service uses (never the password), tries to reach it, and prints the sign-in service's mail errors (addresses masked).
+on: workflow_dispatch
+permissions: { contents: read }
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SERVER_HOST: ${{ secrets.SERVER_HOST }}
+      SERVER_USER: ${{ secrets.SERVER_USER || 'deploy' }}
+    steps:
+      - name: SSH
+        env:
+          KEY: ${{ secrets.SERVER_SSH_KEY }}
+          KNOWN: ${{ secrets.SERVER_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          k=$(printf '%s' "$KEY" | tr -d '\r')
+          case "$k" in *"BEGIN OPENSSH PRIVATE KEY"*) printf '%s\n' "$k" ;; *) printf '%s' "$k" | tr -d ' \n' | base64 -d ;; esac > ~/.ssh/catalog_server
+          chmod 600 ~/.ssh/catalog_server
+          ssh-keygen -y -f ~/.ssh/catalog_server >/dev/null || { echo "::error::SERVER_SSH_KEY is not a valid key"; exit 1; }
+          if [ -n "$KNOWN" ]; then printf '%s\n' "$KNOWN" >> ~/.ssh/known_hosts; else ssh-keyscan -t ed25519 "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null; fi
+          printf 'Host server\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/catalog_server\n  BatchMode yes\n  ConnectTimeout 25\n  ControlMaster auto\n  ControlPath ~/.ssh/cm-%%r@%%h\n  ControlPersist 15m\n' "$SERVER_HOST" "$SERVER_USER" > ~/.ssh/config
+          for i in 1 2 3 4 5; do ssh server true && exit 0; echo "::warning::server didn't answer (try $i)"; sleep $((i * 20)); done; exit 1
+      - name: Mail
+        run: |
+          ssh server 'bash -s' <<'SH'
+          cd /opt/noon-catalog/supabase
+          envv() { grep "^$1=" .env | tail -1 | cut -d= -f2- | tr -d "'"; }
+          host=$(envv SMTP_HOST); port=$(envv SMTP_PORT)
+          echo "--- .env: host=[$host] port=[$port] user set=$([ -n "$(envv SMTP_USER)" ] && echo yes || echo no) pass set=$([ -n "$(envv SMTP_PASS)" ] && echo yes || echo no) admin_email set=$([ -n "$(envv SMTP_ADMIN_EMAIL)" ] && echo yes || echo no)"
+          printf '%s' "$host" | od -c | head -2
+          echo "--- autoconfirm / site: $(grep -E '^(ENABLE_EMAIL_AUTOCONFIRM|SITE_URL|MAILER_URLPATHS_RECOVERY)=' .env | sed 's/=.*@/=***@/')"
+          au=$(docker compose ps -q auth); echo "auth container: ${au:0:12}"
+          docker inspect "$au" --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -E '^GOTRUE_(SMTP_HOST|SMTP_PORT|SMTP_SENDER_NAME|MAILER_AUTOCONFIRM|SITE_URL|EXTERNAL_EMAIL_ENABLED)=' | sed 's/PASS=.*/PASS=***/'
+          echo "--- reach $host:$port from the auth network"
+          net=$(docker inspect "$au" --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' | awk '{print $1}')
+          docker run --rm --network "$net" alpine:3.20 sh -c "nc -z -w 10 '$host' '$port' && echo reachable || echo NOT reachable; nslookup '$host' 2>&1 | tail -3" || true
+          echo "--- sign-in service log, last 2 hours (mail related)"
+          docker compose logs --since 2h auth 2>&1 | grep -iE 'smtp|mail|recover|error|tls|x509|auth fail|535|550|553' | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/***@***/g' | tail -40
+          SH
