@@ -272,6 +272,13 @@ export async function getWorkHours() { return check(await sb.rpc('work_hours')) 
 export async function setWorkHours(days, start, end) {
   return check(await sb.rpc('work_hours_set', { p_days: days, p_start: start, p_end: end }))
 }
+// official holidays and leaves (0084): an empty name removes the holiday
+export async function holidaySet(day, name) { return check(await sb.rpc('holiday_set', { p_day: day, p_name: name || null })) }
+export async function teamLeaves(from = null, to = null) { return check(await sb.rpc('team_leaves', { p_from: from, p_to: to })) }
+export async function teamLeaveSave({ id = null, user, from, to, kind, note = null }) {
+  return check(await sb.rpc('team_leave_save', { p_id: id, p_user: user, p_from: from, p_to: to, p_kind: kind, p_note: note }))
+}
+export async function teamLeaveDelete(id) { return check(await sb.rpc('team_leave_delete', { p_id: id })) }
 export async function teamSectionSave({ id = null, name, sla, active, auto, steps = null, reasons = null }) {
   return check(await sb.rpc('team_section_save', { p_id: id, p_name: name, p_sla: sla, p_active: active, p_auto: auto, p_steps: steps, p_reasons: reasons }))
 }

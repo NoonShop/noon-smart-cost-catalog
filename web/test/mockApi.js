@@ -80,8 +80,37 @@ export const auth = {
 export const myProfile = () => delay(me)
 // the company's work calendar (database 0082): team deadlines and monitoring
 const workHours = { days: [0, 1, 2, 3, 4, 6], start: '09:00', end: '17:00' }
-export const getWorkHours = () => delay(workHours)
-export const setWorkHours = (days, start, end) => { Object.assign(workHours, { days: [...new Set(days)].sort(), start, end }); return delay(workHours) }
+// official holidays and leaves (0084)
+const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10)
+const pastHoliday = Date.now() - (new Date(Date.now() - 3 * 864e5).getUTCDay() === 5 ? 4 : 3) * 864e5   // never a Friday
+const holidays = [{ day: isoDay(pastHoliday), name: 'شم النسيم' }, { day: isoDay(Date.now() + 9 * 864e5), name: 'عيد الميلاد' }]
+const LEAVE_LABEL = { annual: 'إجازة سنوية', sick: 'إجازة مرضي', casual: 'إجازة عارضة', unpaid: 'إجازة من غير مرتب', mission: 'مأمورية', other: 'إجازة' }
+let leaves = [{ id: 1, user_id: 't-hus', from: isoDay(Date.now() - 864e5), to: isoDay(Date.now() + 864e5), kind: 'annual', note: 'سفر' }]
+let leaveSeq = 2
+const leaveDays = (l) => { let n = 0; for (let t = Date.parse(l.from); t <= Date.parse(l.to); t += 864e5) { const d = new Date(t); if (workHours.days.includes(d.getUTCDay()) && !holidays.some((h) => h.day === isoDay(t))) n++ } return n }
+export const getWorkHours = () => delay({ ...workHours, holidays: [...holidays].sort((a, b) => a.day.localeCompare(b.day)) })
+export const setWorkHours = (days, start, end) => { Object.assign(workHours, { days: [...new Set(days)].sort(), start, end }); return delay({ ...workHours }) }
+export const holidaySet = (day, name) => {
+  if (!isManager()) return fail('ليس لديك صلاحية لهذه العملية')
+  const i = holidays.findIndex((h) => h.day === day)
+  if (!name || !name.trim()) { if (i >= 0) holidays.splice(i, 1) } else if (name.trim().length < 2) return fail('الاسم قصير')
+  else if (i >= 0) holidays[i].name = name.trim(); else holidays.push({ day, name: name.trim() })
+  return delay()
+}
+export const teamLeaves = () => delay(leaves.filter((l) => isManager() || l.user_id === 'u-1')
+  .map((l) => ({ ...l, name: teamPeople.find((p) => p.id === l.user_id)?.name, label: LEAVE_LABEL[l.kind], days: leaveDays(l) }))
+  .sort((a, b) => a.from.localeCompare(b.from)))
+export const teamLeaveSave = ({ id = null, user, from, to, kind, note = null }) => {
+  if (!isManager()) return fail('ليس لديك صلاحية لهذه العملية')
+  if (!from || !to || to < from) return fail('الفترة غلط: من لازم تكون قبل لـ، ولحد سنة')
+  if (leaves.some((l) => l.user_id === user && l.id !== id && l.from <= to && l.to >= from)) return fail('فيه إجازة تانية للشخص ده في نفس الأيام')
+  const row = { user_id: user, from, to, kind, note: note?.trim() || null }
+  if (id) Object.assign(leaves.find((l) => l.id === id), row); else { id = leaveSeq++; leaves.push({ id, ...row }) }
+  const today = isoDay(Date.now())
+  if (from <= today && to >= today) awayOf[user] = true
+  return delay(id)
+}
+export const teamLeaveDelete = (id) => { if (!isManager()) return fail('ليس لديك صلاحية لهذه العملية'); leaves = leaves.filter((l) => l.id !== id); return delay() }
 
 export const dashboardStats = () => delay({
   total_products: products.length, with_cost: products.filter((p) => p.unit_price !== null).length,
@@ -1579,14 +1608,17 @@ export const monitor = {
   attendance: (from, to) => {
     const out = []
     for (let d = new Date(`${from}T12:00:00Z`); d <= new Date(`${to}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 1)) {
-      const day = d.toISOString().slice(0, 10); const wd = d.getUTCDay() !== 5
+      const day = d.toISOString().slice(0, 10); const hol = holidays.find((h) => h.day === day)
       mon.employees.filter((e) => e.active).forEach((e, i) => {
-        const absent = wd && (i === 5 || (i === 4 && d.getUTCDate() % 3 === 0))
+        // a holiday for everyone; employee 5 is on leave every third day (0084)
+        const off = hol ? `إجازة رسمية: ${hol.name}` : d.getUTCDay() !== 5 && i === 4 && d.getUTCDate() % 3 === 0 ? 'إجازة سنوية' : null
+        const wd = d.getUTCDay() !== 5 && !off
+        const absent = wd && i === 5
         const s = !wd || absent ? null : mon.live[Math.min(i, 3)].today
         out.push({ employee_id: e.id, name: e.full_name, group: e.group, day, work_day: wd, shift_start: '09:00', shift_end: '17:00',
           first: s?.first || null, last: s?.last || null, work: s?.work || 0, idle: s?.idle || 0, locked: s?.locked || 0, suspicious: s?.suspicious || 0,
           break: s ? 30 + (i % 3) * 10 : 0, away: s && i === 0 ? 20 : 0,
-          activity: s?.activity ?? null, late: s ? (i === 2 ? 34 : 5) : null, absent })
+          activity: s?.activity ?? null, late: s ? (i === 2 ? 34 : 5) : null, absent, off })
       })
     }
     return delay(out.reverse())
@@ -1601,7 +1633,7 @@ export const monitor = {
       const rs = rows.filter((r) => r.employee_id === e.id); const present = rs.filter((r) => r.first)
       const late = present.filter((r) => r.late > 15)
       return { id: e.id, name: e.full_name, group_id: e.group_id, group: e.group, work_days: rs.filter((r) => r.work_day).length, present: present.length,
-        absent: rs.filter((r) => r.absent).length, late_days: late.length, late_minutes: sum(late, 'late'), work: sum(rs, 'work'), idle: sum(rs, 'idle'),
+        absent: rs.filter((r) => r.absent).length, off_days: rs.filter((r) => r.off).length, late_days: late.length, late_minutes: sum(late, 'late'), work: sum(rs, 'work'), idle: sum(rs, 'idle'),
         locked: sum(rs, 'locked'), suspicious: sum(rs, 'suspicious'), break: sum(rs, 'break'), away: sum(rs, 'away'), activity: act(rs), avg_day: present.length ? Math.round(sum(rs, 'work') / present.length) : null,
         avg_start: present.length ? ['08:58', '09:04', '09:34', '09:01'][i % 4] : null, avg_end: present.length ? ['17:05', '16:52', '17:40', '17:10'][i % 4] : null,
         apps: present.length ? [{ app: 'EXCEL.EXE', minutes: Math.round(sum(rs, 'work') * 0.45) }, { app: 'chrome.exe', minutes: Math.round(sum(rs, 'work') * 0.3) }, { app: 'WhatsApp.exe', minutes: Math.round(sum(rs, 'work') * 0.05) }] : [],
@@ -1616,7 +1648,7 @@ export const monitor = {
       const rs = rows.filter((r) => r.day === day)
       return { day, work_day: rs[0].work_day, present: rs.filter((r) => r.first).length, absent: rs.filter((r) => r.absent).length, work: sum(rs, 'work'), idle: sum(rs, 'idle'), suspicious: sum(rs, 'suspicious'), break: sum(rs, 'break'), away: sum(rs, 'away') }
     })
-    const detail = employeeId ? rows.map((r) => ({ day: r.day, work_day: r.work_day, shift_start: r.shift_start, first: r.first, last: r.last, work: r.work, idle: r.idle,
+    const detail = employeeId ? rows.map((r) => ({ day: r.day, work_day: r.work_day, off: r.off, shift_start: r.shift_start, first: r.first, last: r.last, work: r.work, idle: r.idle,
       locked: r.locked, suspicious: r.suspicious, break: r.break, away: r.away, activity: r.activity, late: r.late, absent: r.absent, alerts: r.suspicious ? 1 : 0 })) : null
     return delay({ from, to, employees: emps, groups, days, detail })
   },
