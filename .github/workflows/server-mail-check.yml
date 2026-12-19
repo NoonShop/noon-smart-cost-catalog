@@ -57,6 +57,11 @@ jobs:
             break
           done
           [ -n "$L" ] || echo "no readable mail log (needs root)"
+          echo "--- can this server send out to Gmail on port 25? (many VPS providers block it)"
+          for h in gmail-smtp-in.l.google.com alt1.gmail-smtp-in.l.google.com; do
+            timeout 15 bash -c "exec 3<>/dev/tcp/$h/25 && head -c 60 <&3" 2>&1 | head -1 | sed "s/^/$h: /" || echo "$h: NO CONNECTION (port 25 blocked?)"
+          done
+          echo "--- mail queue size: $(sudo -n exim -bpc 2>/dev/null || exim -bpc 2>/dev/null || echo 'needs root')"
           d=${host#mail.}
           echo "--- DNS for $d (what Gmail checks)"
           q() { docker run --rm alpine:3.20 sh -c "apk add -q bind-tools >/dev/null 2>&1; dig +short $1 $2"; }
