@@ -101,4 +101,35 @@ do $$ begin
   assert app_private.add_work_hours('2026-01-08 16:00+02', 2) = '2026-01-10 10:00+02', 'Saturday is a work day again';
 end $$;
 
+-- ---------- 0083: the work done next to the time on the PC ----------
+-- سارة on Monday 2026-01-05 (her minutes from 19t): two items delivered (one confirmed, one sent back), a task done;
+-- and one item on Sunday the 11th, outside the report below
+do $$
+declare sara uuid := '00000000-0000-0000-0000-00000000ab06'; sec bigint := (select id from public.team_sections where name = 'خدمة العملاء');
+        p bigint := (select id from public.products order by id limit 1); p2 bigint := (select id from public.products order by id offset 1 limit 1); i1 bigint; i2 bigint; i3 bigint;
+begin
+  insert into public.team_work_items (section_id, product_id, sku, assignee, status, confirmed_at)
+  values (sec, p, (select sku from public.products where id = p), sara, 'confirmed', '2026-01-05 15:00+02') returning id into i1;
+  insert into public.team_work_items (section_id, product_id, sku, assignee, status)
+  values (sec, p, (select sku from public.products where id = p), sara, 'todo') returning id into i2;
+  insert into public.team_work_items (section_id, product_id, sku, assignee, status)
+  values (sec, p2, (select sku from public.products where id = p2), sara, 'review') returning id into i3;
+  insert into public.team_work_events (item_id, actor, kind, created_at) values
+    (i1, sara, 'submit', '2026-01-05 11:00+02'), (i2, sara, 'submit', '2026-01-05 12:00+02'),
+    (i2, '00000000-0000-0000-0000-0000000000e7', 'return', '2026-01-05 13:00+02'),
+    (i3, sara, 'submit', '2026-01-11 10:00+02');
+  insert into public.team_tasks (from_user, to_user, type, status, done_at)
+  values ('00000000-0000-0000-0000-0000000000e7', sara, 'أخرى', 'done', '2026-01-05 16:00+02');
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+do $$
+declare j jsonb := public.monitor_report('2026-01-04', '2026-01-10');
+        o jsonb := (select x->'output' from jsonb_array_elements(j->'employees') x where x->>'name' = 'سارة يوسف');
+begin
+  assert o = '{"submitted": 2, "confirmed": 1, "returned": 1, "tasks_done": 1}', 'سارة''s output: ' || coalesce(o::text, 'null');
+  assert (select x->'output'->>'submitted' from jsonb_array_elements(j->'employees') x where x->>'name' = 'أحمد علي') = '0', 'nothing for أحمد';
+end $$;
+reset role;
+
 select '19z monitor team: ok';

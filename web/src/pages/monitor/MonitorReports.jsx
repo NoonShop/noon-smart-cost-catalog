@@ -132,6 +132,23 @@ const SORTS = {
   activity: (a, b) => (b.activity ?? -1) - (a.activity ?? -1),
   absent: (a, b) => b.absent - a.absent || b.late_days - a.late_days,
   suspicious: (a, b) => b.suspicious - a.suspicious,
+  output: (a, b) => (perHour(b) ?? -1) - (perHour(a) ?? -1) || done(b) - done(a),
+}
+
+/** what they finished in the team in the same days (database 0083): delivered items + general tasks done */
+const done = (x) => (x.output ? (x.output.submitted || 0) + (x.output.tasks_done || 0) : 0)
+const perHour = (x) => (x.output && x.work >= 30 ? Math.round((done(x) / (x.work / 60)) * 10) / 10 : null)
+function Output({ x }) {
+  if (!x.output) return '—'
+  const o = x.output
+  const tip = `سلّم ${o.submitted} بند · اتأكد ${o.confirmed} · رجعله ${o.returned} · ${o.tasks_done} مهمة خلصت`
+  return (
+    <span className="nowrap" title={tip}>
+      <b>{done(x)}</b>
+      {o.returned ? <span className="badge badge-warn" title="بنود رجعتله">↩ {o.returned}</span> : null}
+      {perHour(x) !== null && <span className="muted small"> · {perHour(x)}/ساعة</span>}
+    </span>
+  )
 }
 
 function TeamReport({ r, from, to, onEmployee }) {
@@ -148,6 +165,8 @@ function TeamReport({ r, from, to, onEmployee }) {
         ['متوسط النهاية', (x) => t(x.avg_end)], ['النشاط %', (x) => n(x.activity)], ['خامل (ساعة)', (x) => n(hours(x.idle))],
         ['مقفول (ساعة)', (x) => n(hours(x.locked))], ['مشبوه (دقيقة)', (x) => n(x.suspicious)],
         ['استراحة (دقيقة)', (x) => n(x.break)], ['شغل بعيد عن الجهاز (دقيقة)', (x) => n(x.away)],
+        ['بنود سلّمها', (x) => n(x.output?.submitted)], ['بنود اتأكدت', (x) => n(x.output?.confirmed)], ['بنود رجعتله', (x) => n(x.output?.returned)],
+        ['مهام خلصت', (x) => n(x.output?.tasks_done)], ['إنجاز لكل ساعة شغل', (x) => n(perHour(x))],
         ...(hasAlerts ? [['تنبيهات مهمة', (x) => n(x.alerts?.high)], ['تنبيهات متوسطة', (x) => n(x.alerts?.medium)]] : []),
         ['أكتر برنامج', (x) => t(x.apps?.[0]?.app)]],
     })
@@ -178,7 +197,7 @@ function TeamReport({ r, from, to, onEmployee }) {
       )}
       <div className="toolbar mon-report-bar">
         <span className="chips">
-          {[['work', 'الأكتر شغل'], ['activity', 'النشاط'], ['absent', 'الغياب والتأخير'], ['suspicious', 'المشبوه'], ['name', 'الاسم']].map(([k, l]) => (
+          {[['work', 'الأكتر شغل'], ['output', 'الإنجاز'], ['activity', 'النشاط'], ['absent', 'الغياب والتأخير'], ['suspicious', 'المشبوه'], ['name', 'الاسم']].map(([k, l]) => (
             <button key={k} className={sort === k ? 'chip active' : 'chip'} onClick={() => setSort(k)}>{l}</button>
           ))}
         </span>
@@ -191,7 +210,7 @@ function TeamReport({ r, from, to, onEmployee }) {
       <div className="table-wrap">
         <table className="table mon-report-table">
           <thead>
-            <tr><th>الموظف</th><th>حضر</th><th>غاب</th><th>تأخير</th><th>وقت الشغل</th><th>متوسط اليوم</th><th>بيبدأ</th><th>بيخلّص</th><th>النشاط</th><th>خامل</th><th>مشبوه</th><th>استراحة · بعيد</th>{hasAlerts && <th>تنبيهات</th>}<th>أكتر برنامج</th></tr>
+            <tr><th>الموظف</th><th>حضر</th><th>غاب</th><th>تأخير</th><th>وقت الشغل</th><th>متوسط اليوم</th><th>بيبدأ</th><th>بيخلّص</th><th>النشاط</th><th>خامل</th><th>مشبوه</th><th>استراحة · بعيد</th><th title="البنود اللي سلّمها في أقسام الفريق والمهام اللي خلصها في نفس الأيام">الإنجاز</th>{hasAlerts && <th>تنبيهات</th>}<th>أكتر برنامج</th></tr>
           </thead>
           <tbody>
             {rows.map((x) => (
@@ -208,6 +227,7 @@ function TeamReport({ r, from, to, onEmployee }) {
                 <td>{dur(x.idle)}</td>
                 <td>{x.suspicious ? <span className="badge badge-bad">{dur(x.suspicious)}</span> : '—'}</td>
                 <td><BreakAway x={x} /></td>
+                <td><Output x={x} /></td>
                 {hasAlerts && <td>{x.alerts?.high ? <span className="badge badge-bad">{x.alerts.high} مهم</span> : null} {x.alerts?.medium ? <span className="badge badge-warn">{x.alerts.medium}</span> : null}{!x.alerts?.high && !x.alerts?.medium ? '—' : null}</td>}
                 <td className="mono small">{x.apps?.[0]?.app || '—'}</td>
               </tr>
@@ -242,6 +262,8 @@ function EmployeeReport({ r, from, to, onBack }) {
         ['آخر نشاط', (x) => t(x.last ? clock(x.last) : null)], ['دقايق الشغل', (x) => n(x.work)], ['النشاط %', (x) => n(x.activity)],
         ['خامل (دقيقة)', (x) => n(x.idle)], ['مقفول (دقيقة)', (x) => n(x.locked)], ['مشبوه (دقيقة)', (x) => n(x.suspicious)],
         ['استراحة (دقيقة)', (x) => n(x.break)], ['شغل بعيد عن الجهاز (دقيقة)', (x) => n(x.away)],
+        ['بنود سلّمها', (x) => n(x.output?.submitted)], ['بنود اتأكدت', (x) => n(x.output?.confirmed)], ['بنود رجعتله', (x) => n(x.output?.returned)],
+        ['مهام خلصت', (x) => n(x.output?.tasks_done)], ['إنجاز لكل ساعة شغل', (x) => n(perHour(x))],
         ['تأخير (دقيقة)', (x) => n(x.late)], ['تنبيهات', (x) => n(x.alerts)]],
     })
   }

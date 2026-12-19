@@ -153,6 +153,9 @@ with sync_playwright() as pw:
     # التقارير: الفريق ← موظف ← يوم
     p.goto(URL + "#/monitor/reports?from=2026-12-01&to=2026-12-16"); p.wait_for_selector(".mon-report-table tbody tr")
     check(p.locator(".mon-report-table tbody tr").count() >= 6, "employees in the team report")
+    check(p.locator(".mon-report-table th:has-text('الإنجاز')").count() == 1, "the work done next to the PC time")
+    p.click(".chip:has-text('الإنجاز')")
+    check("/ساعة" in p.locator(".mon-report-table tbody tr").first.inner_text(), "output per work hour, best first")
     check(p.locator(".mon-chart-col").count() == 16, "one bar per day")
     check(p.locator(".mon-chart-col.off").count() == 2, "Fridays faded")
     p.locator(".mon-chart-col").nth(3).hover()
