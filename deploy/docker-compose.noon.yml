@@ -28,6 +28,8 @@ services:
       # Used by run-job / backup-now / sync-odoo / noon-sync-product to start GitHub Actions workflows
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
       GITHUB_REPO: ${GITHUB_REPO:-NoonShop/noon-smart-cost-catalog}
+      # شؤون الموظفين: نفس التوكن اللي في برنامج البصمة على كمبيوتر المعرض
+      HR_DEVICE_TOKEN: ${HR_DEVICE_TOKEN:-}
 
   studio:
     profiles: ["studio"]

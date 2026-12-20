@@ -1,0 +1,326 @@
+// محرك القواعد: بيحوّل البصمات والطلبات والاستثناءات لحالة كل يوم، وبيطلع الخصومات والمرتب.
+// كل التواريخ نصوص 'YYYY-MM-DD' وكل الأوقات بتوقيت القاهرة.
+
+export const DEFAULT_RULES = {
+  absence: { allowance_per_month: 2, beyond_deduct_days: 1, beyond_penalty_days: 1, leave_counts_in_allowance: true },
+  late: { tiers: [{ up_to: 60, days: 0.25 }, { up_to: 120, days: 0.5 }, { up_to: 100000, days: 1 }], warning_at: 5 },
+  early: { tiers: [{ up_to: 60, days: 0.25 }, { up_to: 120, days: 0.5 }, { up_to: 100000, days: 1 }] },
+  permission: { per_month: 2, max_minutes: 120, over_limit_days: 0.25 },
+  missing_punch_days: 0,
+  annual: { default_days: 21, min_notice_days: 0, carry_over_max: 7 },
+  sick_deducts: false,
+  unpaid_deduct_days: 1,
+};
+
+export function mergeRules(r) {
+  const out = JSON.parse(JSON.stringify(DEFAULT_RULES));
+  if (!r) return out;
+  for (const k of Object.keys(r)) {
+    if (r[k] && typeof r[k] === 'object' && !Array.isArray(r[k]) && out[k] && typeof out[k] === 'object') out[k] = { ...out[k], ...r[k] };
+    else out[k] = r[k];
+  }
+  return out;
+}
+
+// ---------- أدوات التاريخ ----------
+const pad = (n) => String(n).padStart(2, '0');
+export const ymd = (d) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+export const parseDate = (s) => { const [y, m, d] = s.slice(0, 10).split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
+export const addDays = (s, n) => { const d = parseDate(s); d.setUTCDate(d.getUTCDate() + n); return ymd(d); };
+export const weekday = (s) => parseDate(s).getUTCDay(); // 0 = الأحد
+export const daysBetween = (a, b) => Math.round((parseDate(b) - parseDate(a)) / 86400000);
+export function eachDay(from, to) { const out = []; for (let d = from; d <= to; d = addDays(d, 1)) out.push(d); return out; }
+export const toMin = (t) => { if (!t) return null; const [h, m] = t.split(':').map(Number); return h * 60 + (m || 0); };
+export const fmtMin = (m) => (m == null ? '—' : `${Math.floor(m / 60)}:${pad(m % 60)}`);
+export function cairoToday() {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  return parts; // YYYY-MM-DD
+}
+export function cairoNowMinutes() {
+  const s = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+  return toMin(s);
+}
+
+// فترة المرتب: من يوم startDay لحد اليوم اللي قبله في الشهر اللي بعده. المفتاح = شهر نهاية الفترة.
+export function periodFor(date, startDay = 28) {
+  const d = parseDate(date);
+  let y = d.getUTCFullYear(), m = d.getUTCMonth();
+  if (startDay <= 1) {
+    const from = `${y}-${pad(m + 1)}-01`;
+    const to = ymd(new Date(Date.UTC(y, m + 1, 0)));
+    return { key: `${y}-${pad(m + 1)}`, from, to };
+  }
+  if (d.getUTCDate() >= startDay) { m += 1; if (m > 11) { m = 0; y += 1; } }
+  const end = new Date(Date.UTC(y, m, startDay - 1));
+  const start = new Date(Date.UTC(y, m - 1, startDay));
+  return { key: `${y}-${pad(m + 1)}`, from: ymd(start), to: ymd(end) };
+}
+export function periodByKey(key, startDay = 28) {
+  const [y, m] = key.split('-').map(Number);
+  if (startDay <= 1) return periodFor(`${y}-${pad(m)}-01`, 1);
+  return periodFor(ymd(new Date(Date.UTC(y, m - 1, startDay - 1))), startDay);
+}
+export function shiftPeriodKey(key, delta) {
+  const [y, m] = key.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}`;
+}
+
+// جدول الموظف الفعلي (وردية + تعديلاته الخاصة)
+export function scheduleFor(emp, shift, settings) {
+  const weekend = settings?.weekend_days ?? [5];
+  const work_days = emp.custom_work_days?.length ? emp.custom_work_days
+    : shift?.work_days?.length ? shift.work_days
+    : [0, 1, 2, 3, 4, 5, 6].filter((d) => !weekend.includes(d));
+  return {
+    start: toMin(emp.custom_start || shift?.start_time || '09:00'),
+    end: toMin(emp.custom_end || shift?.end_time || '17:00'),
+    grace: emp.custom_grace ?? shift?.grace_minutes ?? 15,
+    work_days,
+  };
+}
+
+function tierDays(tiers, minutes) {
+  for (const t of tiers) if (minutes <= t.up_to) return t.days;
+  return tiers.length ? tiers[tiers.length - 1].days : 0;
+}
+
+export const REQUEST_LABELS = {
+  annual: 'إجازة سنوية', casual: 'إجازة عارضة', sick: 'إجازة مرضية', unpaid: 'إجازة بدون مرتب',
+  late: 'إذن تأخير', early: 'إذن انصراف بدري', mission: 'مأمورية',
+};
+export const STATUS_LABELS = {
+  present: 'حاضر', absent: 'غياب', leave: 'إجازة', sick: 'مرضي', unpaid: 'بدون مرتب', mission: 'مأمورية',
+  off: 'إجازة أسبوعية', holiday: 'إجازة رسمية', future: '—', before_hire: 'قبل التعيين', today: 'لسه مابصمش',
+};
+
+/**
+ * يحسب أيام موظف واحد.
+ * input: { emp, shift, settings, from, to, today, punches[], requests[], exceptions[], holidays[] }
+ * punches: [{punched_at:'YYYY-MM-DDTHH:MM:SS'}] — بصمات الموظف بس
+ * requests: طلبات الموظف (المتوافق عليها بس بتتحسب)
+ * الرصيد السنوي بيتحسب من أول السنة، عشان كده بنبدأ الحساب من 1 يناير ونرجّع الفترة المطلوبة بس.
+ */
+export function computeDays(input) {
+  const { emp, shift, settings, from, to, punches = [], requests = [], exceptions = [], holidays = [] } = input;
+  const today = input.today || cairoToday();
+  const nowMin = input.nowMin ?? cairoNowMinutes();
+  const rules = mergeRules(settings?.rules);
+  const startDay = settings?.payroll_start_day ?? 28;
+  const sch = scheduleFor(emp, shift, settings);
+
+  const byDay = new Map();
+  for (const p of punches) {
+    const d = p.punched_at.slice(0, 10);
+    const t = toMin(p.punched_at.slice(11, 16));
+    if (!byDay.has(d)) byDay.set(d, []);
+    byDay.get(d).push(t);
+  }
+  for (const v of byDay.values()) v.sort((a, b) => a - b);
+
+  const approved = requests.filter((r) => r.status === 'approved');
+  const leaveOn = (d) => approved.find((r) => !['late', 'early'].includes(r.type) && r.start_date <= d && r.end_date >= d);
+  const permsOn = (d, type) => approved.filter((r) => r.type === type && r.start_date <= d && r.end_date >= d);
+  const exOn = new Map(exceptions.map((x) => [x.day, x]));
+  const holidayOn = new Map(holidays.map((h) => [h.day, h.name]));
+
+  const yearStart = `${from.slice(0, 4)}-01-01`;
+  const realFrom = yearStart < from ? yearStart : from;
+  const entitlement = Number(emp.annual_leave_days ?? rules.annual.default_days ?? 21);
+  let balance = entitlement - Number(emp.opening_leave_used || 0);
+  let curYear = realFrom.slice(0, 4);
+  const allowanceUsed = {}; const permUsed = {}; const lateCount = {};
+
+  const out = [];
+  for (const d of eachDay(realFrom, to)) {
+    if (d.slice(0, 4) !== curYear) { curYear = d.slice(0, 4); balance = entitlement; }
+    const pk = periodFor(d, startDay).key;
+    const day = { date: d, period: pk, status: 'present', in: null, out: null, lateMin: 0, earlyMin: 0,
+      deductDays: 0, penaltyDays: 0, balanceDays: 0, permissionDays: 0, flags: [], note: '', exception: exOn.get(d) || null };
+    const isWork = sch.work_days.includes(weekday(d));
+    const holiday = holidayOn.get(d);
+    const pts = byDay.get(d) || [];
+    const ex = day.exception;
+
+    if (emp.hire_date && d < emp.hire_date) {
+      day.status = 'before_hire'; day.deductDays = 1; out.push(day); continue;
+    }
+    if (d > today) { day.status = 'future'; out.push(day); continue; }
+
+    if (pts.length) { day.in = pts[0]; if (pts.length > 1 && pts[pts.length - 1] - pts[0] >= 30) day.out = pts[pts.length - 1]; }
+
+    if (!isWork || holiday) {
+      day.status = holiday ? 'holiday' : 'off';
+      if (holiday) day.note = holiday;
+      if (pts.length) day.flags.push('شغال يوم إجازة');
+      out.push(day); continue;
+    }
+
+    const lv = leaveOn(d);
+    const countAllowance = (kind) => {
+      allowanceUsed[pk] = (allowanceUsed[pk] || 0) + 1; day.counted = true;
+      const within = allowanceUsed[pk] <= rules.absence.allowance_per_month;
+      if (within && balance >= 1) { day.balanceDays = 1; balance -= 1; }
+      else if (within) { day.deductDays = 1; day.flags.push('الرصيد السنوي خلص'); }
+      else {
+        day.deductDays = rules.absence.beyond_deduct_days; day.penaltyDays = rules.absence.beyond_penalty_days;
+        day.flags.push(`${kind} رقم ${allowanceUsed[pk]} في الشهر`);
+      }
+    };
+
+    if (lv && lv.type !== 'mission' && !pts.length) {
+      // إجازة متوافق عليها
+      if (lv.is_exception) { day.status = lv.type === 'mission' ? 'mission' : 'leave'; day.note = 'استثناء'; out.push(day); continue; }
+      if (lv.type === 'mission') { day.status = 'mission'; out.push(day); continue; }
+      if (lv.type === 'sick') {
+        day.status = 'sick';
+        if (rules.sick_deducts) countAllowance('إجازة');
+        out.push(day); continue;
+      }
+      if (lv.type === 'unpaid') { day.status = 'unpaid'; day.deductDays = rules.unpaid_deduct_days; out.push(day); continue; }
+      day.status = 'leave';
+      if (ex) { applyException(day, ex, () => { if (balance >= 1 && !ex.waive_balance) { day.balanceDays = 1; balance -= 1; } }); out.push(day); continue; }
+      if (rules.absence.leave_counts_in_allowance) countAllowance('إجازة');
+      else if (balance >= 1) { day.balanceDays = 1; balance -= 1; } else { day.deductDays = 1; day.flags.push('الرصيد السنوي خلص'); }
+      out.push(day); continue;
+    }
+    if (lv && lv.type === 'mission') { day.status = 'mission'; out.push(day); continue; }
+
+    if (!pts.length) {
+      if (d === today && nowMin < sch.end) { day.status = 'today'; out.push(day); continue; }
+      day.status = 'absent';
+      if (ex) {
+        applyException(day, ex, () => {
+          if (!ex.waive_balance) { if (balance >= 1) { day.balanceDays = 1; balance -= 1; } else day.deductDays = 1; }
+          else if (!ex.waive_deduction) day.deductDays = 1;
+        });
+        out.push(day); continue;
+      }
+      countAllowance('غياب');
+      out.push(day); continue;
+    }
+
+    // حاضر: تأخير وانصراف بدري وأذونات
+    const late = Math.max(0, day.in - sch.start);
+    const early = day.out != null ? Math.max(0, sch.end - day.out) : 0;
+    const latePerms = permsOn(d, 'late'); const earlyPerms = permsOn(d, 'early');
+    const usePerm = (perms, minutes) => {
+      if (!perms.length || minutes <= sch.grace) return minutes;
+      const p = perms[0];
+      const allowed = Math.min(p.minutes || rules.permission.max_minutes, rules.permission.max_minutes);
+      if (!p.is_exception) {
+        permUsed[pk] = (permUsed[pk] || 0) + 1;
+        if (permUsed[pk] > rules.permission.per_month) { day.permissionDays += rules.permission.over_limit_days; day.flags.push(`إذن رقم ${permUsed[pk]} في الشهر`); }
+      }
+      day.flags.push(p.type === 'late' ? 'إذن تأخير' : 'إذن انصراف');
+      return Math.max(0, minutes - allowed);
+    };
+    const lateLeft = usePerm(latePerms, late);
+    const earlyLeft = usePerm(earlyPerms, early);
+
+    if (lateLeft > sch.grace) {
+      day.lateMin = lateLeft;
+      day.deductDays += tierDays(rules.late.tiers, lateLeft);
+      lateCount[pk] = (lateCount[pk] || 0) + 1;
+      if (rules.late.warning_at && lateCount[pk] >= rules.late.warning_at) day.flags.push(`تأخير رقم ${lateCount[pk]} (إنذار)`);
+    } else if (late > 0) day.lateMin = late, day.flags.push('في السماح');
+
+    if (day.out == null) {
+      if (d !== today) { day.flags.push('بصمة ناقصة'); day.deductDays += rules.missing_punch_days || 0; }
+    } else if (earlyLeft > sch.grace) {
+      day.earlyMin = earlyLeft;
+      day.deductDays += tierDays(rules.early.tiers, earlyLeft);
+    }
+    if (ex) applyException(day, ex, () => {});
+    out.push(day);
+  }
+  return out.filter((x) => x.date >= from);
+}
+
+function applyException(day, ex, rest) {
+  rest();
+  if (ex.waive_deduction) { day.deductDays = 0; day.penaltyDays = 0; day.permissionDays = 0; }
+  if (ex.waive_balance) day.balanceDays = 0;
+  day.note = `استثناء: ${ex.reason}`;
+}
+
+// ملخص فترة + المرتب
+export function summarize(days, emp, settings, adjustments = []) {
+  const divisor = Number(settings?.daily_divisor || 30);
+  const base = Number(emp.base_salary || 0);
+  const rate = base / divisor;
+  const t = { present: 0, absent: 0, leave: 0, sick: 0, late: 0, early: 0, missing: 0, permissions: 0,
+    absenceDeductDays: 0, lateDeductDays: 0, otherDeductDays: 0, penaltyDays: 0, balanceDays: 0, exceptions: 0 };
+  for (const d of days) {
+    if (d.status === 'present' || d.status === 'mission') t.present++;
+    if (d.status === 'absent') t.absent++;
+    if (d.status === 'leave') t.leave++;
+    if (d.status === 'sick') t.sick++;
+    if (d.lateMin && !d.flags.includes('في السماح')) t.late++;
+    if (d.earlyMin) t.early++;
+    if (d.flags.includes('بصمة ناقصة')) t.missing++;
+    if (d.flags.some((f) => f.startsWith('إذن'))) t.permissions++;
+    if (d.exception) t.exceptions++;
+    if (['absent', 'leave', 'unpaid', 'before_hire'].includes(d.status)) t.absenceDeductDays += d.deductDays;
+    else if (d.status === 'present') t.lateDeductDays += d.deductDays;
+    else t.otherDeductDays += d.deductDays;
+    t.otherDeductDays += d.permissionDays;
+    t.penaltyDays += d.penaltyDays;
+    t.balanceDays += d.balanceDays;
+  }
+  const sum = (k) => adjustments.filter((a) => a.kind === k).reduce((s, a) => s + Number(a.amount || 0) + Number(a.days || 0) * rate, 0);
+  const money = {
+    base, rate,
+    overtime: sum('overtime'), commission: sum('commission'), bonus: sum('bonus'),
+    absence: t.absenceDeductDays * rate,
+    late: (t.lateDeductDays + t.otherDeductDays) * rate,
+    penalties: t.penaltyDays * rate + sum('penalty'),
+    otherDeductions: sum('deduction'),
+  };
+  money.net = money.base + money.overtime + money.commission + money.bonus - money.absence - money.late - money.penalties - money.otherDeductions;
+  for (const k of Object.keys(money)) money[k] = Math.round(money[k] * 100) / 100;
+  return { totals: t, money };
+}
+
+// الرصيد السنوي المتبقي لحد تاريخ معين
+export function annualBalance(input) {
+  const year = (input.to || cairoToday()).slice(0, 4);
+  const days = computeDays({ ...input, from: `${year}-01-01` });
+  const rules = mergeRules(input.settings?.rules);
+  const entitlement = Number(input.emp.annual_leave_days ?? rules.annual.default_days ?? 21);
+  const used = days.reduce((s, d) => s + d.balanceDays, 0) + Number(input.emp.opening_leave_used || 0);
+  return { entitlement, used, remaining: Math.max(0, entitlement - used) };
+}
+
+// أثر طلب قبل ما يتبعت: بنحسب الفترة مرة من غير الطلب ومرة كأنه اتوافق عليه
+export function requestImpact(input, req) {
+  const from = req.start_date < input.from ? req.start_date : input.from;
+  const to = req.end_date > input.to ? req.end_date : input.to;
+  const farFuture = to > (input.today || cairoToday()) ? to : (input.today || cairoToday());
+  const base = { ...input, from, to, today: farFuture, nowMin: 24 * 60 };
+  // الأيام الجاية مالهاش بصمات، فنعتبرها حضور عادي في الحالتين عشان الفرق يبقى أثر الطلب بس
+  const fake = [];
+  const sch = scheduleFor(input.emp, input.shift, input.settings);
+  for (const d of eachDay(addDays(input.today || cairoToday(), 1), farFuture)) {
+    fake.push({ punched_at: `${d}T${fmtHM(sch.start)}:00` }, { punched_at: `${d}T${fmtHM(sch.end)}:00` });
+  }
+  const isLeave = !['late', 'early'].includes(req.type);
+  const strip = (ps) => isLeave ? ps.filter((p) => p.punched_at.slice(0, 10) < req.start_date || p.punched_at.slice(0, 10) > req.end_date) : ps;
+  const before = computeDays({ ...base, punches: [...input.punches, ...fake] });
+  const r2 = { ...req, status: 'approved' };
+  const after = computeDays({ ...base, punches: strip([...input.punches, ...fake]), requests: [...input.requests, r2] });
+  const lines = [];
+  let workDays = 0, balance = 0, deduct = 0, penalty = 0;
+  for (let i = 0; i < after.length; i++) {
+    const a = after[i], b = before[i];
+    if (a.date < req.start_date || a.date > req.end_date) continue;
+    if (isLeave && ['leave', 'sick', 'unpaid', 'mission'].includes(a.status)) workDays++;
+    balance += a.balanceDays - b.balanceDays;
+    deduct += (a.deductDays + a.permissionDays) - (b.deductDays + b.permissionDays);
+    penalty += a.penaltyDays - b.penaltyDays;
+    if (a.flags.length && isLeave) lines.push(`${a.date}: ${a.flags.join('، ')}`);
+  }
+  return { workDays, balance, deduct: round2(deduct), penalty: round2(penalty), lines, after };
+}
+const round2 = (n) => Math.round(n * 100) / 100;
+const fmtHM = (m) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;

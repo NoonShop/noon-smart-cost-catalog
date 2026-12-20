@@ -68,6 +68,10 @@ window.__mock = { products, history, prices, imports, mapping: () => mapping }
 const fail = (msg) => Promise.reject(new Error(msg))
 const editor = () => role === 'admin' || role === 'editor'
 
+// شؤون الموظفين مالهاش نسخة تجريبية
+export const supabaseClient = null
+export const hrAccess = async () => ({ manage: false, payroll: false, employee_id: null })
+
 export const auth = {
   session: () => delay(ls.getItem('mockLoggedOut') === '1' ? null : { user: { id: me.id, email: me.email } }),
   onChange: () => () => {},
