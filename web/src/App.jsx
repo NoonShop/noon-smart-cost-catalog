@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { auth, myProfile, arrivedByInvite, navCounts, getWorkHours } from '@api'
+import { auth, myProfile, arrivedByInvite, navCounts, getWorkHours, hrAccess } from '@api'
 import { setWorkCalendar } from './lib/team.js'
 import { Loading, ErrorBox, can } from './ui.jsx'
 import AuthScreen, { SetPassword } from './pages/AuthScreen.jsx'
@@ -18,6 +18,7 @@ const ProfitTools = lazy(() => import('./pages/ProfitTools.jsx'))
 const ProductsCheck = lazy(() => import('./pages/ProductsCheck.jsx'))
 const Monitor = lazy(() => import('./pages/Monitor.jsx'))
 const NotificationBell = lazy(() => import('./pages/NotificationBell.jsx'))
+const HrApp = lazy(() => import('./hr/HrApp.jsx'))   // شؤون الموظفين
 
 // grouped like the redesign: the number beside a link comes from nav_counts (red = money is being lost)
 const NAV = [
@@ -29,6 +30,8 @@ const NAV = [
   { group: 'نون', path: 'profit', label: 'الربح والأسعار', icon: '٪', count: 'offers_losing', bad: true },
   { group: 'الفريق', path: 'team', label: 'مهام الفريق', icon: '☑', count: 'team' },
   { group: 'الفريق', path: 'monitor', label: 'متابعة الأجهزة', icon: '◉', count: 'monitor_alerts', bad: true, perms: ['monitor_view_all', 'monitor_view_group', 'monitor_manage'] },
+  { group: 'شؤون الموظفين', path: 'hr', label: 'شؤون الموظفين', icon: '☷', hr: 'manage' },
+  { group: 'شؤون الموظفين', path: 'hr/me', label: 'صفحتي', icon: '◔', hr: 'self' },
   { group: 'البيانات', path: 'import', label: 'استيراد كتالوج Noon', icon: '⇪', perm: 'import' },
   { group: 'البيانات', path: 'exports', label: 'التقارير والتصدير', icon: '⇩' },
   { group: 'البيانات', path: 'settings', label: 'الإعدادات', icon: '⚙' },
@@ -69,6 +72,8 @@ export default function App() {
   const [profileError, setProfileError] = useState(null)
   const route = useHashRoute()
   const counts = useNavCounts(!!profile?.active)
+  const [hr, setHr] = useState(null)   // {manage, payroll, employee_id}: هل يشوف شؤون الموظفين وصفحته
+  useEffect(() => { if (profile?.active) hrAccess().then(setHr).catch(() => setHr(null)) }, [profile])
 
   useEffect(() => {
     auth.session().then(setSession).catch(() => setSession(null))
@@ -116,10 +121,15 @@ export default function App() {
     case 'exports': page = <Exports profile={profile} />; break
     case 'monitor': page = <Monitor param={param} query={query} profile={profile} />; break
     case 'settings': page = <Settings key={param} tab={param} profile={profile} />; break
-    default: page = <Dashboard profile={profile} />
+    case 'hr': page = <HrApp param={param} query={query} profile={profile} />; break
+    default: page = profile.role === 'viewer' && hr?.employee_id && !hr?.manage
+      ? <HrApp param="me" query="" profile={profile} />   // موظف من غير شغل على الكتالوج: صفحته على طول
+      : <Dashboard profile={profile} />
   }
-  const active = section === 'product' ? 'catalog' : section
-  const nav = NAV.filter((n) => (!n.perm || can(profile, n.perm)) && (!n.perms || n.perms.some((x) => can(profile, x))))
+  const hrSelf = /^(me|my-|request$)/.test(param)
+  const active = section === 'product' ? 'catalog' : section === 'hr' ? (hrSelf || !hr?.manage ? 'hr/me' : 'hr') : section
+  const nav = NAV.filter((n) => (!n.perm || can(profile, n.perm)) && (!n.perms || n.perms.some((x) => can(profile, x)))
+    && (!n.hr || (n.hr === 'manage' ? hr?.manage : hr?.employee_id)))
 
   return (
     <div className="shell">

@@ -1,0 +1,146 @@
+import React, { useMemo, useState } from 'react';
+import { supabase, audit } from '../lib/supabase.js';
+import { mergeRules, periodFor, periodByKey, shiftPeriodKey, computeDays, summarize } from '../lib/engine.js';
+import { engineInput } from '../lib/data.js';
+import { money, num, dayLabel, periodLabel } from '../lib/format.js';
+import { toast } from '../components/ui.jsx';
+import { DaysPicker } from './Employees.jsx';
+
+function N({ label, value, onChange, step = 1, hint }) {
+  return <label className="f">{label}<input type="number" step={step} value={value} onChange={(e) => onChange(e.target.value === '' ? '' : +e.target.value)} />{hint && <span className="small">{hint}</span>}</label>;
+}
+
+function Tiers({ tiers, onChange }) {
+  const set = (i, k, v) => onChange(tiers.map((t, j) => (j === i ? { ...t, [k]: +v } : t)));
+  return (
+    <div className="stack">
+      {tiers.map((t, i) => (
+        <div key={i} className="grid3" style={{ alignItems: 'end' }}>
+          <label className="f">لحد (دقيقة)<input type="number" value={t.up_to >= 100000 ? '' : t.up_to} placeholder="أكتر من كده" onChange={(e) => set(i, 'up_to', e.target.value === '' ? 100000 : e.target.value)} /></label>
+          <label className="f">الخصم (يوم)<input type="number" step="0.25" value={t.days} onChange={(e) => set(i, 'days', e.target.value)} /></label>
+          <button className="btn sm danger" onClick={() => onChange(tiers.filter((_, j) => j !== i))}>شيل</button>
+        </div>
+      ))}
+      <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => onChange([...tiers.slice(0, -1), { up_to: 180, days: 0.5 }, tiers[tiers.length - 1] || { up_to: 100000, days: 1 }])}>+ شريحة</button>
+    </div>
+  );
+}
+
+function Holidays({ ctx, me, reload }) {
+  const [day, setDay] = useState(''); const [name, setName] = useState('');
+  async function add() {
+    if (!day || !name) return toast('اكتب التاريخ والاسم');
+    const { error } = await supabase.from('hr_holidays').upsert({ day, name });
+    if (error) return toast(error.message); await audit(me.id, 'holiday_add', { day, name }); setDay(''); setName(''); reload();
+  }
+  async function del(h) { const { error } = await supabase.from('hr_holidays').delete().eq('day', h.day); if (error) return toast(error.message); reload(); }
+  const upcoming = ctx.holidays.filter((h) => h.day >= `${ctx.today.slice(0, 4)}-01-01`);
+  return (
+    <div className="card">
+      <h2>الإجازات الرسمية</h2>
+      <div className="muted small">مابتتحسبش غياب ولا بتتخصم من الرصيد. اللي يشتغل فيها بيطلعله تنبيه «شغال يوم إجازة» عشان تضيفله أوفرتايم أو يوم بدل.</div>
+      {upcoming.map((h) => <div key={h.day} className="between"><span>{h.name}</span><span className="muted">{dayLabel(h.day)} <button className="btn sm danger" onClick={() => del(h)}>شيل</button></span></div>)}
+      <div className="grid3" style={{ alignItems: 'end' }}>
+        <label className="f">اليوم<input type="date" value={day} onChange={(e) => setDay(e.target.value)} /></label>
+        <label className="f">الاسم<input value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <button className="btn" onClick={add}>+ ضيف</button>
+      </div>
+    </div>
+  );
+}
+
+function TryRules({ ctx, draft }) {
+  const active = ctx.employees.filter((e) => e.active);
+  const [empId, setEmpId] = useState(active[0]?.id || '');
+  const prevKey = shiftPeriodKey(periodFor(ctx.today, ctx.settings.payroll_start_day).key, -1);
+  const result = useMemo(() => {
+    const emp = ctx.employees.find((e) => e.id === empId);
+    if (!emp) return null;
+    const run = (settings) => {
+      const p = periodByKey(prevKey, settings.payroll_start_day);
+      const c = { ...ctx, settings };
+      const input = engineInput(c, emp, p.from, p.to);
+      const adj = ctx.adjustments.filter((a) => a.employee_id === emp.id && a.period_key === prevKey);
+      return summarize(computeDays(input), emp, settings, adj).money.net;
+    };
+    try { return { before: run(ctx.settings), after: run(draft) }; } catch { return null; }
+  }, [ctx, draft, empId, prevKey]);
+  return (
+    <div className="card" style={{ background: '#0E3B30', color: '#fff' }}>
+      <h2>جرّب القواعد قبل ما تحفظها</h2>
+      <div className="small" style={{ color: '#CFE3DC' }}>المرتب في {periodLabel(prevKey)} بالقواعد الحالية قصاد اللي انت بتعدّله دلوقتي.</div>
+      <select className="in" value={empId} onChange={(e) => setEmpId(e.target.value)}>{active.map((e) => <option key={e.id} value={e.id}>{e.full_name}</option>)}</select>
+      {result && <div className="between"><span>دلوقتي: <b>{money(result.before)}</b></span><span>بعد التعديل: <b style={{ color: '#FEEE00' }}>{money(result.after)}</b></span><span>الفرق: <b>{money(result.after - result.before)}</b></span></div>}
+    </div>
+  );
+}
+
+export default function Rules({ me, ctx, reload }) {
+  const s = ctx.settings;
+  const [f, setF] = useState({ company_name: s.company_name, payroll_start_day: s.payroll_start_day, daily_divisor: s.daily_divisor, weekend_days: s.weekend_days, exception_reasons: s.exception_reasons.join('، ') });
+  const [r, setR] = useState(mergeRules(s.rules));
+  const setRule = (sec, k) => (v) => setR({ ...r, [sec]: { ...r[sec], [k]: v } });
+  const draft = useMemo(() => ({ ...s, ...f, rules: r, exception_reasons: s.exception_reasons }), [s, f, r]);
+  async function save() {
+    const row = { company_name: f.company_name, payroll_start_day: +f.payroll_start_day, daily_divisor: +f.daily_divisor, weekend_days: f.weekend_days,
+      exception_reasons: f.exception_reasons.split(/[،,]/).map((x) => x.trim()).filter(Boolean), rules: r, updated_at: new Date().toISOString() };
+    const { error } = await supabase.from('hr_settings').update(row).eq('id', 1);
+    if (error) return toast(error.message);
+    await audit(me.id, 'rules_update', row); toast('اتحفظت القواعد'); reload();
+  }
+  return (
+    <div className="page">
+      <div className="between"><div className="stack" style={{ gap: 4 }}><h1>القواعد والإعدادات</h1><div className="muted">كل قاعدة بتتطبق لوحدها على الحضور والطلبات وبتطلع في المرتب. الشهور المعتمدة مابتتغيرش.</div></div>
+        <button className="btn primary" onClick={save}>احفظ كل التعديلات</button></div>
+      <TryRules ctx={ctx} draft={draft} />
+      <div className="grid3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', alignItems: 'start' }}>
+        <div className="card">
+          <h2>الشهر والمرتب</h2>
+          <N label="الشهر بيبدأ يوم" value={f.payroll_start_day} onChange={(v) => setF({ ...f, payroll_start_day: v })} hint={`يعني الفترة من ${f.payroll_start_day} لحد ${f.payroll_start_day > 1 ? f.payroll_start_day - 1 : 'آخر الشهر'} في الشهر اللي بعده`} />
+          <N label="اليومية = المرتب ÷" value={f.daily_divisor} onChange={(v) => setF({ ...f, daily_divisor: v })} />
+          <label className="f">اسم الشركة<input value={f.company_name} onChange={(e) => setF({ ...f, company_name: e.target.value })} /></label>
+          <span className="muted small">الإجازة الأسبوعية (للي مالوش وردية)</span>
+          <DaysPicker value={f.weekend_days} onChange={(v) => setF({ ...f, weekend_days: v })} />
+        </div>
+        <div className="card">
+          <h2>الغياب</h2>
+          <N label="أيام مسموحة في الشهر (من الرصيد السنوي)" value={r.absence.allowance_per_month} onChange={setRule('absence', 'allowance_per_month')} />
+          <div className="grid2">
+            <N label="بعدها: خصم (يوم)" step={0.25} value={r.absence.beyond_deduct_days} onChange={setRule('absence', 'beyond_deduct_days')} />
+            <N label="+ جزاء (يوم)" step={0.25} value={r.absence.beyond_penalty_days} onChange={setRule('absence', 'beyond_penalty_days')} />
+          </div>
+          <label className="check"><input type="checkbox" checked={r.absence.leave_counts_in_allowance} onChange={(e) => setRule('absence', 'leave_counts_in_allowance')(e.target.checked)} /> الإجازة السنوية والعارضة بتتحسب من المسموح في الشهر</label>
+          <div className="muted small">مثال: لو المسموح 2، اليوم التالت = خصم {num(r.absence.beyond_deduct_days)} + جزاء {num(r.absence.beyond_penalty_days)}.</div>
+        </div>
+        <div className="card">
+          <h2>التأخير</h2>
+          <div className="muted small">فترة السماح بتتحدد في الوردية أو للموظف. بعدها:</div>
+          <Tiers tiers={r.late.tiers} onChange={setRule('late', 'tiers')} />
+          <N label="إنذار من التأخير رقم (في الشهر)" value={r.late.warning_at} onChange={setRule('late', 'warning_at')} />
+        </div>
+        <div className="card">
+          <h2>الانصراف بدري</h2>
+          <Tiers tiers={r.early.tiers} onChange={setRule('early', 'tiers')} />
+          <N label="بصمة ناقصة (حضور من غير انصراف): خصم يوم" step={0.25} value={r.missing_punch_days} onChange={(v) => setR({ ...r, missing_punch_days: v })} />
+        </div>
+        <div className="card">
+          <h2>الأذونات</h2>
+          <N label="عدد الأذونات في الشهر" value={r.permission.per_month} onChange={setRule('permission', 'per_month')} />
+          <N label="أقصى مدة للإذن (دقيقة)" value={r.permission.max_minutes} onChange={setRule('permission', 'max_minutes')} />
+          <N label="الإذن الزيادة لو اتوافق: خصم (يوم)" step={0.25} value={r.permission.over_limit_days} onChange={setRule('permission', 'over_limit_days')} />
+        </div>
+        <div className="card">
+          <h2>الإجازات</h2>
+          <N label="الرصيد السنوي الافتراضي (يوم)" value={r.annual.default_days} onChange={setRule('annual', 'default_days')} hint="تقدر تغيّره لكل موظف من بياناته" />
+          <label className="check"><input type="checkbox" checked={r.sick_deducts} onChange={(e) => setR({ ...r, sick_deducts: e.target.checked })} /> الإجازة المرضية بتتحسب زي الغياب</label>
+          <N label="الإجازة بدون مرتب: خصم (يوم)" step={0.25} value={r.unpaid_deduct_days} onChange={(v) => setR({ ...r, unpaid_deduct_days: v })} />
+        </div>
+        <div className="card">
+          <h2>أسباب الاستثناء</h2>
+          <label className="f">افصل بينهم بفاصلة<textarea rows="3" value={f.exception_reasons} onChange={(e) => setF({ ...f, exception_reasons: e.target.value })} /></label>
+        </div>
+        <Holidays ctx={ctx} me={me} reload={reload} />
+      </div>
+    </div>
+  );
+}

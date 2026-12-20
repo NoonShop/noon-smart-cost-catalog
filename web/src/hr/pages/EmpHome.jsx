@@ -1,0 +1,97 @@
+import React, { useMemo } from 'react';
+import { supabase } from '../lib/supabase.js';
+import { employeePeriod, employeeBalance } from '../lib/data.js';
+import { periodFor, mergeRules, scheduleFor } from '../lib/engine.js';
+import { dayLabel, timeLabel, money, num, periodLabel } from '../lib/format.js';
+import { DayStatus, ReqStatus, reqTitle, reqWhen, toast } from '../components/ui.jsx';
+
+export function useEmpData(ctx, emp) {
+  return useMemo(() => {
+    const period = periodFor(ctx.today, ctx.settings.payroll_start_day);
+    const p = employeePeriod(ctx, emp, period);
+    const bal = employeeBalance(ctx, emp);
+    const todayRec = p.days.find((d) => d.date === ctx.today);
+    const rules = mergeRules(ctx.settings.rules);
+    const usedAllowance = p.days.filter((d) => d.counted).length;
+    const reqs = ctx.requests.filter((r) => r.employee_id === emp.id);
+    return { period, ...p, bal, todayRec, rules, usedAllowance, reqs, sch: scheduleFor(emp, ctx.shifts.find((s) => s.id === emp.shift_id), ctx.settings) };
+  }, [ctx, emp]);
+}
+
+export function ProfileBody({ ctx, emp, data, reload, canCancel }) {
+  const { totals, money: m, bal, rules, usedAllowance, reqs, period, todayRec, sch } = data;
+  const left = Math.max(0, rules.absence.allowance_per_month - usedAllowance);
+  async function cancel(r) {
+    const { error } = await supabase.from('hr_requests').update({ status: 'cancelled' }).eq('id', r.id);
+    if (error) toast(error.message); else { toast('اتلغى الطلب'); reload(); }
+  }
+  return (
+    <>
+      <div className="card overlap" style={{ boxShadow: '0 2px 10px rgba(14,59,48,.08)' }}>
+        <div className="between"><h3>بصمة النهارده · {dayLabel(ctx.today)}</h3>{todayRec && <DayStatus d={todayRec} />}</div>
+        <div className="grid3" style={{ gridTemplateColumns: 'repeat(3,1fr)', textAlign: 'center' }}>
+          <div><div className="muted">الحضور</div><div className="bold" style={{ fontSize: 20 }}>{timeLabel(todayRec?.in)}</div></div>
+          <div><div className="muted">الانصراف</div><div className="bold" style={{ fontSize: 20 }}>{timeLabel(todayRec?.out)}</div></div>
+          <div><div className="muted">التأخير</div><div className="bold" style={{ fontSize: 20 }}>{todayRec?.lateMin ? `${todayRec.lateMin} د` : '—'}</div></div>
+        </div>
+        <div className="muted small">الحضور بيتسجل من جهاز البصمة بس. مواعيدك: {timeLabel(sch.start)} لـ {timeLabel(sch.end)} · سماح {sch.grace} دقيقة</div>
+      </div>
+
+      <div className="grid2">
+        <div className="stat"><div className="muted">رصيد الإجازات السنوي</div><div className="v green">{num(bal.remaining)} <small>من {num(bal.entitlement)} يوم</small></div>
+          <div className="bar"><div style={{ width: `${Math.min(100, (bal.remaining / (bal.entitlement || 1)) * 100)}%` }} /></div></div>
+        <div className="stat"><div className="muted">المسموح الشهر ده</div><div className="v green">{left} <small>من {rules.absence.allowance_per_month} يوم فاضل</small></div>
+          <div className="small amber">بعدها: خصم {num(rules.absence.beyond_deduct_days)} + جزاء {num(rules.absence.beyond_penalty_days)}</div></div>
+      </div>
+
+      <div className="card">
+        <div className="between"><h3>فترة {periodLabel(period.key)}</h3><span className="muted small">{dayLabel(period.from, false)} – {dayLabel(period.to, false)}</span></div>
+        <div className="grid3" style={{ gridTemplateColumns: 'repeat(4,1fr)', textAlign: 'center' }}>
+          <div><div className="bold" style={{ fontSize: 18 }}>{totals.absent}</div><div className="muted small">غياب</div></div>
+          <div><div className="bold" style={{ fontSize: 18 }}>{totals.late}</div><div className="muted small">تأخير</div></div>
+          <div><div className="bold" style={{ fontSize: 18 }}>{totals.permissions}</div><div className="muted small">أذونات</div></div>
+          <div><div className={`bold ${totals.penaltyDays ? 'red' : ''}`} style={{ fontSize: 18 }}>{num(totals.penaltyDays)}</div><div className="muted small">أيام جزاء</div></div>
+        </div>
+        <div className="between" style={{ borderTop: '1px solid #EEF0ED', paddingTop: 10 }}>
+          <span className="muted">الخصومات والجزاءات لحد النهارده</span>
+          {(() => { const t = m.absence + m.late + m.penalties + m.otherDeductions; return <span className={`bold ${t ? 'red' : 'green'}`}>{t ? `- ${money(t)} ج.م` : 'مفيش'}</span>; })()}
+        </div>
+      </div>
+
+      <div className="between"><h3>الطلبات</h3>{canCancel && <a className="btn yellow" href="#/hr/request">+ طلب جديد</a>}</div>
+      <div className="card flat list">
+        {reqs.length === 0 && <div className="empty">مفيش طلبات</div>}
+        {reqs.slice(0, 15).map((r) => (
+          <div key={r.id} className="item">
+            <div className="stack" style={{ gap: 2 }}>
+              <div className="bold">{reqTitle(r)}</div>
+              <div className="muted small">{reqWhen(r)}{r.decision_note ? ` · «${r.decision_note}»` : ''}</div>
+            </div>
+            <div className="stack" style={{ alignItems: 'flex-end', gap: 6 }}>
+              <ReqStatus r={r} />
+              {canCancel && r.status === 'pending' && <button className="btn sm" onClick={() => cancel(r)}>إلغاء</button>}
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+export default function EmpHome({ me, ctx, reload }) {
+  const data = useEmpData(ctx, me);
+  return (
+    <>
+      <div className="hero"><div className="hero-in">
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+          <div className="avatar">{me.full_name.slice(0, 1)}</div>
+          <div><div className="bold" style={{ fontSize: 18 }}>أهلاً، {me.full_name}</div>
+            <div className="small" style={{ color: '#B9D3CA' }}>كود {me.code}{me.department ? ` · ${me.department}` : ''}{me.job_title ? ` · ${me.job_title}` : ''}</div></div>
+        </div>
+      </div></div>
+      <div className="page narrow" style={{ paddingTop: 0 }}>
+        <ProfileBody ctx={ctx} emp={me} data={data} reload={reload} canCancel />
+      </div>
+    </>
+  );
+}

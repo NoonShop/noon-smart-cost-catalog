@@ -76,12 +76,12 @@ export default function AuthScreen() {
           <input value={form.name} onChange={set('name')} required autoComplete="name" />
         </label>
       )}
-      <label className="field">البريد الإلكتروني
-        <input type="email" dir="ltr" value={form.email} onChange={set('email')} required autoComplete="email" placeholder="name@company.com" />
+      <label className="field">{mode === 'login' ? 'البريد الإلكتروني أو كود الموظف أو الموبايل' : 'البريد الإلكتروني'}
+        <input type={mode === 'login' ? 'text' : 'email'} dir="ltr" value={form.email} onChange={set('email')} required autoComplete={mode === 'login' ? 'username' : 'email'} placeholder="name@company.com" />
       </label>
       {mode !== 'reset' && (
         <label className="field">كلمة المرور
-          <PasswordInput value={form.password} onChange={set('password')} required minLength={8}
+          <PasswordInput value={form.password} onChange={set('password')} required minLength={mode === 'login' ? 6 : 8}
             autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />
         </label>
       )}

@@ -1,0 +1,79 @@
+import React, { useMemo, useState } from 'react';
+import { downloadExcel } from '../../lib/exporter.js';
+import { supabase, audit, must } from '../lib/supabase.js';
+import { employeePeriod, punchBelongs } from '../lib/data.js';
+import { periodFor, periodByKey } from '../lib/engine.js';
+import { money, periodLabel, dayLabel } from '../lib/format.js';
+import { toast } from '../components/ui.jsx';
+import PeriodPicker from '../components/PeriodPicker.jsx';
+
+const COLS = [['base', 'الأساسي'], ['overtime', 'أوفرتايم'], ['commission', 'عمولات'], ['bonus', 'مكافآت'], ['absence', 'خصم غياب'], ['late', 'خصم تأخير وانصراف'], ['penalties', 'جزاءات'], ['otherDeductions', 'خصومات تانية'], ['net', 'الصافي']];
+const NEG = ['absence', 'late', 'penalties', 'otherDeductions'];
+
+export default function Payroll({ me, ctx, reload }) {
+  const sd = ctx.settings.payroll_start_day;
+  const cur = periodFor(ctx.today, sd).key;
+  const [key, setKey] = useState(cur);
+  const [run, setRun] = useState(undefined);
+  const period = periodByKey(key, sd);
+  React.useEffect(() => { setRun(undefined); supabase.from('hr_payroll_runs').select('*').eq('period_key', key).maybeSingle().then(({ data }) => setRun(data || null)); }, [key]);
+
+  const live = useMemo(() => ctx.employees.filter((e) => e.active || ctx.punches.some((p) => punchBelongs(e, p) && p.punched_at >= period.from)).map((e) => {
+    const p = employeePeriod(ctx, e, period);
+    return { employee_id: e.id, name: e.full_name, code: e.code, ...p.money, absent: p.totals.absent, late_count: p.totals.late, penalty_days: p.totals.penaltyDays };
+  }), [ctx, key]);
+  const lines = run ? run.data.lines : live;
+  const tot = Object.fromEntries(COLS.map(([k]) => [k, lines.reduce((s, l) => s + (l[k] || 0), 0)]));
+  const incomplete = period.to > ctx.today;
+  const tooOld = period.from < ctx.since;
+
+  async function approve() {
+    if (incomplete && !confirm('الفترة لسه ماخلصتش. تعتمدها برضه؟')) return;
+    try {
+      await must(supabase.from('hr_payroll_runs').upsert({ period_key: key, status: 'approved', approved_by: me.id, approved_at: new Date().toISOString(), data: { lines: live, from: period.from, to: period.to } }));
+      await audit(me.id, 'payroll_approve', { key, total: tot.net });
+      toast('اتعتمد الشهر واتقفل'); setRun({ period_key: key, data: { lines: live } });
+    } catch (e) { toast(e.message); }
+  }
+  async function reopen() {
+    if (!confirm('تفتح الشهر تاني؟ الأرقام هترجع تتحسب من جديد.')) return;
+    const { error } = await supabase.from('hr_payroll_runs').delete().eq('period_key', key);
+    if (error) return toast(error.message);
+    await audit(me.id, 'payroll_reopen', { key }); setRun(null); reload();
+  }
+  function exportX() {
+    const columns = [['الكود', (l) => l.code], ['الاسم', (l) => l.name], ...COLS.map(([k, h]) => [h, (l) => Math.round(l[k] || 0)]),
+      ['أيام غياب', (l) => l.absent], ['مرات تأخير', (l) => l.late_count], ['أيام جزاء', (l) => l.penalty_days]];
+    downloadExcel({ fileName: `payroll-${key}`, title: `مرتبات ${periodLabel(key)}`, columns, rows: lines }).catch((e) => toast(e.message));
+  }
+  return (
+    <div className="page">
+      <div className="between">
+        <div className="stack" style={{ gap: 4 }}>
+          <h1>مرتبات {periodLabel(key)}</h1>
+          <div className="muted">{dayLabel(period.from)} – {dayLabel(period.to)} · {run ? <span className="chip c-green">معتمد ومقفول</span> : <span className="chip c-amber">مسودة بتتحسب لوحدها</span>}{incomplete && !run ? ' · الفترة لسه شغالة' : ''}</div>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <PeriodPicker value={key} onChange={setKey} startDay={sd} max={cur} />
+          <button className="btn" onClick={exportX}>صدّر Excel</button>
+          {run ? <button className="btn" onClick={reopen}>افتح الشهر تاني</button> : <button className="btn primary" disabled={run === undefined || tooOld} onClick={approve}>اعتمد الشهر واقفله</button>}
+        </div>
+      </div>
+      {tooOld && !run && <div className="err">الفترة دي قبل البيانات المتحملة ({ctx.since}). الأرقام ممكن تكون ناقصة.</div>}
+      <div className="card flat scroll">
+        <table className="t">
+          <thead><tr><th scope="col">الموظف</th>{COLS.map(([k, h]) => <th scope="col" key={k}>{h}</th>)}</tr></thead>
+          <tbody>{lines.map((l) => (
+            <tr key={l.employee_id} className="click" onClick={() => { window.location.hash = `/hr/employee/${l.employee_id}`; }}>
+              <th scope="row" style={{ fontWeight: 600 }}>{l.name}</th>
+              {COLS.map(([k]) => <td key={k} className={k === 'net' ? 'bold' : NEG.includes(k) && l[k] ? 'red' : ['overtime', 'commission', 'bonus'].includes(k) && l[k] ? 'green' : ''}>{l[k] ? `${NEG.includes(k) ? '-' : ''}${money(l[k])}` : '—'}</td>)}
+            </tr>
+          ))}</tbody>
+          <tfoot><tr><th scope="row">الإجمالي</th>{COLS.map(([k]) => <td key={k}>{tot[k] ? `${NEG.includes(k) ? '-' : ''}${money(tot[k])}` : '—'}</td>)}</tr></tfoot>
+        </table>
+        {lines.length === 0 && <div className="empty">مفيش موظفين</div>}
+      </div>
+      <div className="muted small">الأوفرتايم والعمولات والجزاءات اليدوية بتتضاف من صفحة الموظف ← تبويب المرتب. دوس على أي موظف عشان تشوف تفاصيله.</div>
+    </div>
+  );
+}

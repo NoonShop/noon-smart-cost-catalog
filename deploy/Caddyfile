@@ -15,6 +15,17 @@
 		reverse_proxy api-gw:8000
 	}
 
+	# أجهزة البصمة ZKTeco (ADMS/Cloud Server) بتبعت على /iclock بس → دالة hr-device
+	handle /iclock/* {
+		rewrite * /functions/v1/hr-device{uri}
+		reverse_proxy api-gw:8000
+	}
+	# برنامج البصمة على كمبيوتر المعرض
+	handle /api/punches {
+		rewrite * /functions/v1/hr-device/punches
+		reverse_proxy api-gw:8000
+	}
+
 	handle {
 		root * /srv/site
 		# built files have a content hash in their name → kept a year; index.html always checked

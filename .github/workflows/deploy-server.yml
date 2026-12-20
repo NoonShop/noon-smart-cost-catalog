@@ -95,6 +95,7 @@ jobs:
           SMTP_USER: ${{ secrets.SMTP_USER }}
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          HR_DEVICE_TOKEN: ${{ secrets.HR_DEVICE_TOKEN }}
         run: |
           # drop invisible direction marks that come along when copying from an Arabic page (they broke the host name)
           clean() { printf '%s' "$1" | python3 -c 'import sys; s=sys.stdin.read(); print("".join(c for c in s if c not in "\u200b\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\ufeff\u00a0").strip(), end="")'; }
@@ -111,6 +112,7 @@ jobs:
             echo "SMTP_PASS=$SMTP_PASSWORD"
             echo "SMTP_ADMIN_EMAIL=$from_email"
             echo "SMTP_SENDER_NAME=Noon Smart Cost Catalog"
+            echo "HR_DEVICE_TOKEN=$(clean "$HR_DEVICE_TOKEN")"
           } | ssh server 'umask 077; cat > /opt/noon-catalog/runtime.env'
 
       - name: Deploy on the server

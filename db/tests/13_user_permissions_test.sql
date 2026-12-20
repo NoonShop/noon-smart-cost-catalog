@@ -16,7 +16,7 @@ begin
   -- (0043: every permission except «يتابع ويدير كل مهام الفريق», which the admin gives by hand;
   --  0075: and none of the monitor_* ones)
   assert (select permissions = array(select x from unnest(app_private.all_permissions()) x
-                                      where x <> 'team_manage' and x not like 'monitor\_%')
+                                      where x <> 'team_manage' and x not like 'monitor\_%' and x not like 'hr\_%')
             from public.profiles where email = 'editor@test'),
     'existing editor has all permissions';
 end $$;

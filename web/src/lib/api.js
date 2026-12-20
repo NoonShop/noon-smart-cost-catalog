@@ -11,6 +11,9 @@ const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
 })
 
+// شؤون الموظفين (web/src/hr) بتكلم الجداول بنفس الاتصال
+export const supabaseClient = sb
+
 function check({ data, error, count }) {
   if (error) throw error
   return count !== undefined && count !== null ? { data, count } : data
@@ -28,6 +31,12 @@ export const auth = {
     return () => data.subscription.unsubscribe()
   },
   async signIn(email, password) {
+    // موظفين شؤون الموظفين بيدخلوا كمان بالكود أو رقم الموبايل
+    if (!email.includes('@')) {
+      const { data } = await sb.rpc('hr_login_email', { identifier: email })
+      if (!data) throw new Error('الكود أو رقم الموبايل مش متسجل، أو الحساب مش متفعّل')
+      email = data
+    }
     check(await sb.auth.signInWithPassword({ email, password }))
   },
   async signUp(email, password, fullName) {
@@ -44,6 +53,11 @@ export const auth = {
   async updatePassword(password) {
     check(await sb.auth.updateUser({ password }))
   },
+}
+
+// شؤون الموظفين: يشوف الصفحات؟ وليه سجل موظف؟
+export async function hrAccess() {
+  return check(await sb.rpc('hr_access'))
 }
 
 export async function myProfile(userId) {

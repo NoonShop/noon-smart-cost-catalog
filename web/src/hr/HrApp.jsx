@@ -1,0 +1,81 @@
+// شؤون الموظفين جوه الموقع: كل الصفحات تحت #/hr/...
+// اللي معاه صلاحية hr_manage بيشوف كل الصفحات، والموظف المربوط بحسابه بيشوف صفحته وحضوره ومرتبه ويقدّم طلبات.
+import React, { useCallback, useEffect, useState } from 'react';
+import { loadContext } from './lib/data.js';
+import { Toaster, Loading, ErrorBox } from './components/ui.jsx';
+import EmpHome from './pages/EmpHome.jsx';
+import NewRequest from './pages/NewRequest.jsx';
+import MyAttendance from './pages/MyAttendance.jsx';
+import MyPay from './pages/MyPay.jsx';
+import HrDashboard from './pages/HrDashboard.jsx';
+import Employees from './pages/Employees.jsx';
+import EmployeeDetail from './pages/EmployeeDetail.jsx';
+import Attendance from './pages/Attendance.jsx';
+import Requests from './pages/Requests.jsx';
+import Payroll from './pages/Payroll.jsx';
+import Shifts from './pages/Shifts.jsx';
+import Rules from './pages/Rules.jsx';
+import Devices from './pages/Devices.jsx';
+import './hr.css';
+
+const HR_TABS = [['', 'الرئيسية'], ['attendance', 'الحضور'], ['requests', 'الطلبات'], ['employees', 'الموظفين'],
+  ['payroll', 'المرتبات', 'payroll'], ['shifts', 'الورديات'], ['rules', 'القواعد'], ['devices', 'أجهزة البصمة']];
+const ME_TABS = [['me', 'صفحتي'], ['my-attendance', 'حضوري'], ['request', 'طلب جديد'], ['my-pay', 'مرتبي']];
+
+export default function HrApp({ param = '', query = '', profile }) {
+  const [ctx, setCtx] = useState(null);
+  const [error, setError] = useState(null);
+  const reload = useCallback(async () => {
+    try { setError(null); const c = await loadContext(); setCtx(c); return c; } catch (e) { setError(e); return null; }
+  }, []);
+  useEffect(() => { reload(); }, [reload]);
+
+  if (error && !ctx) {
+    const noAccess = /JSON object requested|0 rows|PGRST116/.test(String(error.message || error));
+    return <div className="hr-app"><div className="page">{noAccess
+      ? <div className="card"><h2>مالكش صفحة في شؤون الموظفين</h2><div className="muted">حسابك مش مربوط بموظف. كلم الـ HR يربطه من صفحة الموظفين.</div></div>
+      : <ErrorBox error={error} />}</div></div>;
+  }
+  if (!ctx) return <div className="hr-app"><Loading /></div>;
+
+  const isHr = !!ctx.access.manage;
+  const canPay = !!ctx.access.payroll;
+  const myEmp = ctx.employees.find((e) => e.id === ctx.access.employee_id) || null;
+  const [route, sub] = (param || (isHr ? '' : 'me')).split('/');
+  const q = new URLSearchParams(query || '');
+  const actor = { id: profile.id, full_name: profile.full_name };   // اللي بيعمل الحاجة (للسجل والموافقات)
+  const base = { ctx, reload, isHr, query: q, param: sub || null };
+
+  let page = null;
+  const selfPage = ['me', 'my-attendance', 'my-pay'].includes(route) || (route === 'request' && !sub);
+  if (selfPage && !myEmp) {
+    page = <div className="page"><div className="card"><h2>حسابك مش مربوط بموظف</h2><div className="muted">عشان تشوف حضورك ومرتبك، اربط حسابك بسجلك من صفحة «الموظفين».</div></div></div>;
+  } else if (route === 'me') page = <EmpHome {...base} me={myEmp} />;
+  else if (route === 'my-attendance') page = <MyAttendance {...base} me={myEmp} />;
+  else if (route === 'my-pay') page = <MyPay {...base} me={myEmp} />;
+  else if (route === 'request') page = <NewRequest {...base} me={myEmp} />;
+  else if (!isHr) page = <EmpHome {...base} me={myEmp} />;
+  else if (route === '') page = <HrDashboard {...base} me={actor} />;
+  else if (route === 'employees') page = <Employees {...base} me={actor} />;
+  else if (route === 'employee') page = <EmployeeDetail {...base} me={actor} canPay={canPay} />;
+  else if (route === 'attendance') page = <Attendance {...base} me={actor} />;
+  else if (route === 'requests') page = <Requests {...base} me={actor} />;
+  else if (route === 'payroll') page = canPay ? <Payroll {...base} me={actor} /> : <div className="page"><div className="card">المرتبات محتاجة صلاحية «شؤون الموظفين: المرتبات».</div></div>;
+  else if (route === 'shifts') page = <Shifts {...base} me={actor} />;
+  else if (route === 'rules') page = <Rules {...base} me={actor} />;
+  else if (route === 'devices') page = <Devices {...base} me={actor} />;
+  else page = <HrDashboard {...base} me={actor} />;
+
+  const tabs = [...(isHr ? HR_TABS.filter((t) => t[2] !== 'payroll' || canPay) : []), ...(myEmp ? ME_TABS : [])];
+  const cur = route === 'employee' ? 'employees' : route;
+  return (
+    <div className="hr-app" dir="rtl">
+      <div className="hr-tabs" role="navigation" aria-label="شؤون الموظفين">
+        {tabs.map(([p, l]) => <a key={p} href={`#/hr${p ? '/' + p : ''}`} className={`${cur === p ? 'on' : ''}${p === 'me' && isHr ? ' me-first' : ''}`}>{l}</a>)}
+      </div>
+      {error && <div className="page"><ErrorBox error={error} /></div>}
+      {page}
+      <Toaster />
+    </div>
+  );
+}
