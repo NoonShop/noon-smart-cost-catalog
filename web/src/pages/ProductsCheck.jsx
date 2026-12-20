@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { productsCheck, productsCheckAll } from '@api'
+import { scrollBack } from '../lib/scrollBack.js'
 import { ErrorBox, Loading, go } from '../ui.jsx'
 import { readTable } from '../lib/importer.js'
 import { downloadExcel, n, t } from '../lib/exporter.js'
@@ -109,10 +110,10 @@ export default function ProductsCheck() {
   keep.current = { text, sheet, res, filter, picked: [...picked], period, whole }
   useEffect(() => {
     let y = back?.scrollY || 0
-    if (y) requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, y)))
+    const cancel = scrollBack(y)
     const onScroll = () => { if (window.location.hash.startsWith('#/check')) y = window.scrollY }
     window.addEventListener('scroll', onScroll, { passive: true })
-    return () => { window.removeEventListener('scroll', onScroll); kept = { ...keep.current, scrollY: y } }
+    return () => { cancel(); window.removeEventListener('scroll', onScroll); kept = { ...keep.current, scrollY: y } }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 

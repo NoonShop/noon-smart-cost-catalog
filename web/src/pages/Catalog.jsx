@@ -10,6 +10,7 @@ import { useLoad, Loading, ErrorBox, StatusBadge, Empty, go } from '../ui.jsx'
 import { SalesPeriodPicker, useSalesForPeriod, periodLabel, isDefault, unitsOf, DEFAULT_PERIOD } from './SalesPeriod.jsx'
 import { useSendToTeam } from './SendToTeam.jsx'
 import './Catalog.css'
+import { scrollBack } from '../lib/scrollBack.js'
 
 const PAGE_SIZES = [25, 50, 100, 200]
 const SIZE_KEY = 'catalogPageSize.v1'
@@ -143,7 +144,7 @@ export default function Catalog({ initialFilter = '' }) {
   useEffect(() => {
     if (restored.current || !list.data) return
     restored.current = true
-    requestAnimationFrame(() => window.scrollTo(0, saved.scrollY))
+    scrollBack(saved.scrollY)
   }, [list.data, saved])
   const goPage = (n) => { setPage(Math.min(Math.max(0, n), pages - 1)); window.scrollTo(0, 0) }
   const pager = (where) => list.data && list.data.count > 0 && (

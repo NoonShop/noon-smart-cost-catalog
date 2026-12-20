@@ -119,6 +119,12 @@ with sync_playwright() as pw:
     # «فحص المنتجات»: paste codes (SKU, partner SKU, barcode, one unknown) → worst first, filters, not found, export
     p.goto(URL + "#/check"); p.wait_for_selector(".pc-decs .pc-dec")   # opens on the whole catalog
     p.screenshot(path=f"{OUT}/54_products_check_all.png", full_page=True)
+    # down the list, open a product, come back: same place on the page
+    p.evaluate("window.scrollTo(0, 1500)"); p.wait_for_timeout(300)
+    p.locator(".pc-table tbody tr .pc-prod button").nth(15).click(); p.wait_for_function("location.hash.includes('product')"); p.wait_for_timeout(600)
+    p.go_back(); p.wait_for_selector(".pc-table tbody tr"); p.wait_for_timeout(800)
+    assert abs(p.evaluate("window.scrollY") - 1500) < 10, p.evaluate("window.scrollY")
+    p.evaluate("window.scrollTo(0, 0)")
     p.click(".pc-dec.d-raise"); p.wait_for_function("[...document.querySelectorAll('.pc-table tbody tr')].every((r) => r.innerText.includes('ارفع السعر'))")
     p.click(".pc-dec.d-raise")
     p.click(".pc-box summary"); p.wait_for_selector(".pc-input textarea")
