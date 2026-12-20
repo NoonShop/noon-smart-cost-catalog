@@ -137,7 +137,15 @@ reset role;
 update public.product_movement set computed_at = now() where product_id = (select id from public.products where sku = 'CT1');
 set role authenticated;
 do $$ begin
-  assert (public.manager_overview()->'restock'->>'out')::int <> 999, 'a newer refresh recomputes';
+  assert (public.manager_overview()->'restock'->>'out')::int = 999, 'the page never recomputes (too slow): kept counts';
+  assert (public.manager_overview()->'restock'->>'stale')::boolean, 'marked as from before the latest refresh';
+end $$;
+reset role;
+select app_private.overview_restock() is not null;   -- what public.refresh_overview_cache() runs for the nightly jobs
+set role authenticated;
+do $$ begin
+  assert (public.manager_overview()->'restock'->>'out')::int <> 999, 'the nightly refresh recomputes';
+  assert not (public.manager_overview()->'restock'->>'stale')::boolean, 'fresh again';
 end $$;
 reset role;
 select set_config('request.jwt.claim.role', '', false);
