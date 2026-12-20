@@ -8,7 +8,7 @@ select d.hostname, d.agent_version, d.ring, d.status, d.employee_id,
   from monitor.devices d order by d.enrolled_at;
 select version, ring, rollout_percent, yanked, created_at at time zone 'Africa/Cairo' created from monitor.releases order by created_at desc limit 3;
 -- today's minutes by hour
-select d.hostname, to_char(date_trunc('hour', m.minute at time zone 'Africa/Cairo'), 'HH24:MI') hour, count(*) minutes,
+select d.hostname, to_char(date_trunc('hour', m.minute at time zone 'Africa/Cairo'), 'HH24:MI') at_hour, count(*) minutes,
        count(*) filter (where m.active_seconds > 0 and not m.locked) active, count(*) filter (where m.locked) locked,
        sum(m.mouse_injected + m.keys_injected) injected, count(distinct m.employee_id) employees
   from monitor.activity_minutes m join monitor.devices d on d.id = m.device_id
