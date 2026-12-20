@@ -22,5 +22,7 @@ done
 
 for t in tests/1*_test.sql; do
   echo "→ running $t"
+  # the heavy pages' kept copies (0083) are filled from the data at migration time: each test reads live data
+  "${PSQL[@]}" -c "delete from app_private.page_cache" >/dev/null
   "${PSQL[@]}" -f "$t"
 done

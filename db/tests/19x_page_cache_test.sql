@@ -23,7 +23,7 @@ reset role;
 update public.products set updated_at = now() + interval '1 second' where id = (select min(id) from public.products);
 set role authenticated;
 do $$ begin
-  assert app_private.cache_get('restock_list:true') is null, 'a changed product: live again';
+  assert app_private.cache_get('restock_list:true') is not null, 'a changed product: the copy stays until the refresh (0086)';
   assert (select count(*) from public.restock_list(true)) >= 0;
 end $$;
 reset role;
@@ -41,3 +41,6 @@ end $$;
 reset role;
 select set_config('request.jwt.claim.role', '', false);
 \echo 'net profit cache tests passed'
+select public.refresh_pages_if_changed();
+select (select at from app_private.cache_stamp) >= (select max(updated_at) from public.products) - interval '2 seconds';
+\echo 'refresh on change tests passed'
