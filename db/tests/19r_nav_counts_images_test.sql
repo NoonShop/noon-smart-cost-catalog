@@ -35,6 +35,7 @@ declare j jsonb;
 begin
   j := public.products_check_all();
   assert (j->>'whole_catalog')::boolean and jsonb_array_length(j->'items') >= (select count(*) from public.products) - 0, j::text;
+  assert array_length(public.catalog_skus(), 1) = (select count(*) from public.products), 'catalog_skus: every product (0082)';
 end $$;
 reset role;
 \echo 'products check (whole catalog) tests passed'
