@@ -119,8 +119,8 @@ declare j jsonb; r record;
 begin
   j := public.product_pricing('P100');
   assert (j->>'base_price')::numeric = 15.01 and (j->'at_current'->>'s')::numeric = 14.95, format('page %s', j);
-  select * into r from public.search_products('{"pricing":"below_target"}') where sku = 'P300';
-  assert found and r.price_margin_now < 0.15, format('P300 below target %s', r);
+  -- 0088: a product under 1 % is «losing», not «below target»
+  assert not exists (select 1 from public.search_products('{"pricing":"below_target"}') where sku = 'P300'), 'P300 losing, not below target';
   assert exists (select 1 from public.search_products('{"pricing":"loss"}') where sku = 'P300'), 'P300 at a loss';
   assert exists (select 1 from public.search_products('{"pricing":"below_target"}') where sku = 'P100'), 'P100 at 14.95 is under its 15.01 target';
   assert exists (select 1 from public.search_products('{"pricing":"no_price"}') where sku = 'P200'), 'no current price';

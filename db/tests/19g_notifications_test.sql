@@ -31,7 +31,7 @@ begin
   insert into public.noon_daily_sales (sku, day, shipped_units) values ('NT1', current_date - 1, 99999) on conflict (sku, day) do update set shipped_units = 99999;
   insert into public.product_prices (product_id, current_price, margin_now, profit_now)
   select id, 30, -0.1, -3 from public.products where sku = 'NT1'
-  on conflict (product_id) do update set profit_now = -3, current_price = 30;
+  on conflict (product_id) do update set profit_now = -3, margin_now = -0.1, current_price = 30;
   perform app_private.notify_business();
   perform set_config('test.nt1', (select id::text from public.products where sku = 'NT1'), false);
   assert (select count(*) from public.notifications where code = 'biz_losing' and data->>'product' = current_setting('test.nt1')
@@ -40,7 +40,7 @@ begin
   update public.notifications set seen_at = now() where code = 'biz_losing';
   perform app_private.notify_business();
   assert (select bool_and(seen_at is not null) from public.notifications where code = 'biz_losing'), 'stays read';
-  update public.product_prices set profit_now = 1 where product_id = current_setting('test.nt1')::bigint;
+  update public.product_prices set profit_now = 1, margin_now = 0.05 where product_id = current_setting('test.nt1')::bigint;
   perform app_private.notify_business();
   assert (select bool_and(resolved_at is not null) from public.notifications where code = 'biz_losing' and data->>'product' = current_setting('test.nt1')), 'closed when fixed';
   assert app_private.add_work_hours('2026-12-03 16:00+02', 2) = '2026-12-05 10:00+02', 'Thursday 16:00 + 2h = Saturday 10:00';
