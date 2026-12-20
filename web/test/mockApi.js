@@ -642,8 +642,8 @@ function searchRows(f) {
   if (f.fbn_stock === 'out') rows = rows.filter((p) => p.noon_listed && !p.stock_qty)
   if (f.fbn_stock === 'in') rows = rows.filter((p) => p.stock_qty > 0)
   const t = pricingSettingsRow.target_pct / 100
-  if (f.pricing === 'below_target') rows = rows.filter((p) => p.price_margin_now !== null && p.price_margin_now < t - 0.00005)
-  if (f.pricing === 'loss') rows = rows.filter((p) => p.price_profit_now !== null && p.price_profit_now < 0)
+  if (f.pricing === 'below_target') rows = rows.filter((p) => p.price_margin_now !== null && p.price_margin_now >= 0.01 && p.price_margin_now < t - 0.00005)
+  if (f.pricing === 'loss') rows = rows.filter((p) => p.price_margin_now !== null && p.price_margin_now < 0.01)
   if (f.pricing === 'at_target') rows = rows.filter((p) => p.price_margin_now !== null && p.price_margin_now >= t - 0.00005)
   if (f.pricing === 'no_price') rows = rows.filter((p) => p.price_base === null || p.price_current === null)
   const G = { growing: ['strong_growth', 'growth'], declining: ['decline', 'strong_decline', 'stopped'] }

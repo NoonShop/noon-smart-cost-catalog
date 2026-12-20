@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { isLosing } from '../lib/pricing.js'
 import { searchProducts, exportSearchProducts, categories, productImages } from '@api'
 import { plain, dateTime, DISCOUNT_TYPE, STATUS, PROBLEM, BUY_BOX, BUY_BOX_TONE, count, pct, change } from '../lib/format.js'
 import {
@@ -423,7 +424,7 @@ function ProductCard({ p, url }) {
       </div>
       <div className="cat-card-stats">
         <div><small>السعر</small><b>{p.price_current ?? p.noon_price ? plain(Math.round(Number(p.price_current ?? p.noon_price))) : '—'}</b></div>
-        <div><small>الهامش</small><b className={m === null ? '' : m < 0 ? 'bad-text' : ''}>{m === null ? '—' : `${Math.round(m)}%`}</b></div>
+        <div><small>الهامش</small><b className={m === null ? '' : isLosing(m / 100) ? 'bad-text' : 'ok-text'}>{m === null ? '—' : `${Math.round(m)}%`}</b></div>
         <div><small>30 يوم</small><b>{p.units_30 === null || p.units_30 === undefined ? '—' : count(p.units_30)}</b></div>
       </div>
     </div>
@@ -455,9 +456,8 @@ const onNoon = (p) => p.noon_listed !== null && p.noon_listed !== undefined
 
 function ProfitCell({ p }) {
   const m = p.price_margin_now === null || p.price_margin_now === undefined ? null : Number(p.price_margin_now)
-  const below = p.price_current !== null && p.price_base !== null && Number(p.price_current) < Number(p.price_base)
   return (
-    <td className={`num ${m === null ? '' : Number(p.price_profit_now) < 0 ? 'bad-text' : below ? 'margin-low' : 'ok-text'}`}
+    <td className={`num ${m === null ? '' : isLosing(m) ? 'bad-text' : 'ok-text'}`}
       title={p.price_base ? `أقل سعر للهدف: ${plain(p.price_base)}` : ''}>
       {m === null ? '—' : <>{(m * 100).toFixed(1)}%<span className="mbar" aria-hidden="true"><i style={{ width: `${Math.max(0, Math.min(100, m * 250))}%` }} /></span><div className="small">{plain(p.price_profit_now)}</div></>}
     </td>

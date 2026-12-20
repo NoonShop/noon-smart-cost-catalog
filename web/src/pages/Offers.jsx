@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { isLosing } from '../lib/pricing.js'
 import { runningOffers } from '@api'
 import { useLoad, Loading, ErrorBox, Empty } from '../ui.jsx'
 import { money } from '../lib/format.js'
@@ -78,7 +79,7 @@ export default function Offers() {
             <tbody>
               {rows.slice(0, 500).map((x) => {
                 const left = daysLeft(x.sale_end)
-                const loss = x.profit !== null && Number(x.profit) < 0
+                const loss = x.margin !== null && isLosing(Number(x.margin) / 100)
                 const below = x.target_price !== null && x.final_price !== null && Number(x.final_price) < Number(x.target_price)
                 const shown = x.status === 'upcoming' ? x.sale_price : x.final_price
                 return (
@@ -91,7 +92,7 @@ export default function Offers() {
                     <td className="num" data-sort={x.discount_pct ?? ''}>{x.discount_pct !== null ? ltr(`${x.discount_pct}%`) : '—'}</td>
                     <td data-sort={x.sale_end || ''}>{x.sale_end ? <>{day(x.sale_end)}{x.status === 'running' && left !== null && left <= 3 && <span className="tag tag-warn">باقي {Math.max(left, 0)} يوم</span>}</> : <span className="muted">—</span>}</td>
                     <td className={`num ${loss ? 'bad-text' : ''}`} data-sort={x.profit ?? ''}>{x.profit === null ? <span className="muted">مالوش تكلفة</span> : ltr(money(x.profit))}</td>
-                    <td className={`num ${loss ? 'bad-text' : below ? 'warn-text' : ''}`} data-sort={x.margin ?? ''}>{x.margin === null ? '—' : ltr(`${x.margin}%`)}</td>
+                    <td className={`num ${loss ? 'bad-text' : ''}`} data-sort={x.margin ?? ''}>{x.margin === null ? '—' : ltr(`${x.margin}%`)}</td>
                     <td className="num">{ltr(money(x.target_price))}</td>
                     <td className="num" data-sort={x.units_7}>{x.units_7} <span className="muted small">(قبلها {x.units_prev_7})</span></td>
                     <td className="num" data-sort={x.noon_stock ?? ''}>{x.noon_stock ?? '—'}{x.live === false && <div className="muted small">مش Live</div>}</td>

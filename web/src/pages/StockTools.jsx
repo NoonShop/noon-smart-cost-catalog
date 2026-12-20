@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { isLosing } from '../lib/pricing.js'
 import { liquidationList, newProductsFollowup, expiryList, addProductExpiry, deleteProductExpiry } from '@api'
 import { useLoad, Loading, ErrorBox, Empty, Stat, can, canEdit } from '../ui.jsx'
 import { plain, count, money, day, errorText } from '../lib/format.js'
@@ -83,7 +84,7 @@ export function Liquidation({ profile }) {
                   <td className="num strong">{x.locked_value === null ? <span className="muted small">بدون تكلفة</span> : plain(x.locked_value)}</td>
                   <td className="num">{x.days_no_sale === null ? '—' : `${x.days_no_sale} يوم`}</td>
                   <td className="num">{plain(x.current_price)}</td>
-                  <td className={`num ${x.margin_now < 0 ? 'bad-text' : ''}`}>{pctTxt(x.margin_now)}</td>
+                  <td className={`num ${isLosing(x.margin_now) ? 'bad-text' : ''}`}>{pctTxt(x.margin_now)}</td>
                   <td className="num">{plain(x.breakeven)}</td>
                   <td className="num ok-text">{plain(x.clearance_price)}</td>
                   <td className={`small action-${x.action_code}`}>{x.action}</td>

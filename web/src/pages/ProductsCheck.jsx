@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { isLosing } from '../lib/pricing.js'
 import { productsCheck, productsCheckAll } from '@api'
 import { scrollBack } from '../lib/scrollBack.js'
 import { ErrorBox, Loading, go } from '../ui.jsx'
@@ -25,8 +26,7 @@ const sortChecks = (cs) => [...cs].sort((a, b) => {
 const LEVEL = { bad: 'محتاج تدخل', warn: 'محتاج متابعة', ok: 'تمام' }
 // one decision per product (the cards on top): the first that applies, in this order
 const DECISIONS = [
-  ['raise', 'ارفع السعر', 'بيخسر بالسعر الحالي', (k) => k.has('losing')],
-  ['below', 'تحت الهدف', 'هامش أقل من الهدف', (k) => k.has('below_target')],
+  ['raise', 'ارفع السعر', 'هامشه أقل من 1% بالسعر الحالي', (k) => k.has('losing')],
   ['clear', 'صفّي المخزون', 'راكد أو صلاحية قربت', (k) => k.has('very_slow') || k.has('slow') || k.has('expired') || k.has('expiring')],
   ['live', 'مش Live', 'عليه مخزون ومش ظاهر', (k) => k.has('not_live') || k.has('not_on_noon')],
   ['nocost', 'كمّل التكلفة', 'الربح مش معروف', (k) => k.has('no_cost')],
@@ -311,7 +311,7 @@ export default function ProductsCheck() {
                       </td>
                       <td className="pc-num pc-sug">
                         {it.sug.text}
-                        {it.margin != null && <div className={it.margin < 0 ? 'neg' : res.target_pct != null && it.margin < res.target_pct ? 'low' : ''}>هامش {fmt(it.margin, 0)}%</div>}
+                        {it.margin != null && <div className={isLosing(it.margin / 100) ? 'neg' : ''}>هامش {fmt(it.margin, 0)}%</div>}
                       </td>
                       <td className={`pc-num ${it.sug.impact > 0 && (it.dec === 'raise' || it.dec === 'below') ? 'pc-gain' : ''}`}>{it.sug.impactText}</td>
                       <td className="pc-num">

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { isLosing } from '../lib/pricing.js'
 import { campaignCheck, productProfit, returnsReport, costAlerts } from '@api'
 import { useLoad, Loading, ErrorBox, Empty, Stat, go, can } from '../ui.jsx'
 import { plain, count, money, day, errorText } from '../lib/format.js'
@@ -311,7 +312,7 @@ function Costs({ profile }) {
                   <td className="num bad-text">{ltr(`+${x.increase_pct}%`)}</td>
                   <td className="small">{x.source_po || '—'}{x.buyer_name ? <div className="muted">{x.buyer_name}</div> : null}</td>
                   <td className="num">{plain(x.current_price)}</td>
-                  <td className={`num ${x.margin_now < 0 ? 'bad-text strong' : 'warn-text'}`}>{pctTxt(x.margin_now)}</td>
+                  <td className={`num ${isLosing(x.margin_now) ? 'bad-text strong' : ''}`}>{pctTxt(x.margin_now)}</td>
                   <td className="num strong ok-text">{plain(x.display_price)}</td>
                 </tr>
               ))}

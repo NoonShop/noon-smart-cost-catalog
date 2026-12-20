@@ -64,3 +64,8 @@ export function displayPrice(S, p) {
   }
   return S
 }
+
+// «بيخسر» = a margin under 1 % at the price (the owner's line, 2026-12-20); from 1 % up a product is fine.
+// Same line in the database: app_private.loss_margin().
+export const LOSS_MARGIN = 0.01
+export const isLosing = (margin) => margin !== null && margin !== undefined && Number(margin) < LOSS_MARGIN

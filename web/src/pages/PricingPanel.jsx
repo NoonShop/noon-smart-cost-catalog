@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { isLosing } from '../lib/pricing.js'
 import { productPricing, setProductPricing, pricingLists } from '@api'
 import { money, dateTime } from '../lib/format.js'
 import { paramsOf, calc, solve, displayPrice } from '../lib/pricing.js'
@@ -56,15 +57,15 @@ export default function PricingPanel({ sku, profile, quantity }) {
               <div className="price-value">{money(j.base_price)}</div>
               <div className="small">مقترح للعرض: <b>{money(j.display_price)}</b></div>
             </div>
-            <div className={`price-box ${now ? (now.ok ? 'ok' : now.profit < 0 ? 'bad' : 'warn') : ''}`}>
+            <div className={`price-box ${now ? (isLosing(now.margin) ? 'bad' : 'ok') : ''}`}>
               <div className="muted small">سعر نون الحالي</div>
               <div className="price-value">{money(j.noon_price)}</div>
               {now ? (
                 <div className="small">
                   ربح {money(now.profit)} = <b>{pc(now.margin)}</b> —{' '}
-                  {Number(j.noon_price) >= Number(j.base_price)
-                    ? <span className="trend-ok">أعلى من سعر الهدف بـ {money(Number(j.noon_price) - Number(j.base_price))}</span>
-                    : <span className="trend-bad">أقل من سعر الهدف بـ {money(Number(j.base_price) - Number(j.noon_price))}</span>}
+                  {isLosing(now.margin)
+                    ? <span className="trend-bad">بيخسر (الهامش أقل من 1%)</span>
+                    : <span className="trend-ok">تمام</span>}
                 </div>
               ) : <div className="small muted">مافيش سعر على نون للمنتج ده</div>}
             </div>
@@ -130,7 +131,7 @@ function TryBox({ p, sku, current }) {
           سعر للعميل (شامل الضريبة)
           <input type="number" inputMode="decimal" min="0" step="0.05" value={price} onChange={(e) => setPrice(e.target.value)} placeholder={current ? String(current) : 'مثلاً 49.95'} dir="ltr" />
           <span className="try-out" aria-live="polite">
-            {byPrice ? <span className={byPrice.ok ? 'trend-ok' : 'trend-bad'}>ربح {money(byPrice.profit)} = <b>{pc(byPrice.margin)}</b> — {byPrice.ok ? 'يحقق الهدف' : 'أقل من الهدف'}</span> : ''}
+            {byPrice ? <span className={isLosing(byPrice.margin) ? 'trend-bad' : 'trend-ok'}>ربح {money(byPrice.profit)} = <b>{pc(byPrice.margin)}</b> — {isLosing(byPrice.margin) ? 'بيخسر' : 'تمام'}</span> : ''}
           </span>
         </label>
       </div>

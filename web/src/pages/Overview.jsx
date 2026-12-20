@@ -102,7 +102,7 @@ export default function Overview({ profile }) {
   const pinsOff = pins.filter((x) => x.diff_pct !== null && x.diff_pct !== undefined && Math.abs(Number(x.diff_pct)) >= 5).length
 
   const all = [
-    { tone: 'bad', label: 'بيخسر بالسعر الحالي', sub: `${count(s.below_target)} كمان أقل من الهدف`, value: s.losing, to: 'catalog?below_target' },
+    { tone: 'bad', label: 'بيخسر بالسعر الحالي', sub: 'الهامش أقل من 1%', value: s.losing, to: 'catalog?losing' },
     { tone: 'bad', label: 'مش Live وعليه مخزون', sub: 'مخزون واقف مش بيتباع', value: s.not_live, to: 'catalog?noon_problem' },
     { tone: s.expired ? 'bad' : 'warn', label: 'الصلاحية', sub: `${count(s.expired)} خلصت · ${count(s.expiring_30)} خلال 30 يوم`, value: s.expired + s.expiring_30, to: 'noon-tools/expiry' },
     { tone: 'warn', label: 'خسر الـ Buy Box', sub: 'من اللي باعوا آخر 30 يوم', value: s.buy_box_lost, to: 'catalog?not_buy_box' },

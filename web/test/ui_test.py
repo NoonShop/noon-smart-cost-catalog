@@ -557,7 +557,7 @@ with sync_playwright() as pw:
     wait_text(p, ".try-box", "السعر:")
     assert f"{brute(16.65, 1.15, 9, 50, 12.5, 7.2, 9.2, .10):,.2f}" in p.inner_text(".try-box"), p.inner_text(".try-box")
     p.fill(".try-box input[step='0.05']", "38")
-    wait_text(p, ".try-box", "من الهدف")
+    wait_text(p, ".try-box", "ربح ")
     p.screenshot(path=f"{OUT}/20_pricing.png", full_page=True)
     p.reload(); p.wait_for_selector(".pricing-panel .price-value")
     assert p.input_value(".try-box input[placeholder='مثلاً 10']") == "", "the try box is never saved"

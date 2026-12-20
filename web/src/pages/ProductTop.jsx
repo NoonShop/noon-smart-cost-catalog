@@ -1,4 +1,5 @@
 import { createPortal } from 'react-dom'
+import { isLosing } from '../lib/pricing.js'
 import { useEffect, useRef, useState } from 'react'
 import { money, plain, dateTime } from '../lib/format.js'
 import { StatusBadge, can } from '../ui.jsx'
@@ -68,7 +69,7 @@ export default function ProductTop({ p, profile, summary: sum, onSynced, onNoonS
         <div className="prod-sticky show">
           <span className="ps-name">{p.product_name || p.sku}</span>
           <span className="ps-item">السعر <b>{money(s?.final_price ?? p.noon_price)}</b>{s?.promo && <span className={`promo-tag ${s.promo_kind === 'yours' ? 'yours' : ''}`}>{s.promo_kind === 'yours' ? 'عرضك' : 'حملة أو خصم نون'}</span>}</span>
-          {profit !== null && <span className={`ps-item ${profit < 0 ? 'bad-text' : ''}`}>المكسب <b>{money(profit)}</b> ({s.margin}%)</span>}
+          {profit !== null && <span className={`ps-item ${isLosing(Number(s.margin) / 100) ? 'bad-text' : ''}`}>المكسب <b>{money(profit)}</b> ({s.margin}%)</span>}
           {s?.units_30 !== undefined && s?.units_30 !== null && <span className="ps-item ps-more">30 يوم <b>{s.units_30}</b></span>}
           <button type="button" className="btn btn-sm" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>فوق ↑</button>
         </div>, slot)}
@@ -119,7 +120,7 @@ export default function ProductTop({ p, profile, summary: sum, onSynced, onNoonS
           <div className="kpi-v">{money(p.final_cost)}</div>
           <div className="kpi-s" dir="rtl">{p.unit_price !== null ? <>{plain(p.unit_price)} × {p.quantity}{p.discount_type ? ` − ${p.discount_type === 'percent' ? `${plain(p.discount_value)}%` : plain(p.discount_value)}` : ''}</> : 'مالوش تكلفة'}</div>
         </div>
-        <div className={`kpi kpi-hero ${profit !== null && profit < 0 ? 'loss' : ''}`}>
+        <div className={`kpi kpi-hero ${profit !== null && isLosing(Number(s.margin) / 100) ? 'loss' : ''}`}>
           <div className="kpi-l">المكسب في القطعة</div>
           <div className="kpi-v">{profit === null ? '—' : money(profit)}</div>
           <div className="kpi-s">{profit === null ? 'محتاج تكلفة وسعر' : <>هامش {s.margin}% · الهدف {plain(s.target_pct)}%{below && s.target_price ? ` (${money(s.target_price)})` : ''}</>}</div>
