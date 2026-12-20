@@ -86,20 +86,38 @@ function CheckList({ checks }) {
   )
 }
 
+// What the page showed (codes, result, filter, ticks, scroll) — kept while the site is open, so «back» from a
+// product returns to the same list instead of starting over
+let kept = null
+
 export default function ProductsCheck() {
-  const [text, setText] = useState('')
-  const [sheet, setSheet] = useState(null)        // {name, headers, rows, col}
+  const back = useRef(kept).current
+  const [text, setText] = useState(back?.text ?? '')
+  const [sheet, setSheet] = useState(back?.sheet ?? null)        // {name, headers, rows, col}
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
-  const [res, setRes] = useState(null)
-  const [filter, setFilter] = useState('')        // '' | bad | warn | ok | a problem key
-  const [picked, setPicked] = useState(() => new Set())
+  const [res, setRes] = useState(back?.res ?? null)
+  const [filter, setFilter] = useState(back?.filter ?? '')        // '' | bad | warn | ok | a problem key
+  const [picked, setPicked] = useState(() => new Set(back?.picked || []))
   const fileRef = useRef(null)
   const team = useSendToTeam()
-  const [period, setPeriod] = useState(DEFAULT_PERIOD)
-  const [whole, setWhole] = useState(true)       // showing the whole catalog (until codes are checked)
+  const [period, setPeriod] = useState(back?.period ?? DEFAULT_PERIOD)
+  const [whole, setWhole] = useState(back?.whole ?? true)       // showing the whole catalog (until codes are checked)
 
-  useEffect(() => {   // the page opens on the whole catalog
+  // keep everything for the way back; put the scroll back where it was
+  const keep = useRef({})
+  keep.current = { text, sheet, res, filter, picked: [...picked], period, whole }
+  useEffect(() => {
+    let y = back?.scrollY || 0
+    if (y) requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, y)))
+    const onScroll = () => { if (window.location.hash.startsWith('#/check')) y = window.scrollY }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => { window.removeEventListener('scroll', onScroll); kept = { ...keep.current, scrollY: y } }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {   // the page opens on the whole catalog (or on what it showed before, coming back)
+    if (back?.res) return
     let live = true
     setBusy(true)
     productsCheckAll().then((r) => { if (live) { setRes(annotate(r)); setWhole(true) } }).catch((e) => { if (live) setError(e) }).finally(() => { if (live) setBusy(false) })

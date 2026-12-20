@@ -148,6 +148,14 @@ with sync_playwright() as pw:
     p.click(".pc-table thead input[type=checkbox]"); wait_text(p, ".pc-bar", "اخترت 4")
     p.click("button:has-text('ابعت المحدد للفريق')"); p.wait_for_selector(".modal, [role=dialog]")
     p.keyboard.press("Escape")
+    # open a product from the list and come back: same codes, result, filter and ticks (not the whole catalog again)
+    p.click(".pc-lvl.l-ok"); p.wait_for_function("document.querySelectorAll('.pc-table tbody tr').length === 2")
+    p.click(".pc-table tbody tr .pc-prod button"); p.wait_for_function("location.hash.includes('product')"); p.wait_for_timeout(500)
+    p.go_back(); p.wait_for_selector(".pc-table tbody tr"); p.wait_for_timeout(300)
+    assert p.locator(".pc-table tbody tr").count() == 2, "same filter after back"
+    wait_text(p, ".pc-bar", "اخترت")
+    wait_text(p, ".pc-box summary", "الأكواد اللي اتفحصت")
+    p.click(".pc-lvl.l-ok"); p.wait_for_function("document.querySelectorAll('.pc-table tbody tr').length === 4")
     # a sheet: the codes column is found by its header
     open("/tmp/check.csv", "w").write("الاسم,Barcode,qty\nشامبو,6281000000011,3\nمكواة,6290000000888,1\n")
     p.goto(URL + "#/"); p.goto(URL + "#/check"); p.wait_for_selector(".pc-decs"); p.evaluate("document.querySelector('.pc-box').open = true")
