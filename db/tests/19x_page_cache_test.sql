@@ -29,3 +29,15 @@ end $$;
 reset role;
 select set_config('request.jwt.claim.role', '', false);
 \echo 'page cache tests passed'
+-- 0084: net profit copy for the usual periods; managers only as before
+select app_private.warm_pages() > 0;
+select app_private.warm_net_profit() >= 0;
+select set_config('request.jwt.claim.role', 'authenticated', false),
+       set_config('request.jwt.claim.sub', (select id::text from public.profiles where role = 'admin' and active order by created_at limit 1), false);
+set role authenticated;
+do $$ begin
+  assert public.net_profit() is not null, 'net profit for an admin';
+end $$;
+reset role;
+select set_config('request.jwt.claim.role', '', false);
+\echo 'net profit cache tests passed'
