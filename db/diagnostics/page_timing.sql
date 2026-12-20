@@ -26,7 +26,7 @@ select public.expiry_list(90);
 \echo T running_offers
 select public.running_offers();
 \echo T net_profit_30
-select public.net_profit(current_date - 30, current_date);
+select public.net_profit();
 \echo T returns_report
 select public.returns_report(30);
 \echo T cost_alerts
@@ -80,3 +80,10 @@ select public.search_products('{}'::jsonb, 50, 0, 'units_30');
 \echo T monitor_live
 select public.monitor_live();
 \echo T done
+\echo T noon_problems
+select public.noon_problems();
+\echo T manager_overview
+select public.manager_overview();
+\echo T nav_counts
+select public.nav_counts();
+\echo T end
