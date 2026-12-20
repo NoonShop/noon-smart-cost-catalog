@@ -45,6 +45,10 @@ jobs:
           echo "--- reach $host:$port from the auth network"
           net=$(docker inspect "$au" --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' | awk '{print $1}')
           docker run --rm --network "$net" alpine:3.20 sh -c "nc -z -w 10 '$host' '$port' && echo reachable || echo NOT reachable; nslookup '$host' 2>&1 | tail -3" || true
+          echo "--- functions log, last 2 hours (invite / errors)"
+          docker compose logs --since 2h functions 2>&1 | grep -iE 'invite|error|exception|fail|timeout|status' | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/***@***/g' | tail -40
+          echo "--- kong (gateway) log: calls to functions/invite-user"
+          docker compose logs --since 2h kong 2>&1 | grep -E 'invite-user' | sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/x.x.x.x/g' | tail -10
           echo "--- sign-in service log, last 2 hours (mail related)"
           docker compose logs --since 2h auth 2>&1 | grep -iE 'smtp|mail|recover|error|tls|x509|auth fail|535|550|553' | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/***@***/g' | tail -40
           echo "--- Hestia mail log, last 200 lines about our sender (addresses masked)"
