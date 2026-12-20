@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { supabase, audit } from '../lib/supabase.js';
 import { mergeRules, periodFor, periodByKey, shiftPeriodKey, computeDays, summarize } from '../lib/engine.js';
 import { engineInput } from '../lib/data.js';
@@ -45,6 +45,29 @@ function Holidays({ ctx, me, reload }) {
         <label className="f">الاسم<input value={name} onChange={(e) => setName(e.target.value)} /></label>
         <button className="btn" onClick={add}>+ ضيف</button>
       </div>
+    </div>
+  );
+}
+
+function DeviceToken({ me }) {
+  const [token, setToken] = useState(''); const [saved, setSaved] = useState(null); const [show, setShow] = useState(false);
+  useEffect(() => { supabase.from('hr_device_config').select('token').eq('id', 1).maybeSingle().then(({ data }) => { setSaved(data?.token || ''); setToken(data?.token || ''); }); }, []);
+  async function save() {
+    if (token && token.length < 8) return toast('التوكن لازم 8 حروف أو أكتر');
+    const { error } = await supabase.from('hr_device_config').update({ token: token || null, updated_at: new Date().toISOString() }).eq('id', 1);
+    if (error) return toast(error.message);
+    await audit(me.id, 'device_token_set', {}); setSaved(token); toast('اتحفظ التوكن');
+  }
+  return (
+    <div className="card">
+      <h2>توكن برنامج البصمة</h2>
+      <div className="muted small">برنامج البصمة اللي على كمبيوتر المعرض بيبعت بيه. لازم يبقى نفس اللي مكتوب في البرنامج. الأجهزة اللي بتبعت لوحدها (Cloud Server) مش محتاجاه.</div>
+      <div style={{ display: 'flex', gap: 8 }}>
+        <input className="in" type={show ? 'text' : 'password'} dir="ltr" value={token} onChange={(e) => setToken(e.target.value)} placeholder="8 حروف أو أكتر" autoComplete="off" />
+        <button className="btn sm" onClick={() => setShow(!show)}>{show ? 'خبّي' : 'اعرض'}</button>
+      </div>
+      <button className="btn" style={{ alignSelf: 'flex-start' }} disabled={token === saved} onClick={save}>احفظ التوكن</button>
+      {saved === '' && <div className="small amber">لسه مفيش توكن، فبرنامج الكمبيوتر مش هيقدر يبعت.</div>}
     </div>
   );
 }
@@ -140,6 +163,7 @@ export default function Rules({ me, ctx, reload }) {
           <label className="f">افصل بينهم بفاصلة<textarea rows="3" value={f.exception_reasons} onChange={(e) => setF({ ...f, exception_reasons: e.target.value })} /></label>
         </div>
         <Holidays ctx={ctx} me={me} reload={reload} />
+        <DeviceToken me={me} />
       </div>
     </div>
   );

@@ -93,6 +93,14 @@ create table public.hr_shifts (
 );
 insert into public.hr_shifts (name, start_time, end_time, grace_minutes) values ('صباحي', '09:00', '17:00', 15);
 
+-- ---------- توكن برنامج البصمة (بيتكتب من صفحة القواعد، والـ HR بس يشوفه) ----------
+create table public.hr_device_config (
+  id int primary key default 1 check (id = 1),
+  token text check (token is null or length(token) >= 8),
+  updated_at timestamptz default now()
+);
+insert into public.hr_device_config (id) values (1);
+
 -- ---------- أجهزة البصمة ----------
 create table public.hr_devices (
   serial text primary key,
@@ -261,7 +269,7 @@ grant execute on function public.hr_link_candidates() to authenticated;
 do $$
 declare t text;
 begin
-  foreach t in array array['hr_settings','hr_shifts','hr_devices','hr_device_users','hr_employees','hr_punches',
+  foreach t in array array['hr_settings','hr_device_config','hr_shifts','hr_devices','hr_device_users','hr_employees','hr_punches',
                            'hr_requests','hr_exceptions','hr_adjustments','hr_holidays','hr_payroll_runs','hr_audit_log'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on public.%I from anon', t);
@@ -282,6 +290,9 @@ create policy hr_shifts_write on public.hr_shifts for all to authenticated
 create policy hr_holidays_read on public.hr_holidays for select to authenticated
   using (app_private.hr_is_manager() or public.hr_my_employee_id() is not null);
 create policy hr_holidays_write on public.hr_holidays for all to authenticated
+  using (app_private.hr_is_manager()) with check (app_private.hr_is_manager());
+
+create policy hr_device_config_all on public.hr_device_config for all to authenticated
   using (app_private.hr_is_manager()) with check (app_private.hr_is_manager());
 
 -- الأجهزة: HR بس

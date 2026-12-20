@@ -72,7 +72,7 @@ function DeviceLink({ ctx, reload }) {
         <li>نزّل برنامج الربط على كمبيوتر في المعرض (نفس شبكة جهاز البصمة): <a className="btn sm primary" href="/hr-agent.zip" download>نزّل البرنامج</a></li>
         <li>فك الضغط ودبل كليك على <b>start.bat</b>.</li>
         <li>هيسألك عن رابط الموقع: <code style={{ direction: 'ltr', display: 'inline-block' }}>{site}</code> <button className="btn sm" onClick={() => { navigator.clipboard?.writeText(site); toast('اتنسخ'); }}>انسخ</button></li>
-        <li>وعن التوكن: نفس قيمة <b>HR_DEVICE_TOKEN</b> اللي في GitHub Secrets.</li>
+        <li>وعن التوكن: نفس اللي مكتوب في <a href="#/hr/rules">القواعد ← توكن برنامج البصمة</a>.</li>
         <li>وبعدها بيدوّر على أجهزة البصمة لوحده (لو أكتر من جهاز بيسحب منهم كلهم) ويبعت كل البصمات اللي عليهم.</li>
         <li>شغّل <b>install-autostart.bat</b> عشان يفضل شغال لوحده.</li>
         <li>الجهاز اللي فيه Cloud Server (ADMS): Server Address = <code style={{ direction: 'ltr', display: 'inline-block' }}>{window.location.host}</code>، وHTTPS ON.</li>

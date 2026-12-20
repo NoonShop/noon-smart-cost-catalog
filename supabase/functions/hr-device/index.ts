@@ -8,9 +8,21 @@ const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE
 });
 const must = (r: { error: { message: string } | null }) => { if (r.error) throw new Error(r.error.message); };
 
-Deno.serve((req) =>
+// التوكن: من صفحة القواعد في الموقع (hr_device_config)، أو من HR_DEVICE_TOKEN لو متحط على السيرفر
+let cached: { token: string | undefined; at: number } = { token: undefined, at: 0 };
+async function deviceToken(): Promise<string | undefined> {
+  const env = Deno.env.get("HR_DEVICE_TOKEN");
+  if (env) return env;
+  if (Date.now() - cached.at > 60_000) {
+    const { data } = await admin.from("hr_device_config").select("token").eq("id", 1).maybeSingle();
+    cached = { token: data?.token || undefined, at: Date.now() };
+  }
+  return cached.token;
+}
+
+Deno.serve(async (req) =>
   handle(req, {
-    deviceToken: Deno.env.get("HR_DEVICE_TOKEN") || undefined,
+    deviceToken: await deviceToken(),
     deviceSn: Deno.env.get("HR_DEVICE_SN") || undefined,
     async savePunches(rows) {
       must(await admin.from("hr_punches").upsert(rows, { onConflict: "device_sn,device_user_id,punched_at", ignoreDuplicates: true }));

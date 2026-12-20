@@ -46,6 +46,7 @@ do $$ begin
   assert (select (line->>'net')::numeric from public.hr_my_payslips()) = 6000, 'own net';
   assert (public.hr_access()->>'manage')::boolean = false, 'not manager';
   assert (select count(*) from public.hr_settings) = 1, 'reads settings';
+  assert (select count(*) from public.hr_device_config) = 0, 'employee cannot see the device token';
 end $$;
 
 -- he can ask for leave for himself, pending only, and cancel it
@@ -98,11 +99,13 @@ do $$ begin
 end $$;
 update public.hr_requests set status = 'approved', decided_by = auth.uid();
 update public.hr_settings set payroll_start_day = 1;
+update public.hr_device_config set token = 'device-token-123';
 insert into public.hr_audit_log (actor, action) values (auth.uid(), 'test');
 reset role;
 do $$ begin
   assert (select status from public.hr_requests limit 1) = 'approved', 'hr approved';
   assert (select payroll_start_day from public.hr_settings) = 1, 'hr changed settings';
+  assert (select token from public.hr_device_config) = 'device-token-123', 'hr set the device token';
 end $$;
 
 -- ---------- the admin sees payroll ----------
