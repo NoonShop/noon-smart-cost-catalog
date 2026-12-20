@@ -54,3 +54,8 @@ jobs:
           NOTIFY_TEST: ${{ inputs.test && '1' || '' }}
           NOTIFY_EMAIL_OFF: "1"   # Osama paused the notification e-mails (2026-12-19); remove this line to send them
         run: python -m noon_catalog.notify_mail
+      - name: Heavy pages' copy, if a product or a setting changed since (0086)
+        if: ${{ !cancelled() && !inputs.test }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python -c "from noon_catalog import config; from noon_catalog.db import _connect; c=_connect(config.database_url()); r=c.execute('select public.refresh_pages_if_changed()').fetchone()[0]; c.commit(); print('pages copy refreshed' if r else 'pages copy up to date')"

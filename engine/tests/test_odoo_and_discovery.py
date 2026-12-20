@@ -100,7 +100,8 @@ def test_discovery_finds_real_structure(version):
 
     md = render_summary(rep)
     assert "صالة العرض → NOON/نون شوب استور" in md or "SR/صالة العرض → NOON/نون شوب استور" in md
-    assert "price_unit" in md and "9.5" not in md and "60.0" not in md   # no prices in the public summary
+    body = "\n".join(l for l in md.splitlines() if "التاريخ" not in l)   # the run's time can contain "9.5"
+    assert "price_unit" in md and "9.5" not in body and "60.0" not in body   # no prices in the public summary
 
 
 def test_normalize_name():
