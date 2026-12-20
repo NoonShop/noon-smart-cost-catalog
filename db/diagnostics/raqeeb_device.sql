@@ -29,3 +29,5 @@ select 'batches today' t, count(*), sum(minutes) minutes, sum(events) events, su
 select 'alerts today' t, kind, severity, status, title, started_at at time zone 'Africa/Cairo' started
   from monitor.alerts where day = (now() at time zone 'Africa/Cairo')::date order by started_at;
 select 'logs' t, at at time zone 'Africa/Cairo' at, (select string_agg(k, ',') from jsonb_object_keys(files) k) files from monitor.device_logs order by at desc limit 2;
+select 'update_failed' t, e.at at time zone 'Africa/Cairo' at, e.data from monitor.events e where e.kind like 'update%' order by e.at desc limit 4;
+select 'release 1.0.2' t, r.url, r.size, left(r.sha256, 12) sha from monitor.releases r where r.version = '1.0.2';
