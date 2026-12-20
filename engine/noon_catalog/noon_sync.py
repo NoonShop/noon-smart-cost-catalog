@@ -798,6 +798,14 @@ def main() -> int:
         with _connect(dsn) as conn:
             only = {x.strip() for x in os.environ.get("NOON_SYNC_ONLY", "").split(",") if x.strip()} or None
             result = sync(client, NoonStore(conn), trigger=os.environ.get("NOON_SYNC_TRIGGER", "scheduled"), only=only)
+            # the heavy pages read a copy computed after each sync (0083); a failure here doesn't fail the sync
+            try:
+                conn.commit()
+                conn.execute("select public.refresh_overview_cache()")
+                conn.commit()
+            except Exception as exc:  # noqa: BLE001 — pages then compute live, as before
+                conn.rollback()
+                print(f"⚠️ pages copy: {type(exc).__name__}", file=sys.stderr)
     except (NoonError, config.ConfigError, DatabaseError) as exc:
         print(f"❌ {exc}", file=sys.stderr)
         return 1
