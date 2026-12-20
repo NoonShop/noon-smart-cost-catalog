@@ -37,14 +37,21 @@ Deno.serve((req) =>
       const { error } = await db.storage.from(BUCKET).remove(paths);
       if (error) throw new Error(error.message);
     },
-    fetchRelease(releaseUrl) {
+    async fetchRelease(releaseUrl) {
       const u = new URL(releaseUrl);
-      const headers: Record<string, string> = {};
-      if (u.hostname === "api.github.com") {
-        headers.Accept = "application/octet-stream";
-        if (githubToken) headers.Authorization = `Bearer ${githubToken}`;
+      if (u.hostname !== "api.github.com") return fetch(releaseUrl, { redirect: "follow" });
+      // a private repo's asset: GitHub answers with a redirect to a signed storage link, which must be fetched
+      // WITHOUT our token (it carries its own signature; storage refuses two kinds of auth)
+      const headers: Record<string, string> = { Accept: "application/octet-stream", "User-Agent": "raqeeb-agent-api" };
+      if (githubToken) headers.Authorization = `Bearer ${githubToken}`;
+      const first = await fetch(releaseUrl, { headers, redirect: "manual" });
+      const next = first.headers.get("location");
+      if (first.status >= 300 && first.status < 400 && next) {
+        await first.body?.cancel();
+        return fetch(next, { redirect: "follow" });
       }
-      return fetch(releaseUrl, { headers, redirect: "follow" });
+      if (!first.ok) console.error(`release download ${first.status}: ${(await first.clone().text()).slice(0, 300)}`);
+      return first;
     },
   })
 );
