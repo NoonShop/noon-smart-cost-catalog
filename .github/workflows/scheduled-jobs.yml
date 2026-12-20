@@ -103,6 +103,11 @@ jobs:
           ODOO_API_KEY: ${{ secrets.ODOO_API_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python -m noon_catalog.odoo_images
+      - name: Dashboard restock counts (kept so the page stays fast)
+        if: ${{ !cancelled() }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python -c "from noon_catalog import config; from noon_catalog.db import _connect; c=_connect(config.database_url()); c.execute('select public.refresh_overview_cache()'); c.commit(); print('restock counts refreshed')"
 
   # Only the pictures from Odoo (read-only), when asked by hand
   odoo-pictures:

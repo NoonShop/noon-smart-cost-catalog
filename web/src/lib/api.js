@@ -192,8 +192,22 @@ export async function productsCheck(codes) {
   return check(await sb.rpc('products_check', { p_codes: codes }))
 }
 // the same check over the whole catalog (0074) — what «فحص المنتجات» opens on
+// in parts of 500, 3 at a time: one call over all ~2,400 products took longer than a page may wait (0082)
 export async function productsCheckAll() {
-  return check(await sb.rpc('products_check_all'))
+  const skus = check(await sb.rpc('catalog_skus')) || []
+  const parts = []
+  for (let i = 0; i < skus.length; i += 500) parts.push(skus.slice(i, i + 500))
+  const out = new Array(parts.length)
+  let next = 0
+  const worker = async () => {
+    while (next < parts.length) {
+      const k = next++
+      out[k] = check(await sb.rpc('products_check', { p_codes: parts[k] }))
+    }
+  }
+  await Promise.all([worker(), worker(), worker()])
+  if (!out.length) return { items: [], not_found: [], whole_catalog: true }
+  return { ...out[0], items: out.flatMap((p) => p?.items || []), not_found: [], whole_catalog: true }
 }
 // «فحص المنتجات» rules (database 0056/0057): everyone reads, the admin changes them
 export async function checkRules() { return check(await sb.rpc('check_rules')) }
