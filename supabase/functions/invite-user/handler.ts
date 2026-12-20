@@ -104,7 +104,12 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     }
   }
 
-  await deps.grant({ userId, email, fullName, role, permissions, invitedBy: caller.id, action });
+  try {
+    await deps.grant({ userId, email, fullName, role, permissions, invitedBy: caller.id, action });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return json(500, { ok: false, message: `الدعوة اتبعتت، بس الصلاحيات ما اتحفظتش: ${msg}. افتح المستخدم من القايمة وحط صلاحياته.` });
+  }
 
   if (link) {
     return json(201, {
