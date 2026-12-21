@@ -11,22 +11,34 @@ body:has(.es) { margin: 0; background: #F4F6F3; }
 .es-top .bell-btn { width: 40px; height: 40px; padding: 0; justify-content: center; border-radius: 50%; }
 .es-top .bell-btn::after { content: none; }
 .es-top .bell-n { position: absolute; top: -4px; inset-inline-end: -4px; transform: none; min-width: 18px; height: 18px; font-size: 11px; }
-.es-top .bell { position: relative; }
+.es-top .bell { position: relative; margin: 0; }
 .es-top .bell-panel { position: absolute; inset-inline-end: 0; inset-inline-start: auto; top: 48px; width: 340px; color: #1B2420; }
 .es-me { position: relative; }
 .es-avatar { width: 36px; height: 36px; border-radius: 50%; border: 2px solid rgba(255,255,255,.5); background: #E8B931; color: #0B3D2E; font-weight: 800; font-size: 16px; cursor: pointer; }
 .es-menu { position: absolute; inset-inline-end: 0; top: 44px; min-width: 220px; background: #fff; color: #1B2420; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.18); padding: 12px; z-index: 40; }
 .es-menu-name { font-weight: 700; }
 .es-menu-mail { color: #6B746F; font-size: 12px; margin-bottom: 10px; word-break: break-all; }
+.es-menu a { display: block; padding: 9px 10px; margin-bottom: 6px; border-radius: 8px; background: #F4F6F3; color: #1B2420; text-decoration: none; }
 .es-menu button { width: 100%; text-align: start; padding: 9px 10px; border: 0; border-radius: 8px; background: #F4F6F3; cursor: pointer; font: inherit; color: #B3261E; }
 
 .es-tabs { position: sticky; top: 56px; z-index: 25; display: flex; justify-content: center; gap: 4px; background: #fff; border-bottom: 1px solid #E3E6E1; padding: 0 12px; }
 .es-tabs a { display: flex; align-items: center; gap: 8px; padding: 13px 16px; color: #56605B; text-decoration: none; font-weight: 600; border-bottom: 3px solid transparent; }
+.es-tabs button { display: flex; align-items: center; gap: 8px; padding: 13px 16px; color: #56605B; font: inherit; font-weight: 600; background: none; border: 0; border-bottom: 3px solid transparent; cursor: pointer; }
+.es-tabs button.on { color: #0B3D2E; border-bottom-color: #0B3D2E; }
+.es-sheet-bg { position: fixed; inset: 0; z-index: 34; background: rgba(11,30,24,.45); display: flex; justify-content: center; align-items: flex-start; padding-top: 116px; }
+.es-sheet { background: #fff; border-radius: 18px; padding: 18px; width: min(560px, calc(100vw - 24px)); max-height: 75vh; overflow: auto; display: grid; gap: 16px; }
+.es-sheet-h { color: #6B746F; font-size: 13px; font-weight: 700; margin-bottom: 8px; }
+.es-sheet-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.es-sheet-grid a { padding: 14px 12px; border-radius: 12px; background: #F4F6F3; color: #1B2420; text-decoration: none; font-weight: 600; }
+.es-sheet-grid a.on { background: #E8F1EC; color: #0B3D2E; }
 .es-tabs a:hover { color: #0B3D2E; }
 .es-tabs a.on { color: #0B3D2E; border-bottom-color: #0B3D2E; }
 .es-main { padding-bottom: 32px; }
 .es-main .hr-app .hr-tabs { display: none; }        /* التبويبات في الشريط بتاع الواجهة */
 .es-main .hr-app .hero { margin-top: 16px; }
+
+.es-main .hr-app .card:not(.overlap) { margin: 0; }
+.es-main .hr-app .card.overlap { margin-bottom: 0; }
 
 @media (max-width: 820px) {
   .es-top { padding-top: max(8px, env(safe-area-inset-top)); padding-bottom: 8px; }
@@ -35,6 +47,10 @@ body:has(.es) { margin: 0; background: #F4F6F3; }
   .es-tabs { position: fixed; top: auto; bottom: 0; inset-inline: 0; justify-content: space-around; gap: 0; border-top: 1px solid #E3E6E1; border-bottom: 0;
     padding: 4px 4px max(6px, env(safe-area-inset-bottom)); box-shadow: 0 -4px 18px rgba(0,0,0,.06); z-index: 35; }
   .es-tabs a { flex: 1; flex-direction: column; gap: 2px; padding: 6px 2px; font-size: 11px; border-bottom: 0; border-radius: 12px; min-width: 0; }
+  .es-tabs button { flex: 1; flex-direction: column; gap: 2px; padding: 6px 2px; font-size: 11px; border-bottom: 0; border-radius: 12px; min-width: 0; }
+  .es-tabs button.on { background: #E8F1EC; }
+  .es-sheet-bg { align-items: flex-end; padding: 0; }
+  .es-sheet { width: 100%; border-radius: 22px 22px 0 0; padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
   .es-tabs a span { white-space: nowrap; }
   .es-tabs a.on { color: #0B3D2E; background: #E8F1EC; }
   .es-tabs a.es-cta svg { color: #fff; background: #0B3D2E; border-radius: 50%; padding: 4px; width: 30px; height: 30px; margin-top: -2px; }

@@ -9,7 +9,8 @@ const POLL_MS = 60 * 1000
 
 // The bell: the notifications the database keeps for me (0051) — the same ones the e-mails come from.
 // A notification closes by itself when the thing is done; the closed ones stay faded for 3 days.
-export default function NotificationBell({ profile }) {
+// app: جوه تطبيق BeCare بتظهر إشعارات الموظف بس (شؤون الموظفين ومهامه)، والباقي على الموقع.
+export default function NotificationBell({ profile, app = false }) {
   const [list, setList] = useState(null)
   const [open, setOpen] = useState(false)
   const [perm, setPerm] = useState(() => (typeof Notification === 'undefined' ? 'none' : Notification.permission))
@@ -35,7 +36,7 @@ export default function NotificationBell({ profile }) {
     return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey) }
   }, [open])
 
-  const items = list || []
+  const items = (list || []).filter((x) => !app || /^(hr|team)(\/|$|\?)/.test(x.link || ''))
   const unread = items.filter((x) => x.open && !x.seen)
 
   // a browser notification for each new instant one that arrives while the site is open
@@ -56,7 +57,7 @@ export default function NotificationBell({ profile }) {
     if (x.link) go(x.link)
   }
   async function seenAll() {
-    try { await notifySeen(null) } catch { /* ignore */ }
+    try { await notifySeen(app ? unread.map((x) => x.id) : null) } catch { /* ignore */ }
     load()
   }
   async function askPermission() {
@@ -79,7 +80,7 @@ export default function NotificationBell({ profile }) {
               {perm === 'default' && <button type="button" className="btn-link small" onClick={askPermission}>فعّل إشعارات المتصفح</button>}
             </span>
           </div>
-          {!list ? <p className="muted small bell-empty">بحمّل…</p> : items.length === 0 ? <p className="muted small bell-empty">مفيش حاجة جديدة. اللي محتاج تتصرف فيه هيظهر هنا ويوصلك على الإيميل.</p> : (
+          {!list ? <p className="muted small bell-empty">بحمّل…</p> : items.length === 0 ? <p className="muted small bell-empty">{app ? 'مفيش حاجة جديدة.' : 'مفيش حاجة جديدة. اللي محتاج تتصرف فيه هيظهر هنا ويوصلك على الإيميل.'}</p> : (
             <ul>
               {items.map((x) => (
                 <li key={x.id}>
@@ -92,10 +93,10 @@ export default function NotificationBell({ profile }) {
               ))}
             </ul>
           )}
-          <div className="bell-foot">
+          {!app && <div className="bell-foot">
             <button type="button" className="btn btn-sm" onClick={() => { setOpen(false); go('team') }}>مهام الفريق</button>
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setOpen(false); go('settings/notify') }}>إعدادات الإشعارات</button>
-          </div>
+          </div>}
         </div>
       )}
     </div>

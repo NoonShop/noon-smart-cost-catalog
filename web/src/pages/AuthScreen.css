@@ -30,3 +30,9 @@
 .tag-links .btn-link { padding-inline: 0; color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .tag-card .tag-go { box-shadow: none; }
 @media (max-width: 480px) { .tag-card { padding: 50px 20px 24px; } .tag-page { padding-top: 48px; } }
+
+/* جوه تطبيق BeCare: أخضر، من غير شكل بطاقة السعر */
+.tag-page.in-app { background: #0B3D2E; }
+.tag-page.in-app .tag-string, .tag-page.in-app .tag-hole { display: none; }
+.tag-page.in-app .tag-card { clip-path: none; border-radius: 20px; padding-top: 28px; }
+.tag-page.in-app .tag-go { background: #0B3D2E; border-color: #0B3D2E; color: #fff; }

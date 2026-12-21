@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase.js';
+import { isApp } from '../../lib/app.js';
 
 // صفحتي ← «شغلي»: الـ KPI بتاعي (الرقم الإجمالي بس) والمهام المفتوحة. التفاصيل في «مهام الفريق».
 export default function MyWork() {
@@ -16,7 +17,7 @@ export default function MyWork() {
   const color = score == null ? '#7A8580' : score >= 80 ? '#1E8E5A' : score >= 60 ? '#B7791F' : '#B3261E';
   return (
     <div className="card">
-      <div className="between"><h3>شغلي</h3><a className="btn sm" href="#/team/me">التفاصيل</a></div>
+      <div className="between"><h3>شغلي</h3>{!isApp() && <a className="btn sm" href="#/team/me">التفاصيل</a>}</div>
       <div className="between" style={{ flexWrap: 'wrap', gap: 12 }}>
         {score != null && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -27,10 +28,11 @@ export default function MyWork() {
             <div><div className="bold">الـ KPI بتاعك الشهر ده</div><div className="muted small">{score >= 80 ? 'ممتاز، كمّل كده' : score >= 60 ? 'كويس، وفيه مكان تتحسن' : 'محتاج تركيز أكتر'}</div></div>
           </div>
         )}
-        <div className="stack" style={{ gap: 2 }}>
+        <a className="stack" style={{ gap: 2, color: 'inherit', textDecoration: 'none' }} href={isApp() ? '#/hr/my-tasks' : '#/team/mine'}>
           <span><b>{tasks.length}</b> مهمة مفتوحة{tasks.some((t) => t.urgent) ? <span className="chip c-red" style={{ marginInlineStart: 6 }}>فيها عاجل</span> : null}</span>
           {openItems > 0 && <span><b>{openItems}</b> بند عليك: <span className="muted small">{items.map((x) => `${x.section} (${x.n})`).join('، ')}</span></span>}
-        </div>
+          {(tasks.length > 0 || openItems > 0) && <span className="small" style={{ color: '#0B3D2E', fontWeight: 700 }}>افتح مهامي ‹</span>}
+        </a>
       </div>
     </div>
   );
