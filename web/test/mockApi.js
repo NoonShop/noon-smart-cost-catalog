@@ -1693,6 +1693,8 @@ const mon = (() => {
     health_at: i === 4 ? null : '2026-12-16T09:00:00Z',
     health_7d: i === 4 ? null : { mem_avg: 17.9 + i, mem_max: i === 3 ? 84 : 21 + i, cpu_avg: i === 3 ? 2.4 : 0.4, cpu_max: i === 3 ? 6.5 : 1.2 },
     users: [{ win_sid: `S-1-5-21-1000-${i}`, win_name: `PC-0${i + 1}\\user`, employee_id: null, last_seen: '2026-12-16T08:00:00Z' }],
+    update: i === 0 ? { offered: '1.0.3', failures_today: 6, last_failed_at: new Date().toISOString(), why: 'download: HTTP 502: release download failed (403)' }
+      : i === 2 ? { offered: '1.0.3', failures_today: 0, last_failed_at: null, why: null } : { offered: null, failures_today: 0, last_failed_at: null, why: null },
   }))
   const levels = [{ scope: 'company', employee_id: null, updated_at: '2026-12-10T08:00:00Z', settings: {
     screenshots_per_hour: 6, screenshot_max_width: 1280, screenshot_quality: 60, screenshot_blur: false, screenshots_outside_hours: false, idle_after_seconds: 180,
