@@ -674,6 +674,8 @@ export async function productImages(skus) {
 const rpc = async (fn, args) => check(await sb.rpc(fn, args))
 export const monitor = {
   live: () => rpc('monitor_live'),
+  /** «جهازي» (0099): my own days, breaks and PCs */
+  me: (from = null, to = null) => rpc('monitor_me', { p_from: from, p_to: to }),
   day: (employeeId, day = null) => rpc('monitor_day', { p_employee: employeeId, p_day: day }),
   reviewPeriod: (id, rejected) => rpc('monitor_period_review', { p_id: id, p_rejected: rejected }),
   screenshots: (employeeId = null, day = null, limit = 120) =>

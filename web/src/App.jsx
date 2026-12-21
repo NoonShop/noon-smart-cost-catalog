@@ -17,6 +17,7 @@ const TeamTasks = lazy(() => import('./pages/TeamTasks.jsx'))
 const ProfitTools = lazy(() => import('./pages/ProfitTools.jsx'))
 const ProductsCheck = lazy(() => import('./pages/ProductsCheck.jsx'))
 const Monitor = lazy(() => import('./pages/Monitor.jsx'))
+const MyPc = lazy(() => import('./pages/MyPc.jsx'))   // «جهازي»
 const NotificationBell = lazy(() => import('./pages/NotificationBell.jsx'))
 const HrApp = lazy(() => import('./hr/HrApp.jsx'))   // شؤون الموظفين
 
@@ -120,6 +121,7 @@ export default function App() {
     case 'import': page = <Import profile={profile} />; break
     case 'exports': page = <Exports profile={profile} />; break
     case 'monitor': page = <Monitor param={param} query={query} profile={profile} />; break
+    case 'my-pc': page = <MyPc />; break
     case 'settings': page = <Settings key={param} tab={param} profile={profile} />; break
     case 'hr': page = <HrApp param={param} query={query} profile={profile} />; break
     default: page = profile.role === 'viewer' && hr?.employee_id && !hr?.manage
