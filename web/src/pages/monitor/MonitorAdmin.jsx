@@ -62,7 +62,7 @@ function Devices({ openId, manage }) {
                     <td>{d.employee || <span className="badge badge-warn">مش متوزع</span>}<div className="muted small">{d.group || ''}</div></td>
                     <td>{d.status === 'revoked' ? <span className="badge badge-bad">موقوف</span>
                       : d.online ? <span className="badge badge-ok">متصل</span> : <span className="badge badge-muted">{since(d.last_seen_at)}</span>}</td>
-                    <td className="mono">{d.agent_version || '—'}{d.ring === 'pilot' && <span className="badge badge-warn mon-ring">تجريبي</span>}</td>
+                    <td><span className="mono">{d.agent_version || '—'}</span>{d.ring === 'pilot' && <span className="badge badge-warn mon-ring">تجريبي</span>}<UpdateNote u={d.update} /></td>
                     <td>{d.config_ok ? <span className="badge badge-ok">محدّثة</span> : <span className="badge badge-warn">لسه مستلمهاش</span>}</td>
                     <td>{d.clock_skew_ms === null || d.clock_skew_ms === undefined ? '—'
                       : Math.abs(d.clock_skew_ms) > 120000 ? <span className="badge badge-bad">فرق {Math.round(d.clock_skew_ms / 60000)} دقيقة</span> : <span className="muted">مظبوطة</span>}</td>
@@ -131,6 +131,19 @@ function Enroll({ employees }) {
           </tbody>
         </table>
       ))}
+    </div>
+  )
+}
+
+/** the newer release this PC is offered (0107), and today's failed tries with the PC's last reason */
+function UpdateNote({ u }) {
+  if (!u?.offered) return null
+  return (
+    <div className="mon-update-note">
+      {u.failures_today > 0
+        ? <span className="badge badge-bad" title={u.why || ''}>التحديث لـ {u.offered} فشل {u.failures_today} مرة النهارده</span>
+        : <span className="badge badge-muted">مستني تحديث {u.offered}</span>}
+      {u.failures_today > 0 && u.why && <div className="muted small mon-update-why">{u.why}</div>}
     </div>
   )
 }

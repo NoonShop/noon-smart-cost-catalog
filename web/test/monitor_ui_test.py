@@ -138,6 +138,8 @@ with sync_playwright() as pw:
 
     # الأجهزة
     p.goto(URL + "#/monitor/devices"); p.wait_for_selector(".table tbody tr")
+    check("فشل 6 مرة" in p.inner_text("tr:has-text('PC-01')") and "403" in p.inner_text("tr:has-text('PC-01')"), "failed update and its reason")
+    check("مستني تحديث 1.0.3" in p.inner_text("tr:has-text('PC-03')"), "an update waiting")
     p.click("button:has-text('اعمل كود')"); p.wait_for_selector(".mon-code")
     check("K7M2P-QX9RT" in p.inner_text(".mon-code"), "enroll code shown")
     p.click("tr.row-link:has-text('PC-03')"); p.wait_for_selector(".mon-device")
