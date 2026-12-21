@@ -1,0 +1,7 @@
+{
+  "name": "becare-android",
+  "private": true,
+  "type": "module",
+  "description": "BeCare Android app (TWA): opens the live site full-screen, so every site update reaches the app by itself",
+  "dependencies": { "@bubblewrap/core": "1.28.1" }
+}

@@ -1,0 +1,90 @@
+name: Build BeCare Android app (APK)
+
+# يعمل ملف APK لتطبيق BeCare (بيفتح الموقع كتطبيق، فأي تحديث للموقع بيوصل للتطبيق لوحده) ويحطه على الموقع: /becare.apk
+# مفتاح التوقيع مش في الكود: في GitHub Secrets باسم ANDROID_SIGNING_KEY (الباسورد:المفتاح base64). من غيره الشغلانة مابتعملش حاجة.
+# لازم المفتاح يفضل هو هو، وبصمته العامة في web/public/.well-known/assetlinks.json.
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", "web/public/manifest.webmanifest", "web/public/icon-*.png", ".github/workflows/android-apk.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write    # يحفظ becare.apk
+  actions: write     # يشغّل Deploy to server بعدها
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SITE: https://system.usamaselim.com
+    steps:
+      - name: Is the signing key there?
+        id: key
+        env:
+          KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else echo "# لسه مفيش ANDROID_SIGNING_KEY في Secrets" >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.ok
+      - uses: actions/setup-java@v4
+        if: steps.key.outputs.ok
+        with: { distribution: temurin, java-version: "17" }
+      - uses: actions/setup-node@v4
+        if: steps.key.outputs.ok
+        with: { node-version: "22" }
+
+      - name: Generate the Android project from the site
+        if: steps.key.outputs.ok
+        working-directory: android
+        run: |
+          npm ci --no-audit --no-fund
+          node generate.mjs "$SITE" twa "${{ github.run_number }}"
+
+      - name: Build
+        if: steps.key.outputs.ok
+        working-directory: android/twa
+        run: |
+          echo "sdk.dir=${ANDROID_HOME:-$ANDROID_SDK_ROOT}" > local.properties
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Sign
+        if: steps.key.outputs.ok
+        env:
+          KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          KEY=$(printf '%s' "$KEY" | tr -d '[:space:]')
+          export KS_PASS="${KEY%%:*}"
+          echo "::add-mask::$KS_PASS"
+          KS="$RUNNER_TEMP/becare.keystore"; trap 'rm -f "$KS"' EXIT
+          printf '%s' "${KEY#*:}" | base64 -d > "$KS"
+          BT=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* | sort -V | tail -1)
+          IN=$(ls android/twa/app/build/outputs/apk/release/*.apk | head -1)
+          "$BT/zipalign" -f -p 4 "$IN" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" sign --ks "$KS" --ks-key-alias becare --ks-pass env:KS_PASS --out web/public/becare.apk "$RUNNER_TEMP/aligned.apk"
+          rm -f web/public/becare.apk.idsig
+          # المفتاح لازم يطابق البصمة اللي على الموقع
+          GOT=$("$BT/apksigner" verify --print-certs web/public/becare.apk | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
+          WANT=$(node -p "JSON.parse(require('fs').readFileSync('web/public/.well-known/assetlinks.json'))[0].target.sha256_cert_fingerprints[0].replace(/:/g,'').toLowerCase()")
+          [ "$GOT" = "$WANT" ] || { echo "::error::The signing key does not match assetlinks.json"; exit 1; }
+
+      - name: Put it on the site
+        if: steps.key.outputs.ok
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "becare-apk-bot"
+          git config user.email "becare-apk-bot@users.noreply.github.com"
+          git add web/public/becare.apk
+          git commit -m "BeCare APK build ${{ github.run_number }}"
+          git pull --rebase origin main
+          git push origin HEAD:main
+          gh workflow run deploy-server.yml --ref main
+          echo "# ✅ التطبيق جاهز: $SITE/becare.apk" >> "$GITHUB_STEP_SUMMARY"
