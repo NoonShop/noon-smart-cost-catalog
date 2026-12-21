@@ -40,7 +40,9 @@ done
 docker compose pull --quiet caddy || true
 docker compose up -d --remove-orphans
 docker compose restart functions
-docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile || docker compose restart caddy
+# the Caddyfile is a single-file mount: a new copy is a new file the running container can't see,
+# so a reload would keep the old routes — recreate Caddy so it reads the new one
+docker compose up -d --no-deps --force-recreate caddy
 
 # 5. check: the catalog itself first, then the public address
 envv() { grep "^$1=" .env | tail -1 | cut -d= -f2- | tr -d "'"; }
