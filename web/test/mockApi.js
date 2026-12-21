@@ -1758,6 +1758,16 @@ export const monitor = {
       days: rows.map((r) => ({ day: r.day, work_day: r.work_day, off: r.off, punch: r.punch, first: r.first, last: r.last, work: r.work, idle: r.idle, break: r.break, away: r.away, locked: r.locked })),
       periods: mon.periods.map((p) => ({ kind: p.kind, label: p.label, source: p.source, from: p.from, to: p.to, auto_ended: false, minutes: p.minutes, rejected: !!p.rejected, reviewed: !!p.reviewed_by })) })
   },
+  trend: (employeeId, weeks = 8) => {
+    const sat = (() => { const d = new Date(`${mon.today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 1) % 7)); return d })()
+    return delay(Array.from({ length: weeks }, (_, i) => {
+      const d = new Date(sat); d.setUTCDate(d.getUTCDate() - 7 * (weeks - 1 - i))
+      const last = i === weeks - 1; const work = last ? 900 : 1900 + ((i * 137 + employeeId * 53) % 500)
+      const pr = Math.round(work * (0.55 + (i % 4) * 0.06)); const un = Math.round(work * 0.1)
+      return { week: d.toISOString().slice(0, 10), work_days: last ? 2 : 6, present: last ? 2 : 6 - (i % 3 === 0 ? 1 : 0), absent: i % 3 === 0 && !last ? 1 : 0,
+        late_days: i % 2, work, activity: 70 + (i % 5) * 3, kinds: { productive: pr, unproductive: un, neutral: work - pr - un } }
+    }))
+  },
   overtime: async (from, to) => {
     const rows = await monitor.attendance(from, to)
     return rows.filter((r) => r.first && (r.employee_id === 1 || (r.employee_id === 3 && !r.work_day)))

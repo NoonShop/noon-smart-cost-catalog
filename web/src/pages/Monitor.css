@@ -198,3 +198,6 @@
 .mon-update-note { margin-top: .25rem; font-family: var(--font, inherit); }
 .mon-update-why { font-family: ui-monospace, monospace; max-width: 22rem; overflow-wrap: anywhere; direction: ltr; text-align: start; }
 .mon-ot { white-space: nowrap; }
+.mon-trend .mon-chart-plot { height: 160px; }
+.mon-trend .mon-chart-bars { gap: 10px; }
+.mon-trend-now .mon-chart-stack { opacity: .65; }
