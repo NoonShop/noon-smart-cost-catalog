@@ -106,6 +106,9 @@ with sync_playwright() as pw:
     p.wait_for_selector(".badge:has-text('إجازة رسمية: شم النسيم')")
     check(p.locator(".badge:has-text('إجازة رسمية: شم النسيم')").count() == 6, "a holiday is off for everyone, not absence")
     check(p.locator(".badge:has-text('إجازة سنوية')").count() >= 1, "a leave shows its kind")
+    check(p.locator("th:has-text('البصمة')").count() == 1, "the fingerprint column")
+    check(p.locator("td.mono:has-text('08:56 – 17:04')").count() >= 1, "punch in and out")
+    check(p.locator("td.mono .badge-warn[title*='بعد البصمة']").count() >= 1, "PC an hour after the punch is flagged")
 
     # البرامج
     p.goto(URL + "#/monitor/apps"); p.wait_for_selector(".mon-bar")
@@ -150,6 +153,7 @@ with sync_playwright() as pw:
     check(p.locator("optgroup[label='قسم']").count() == 0, "no department level")
     p.click(".chip:has-text('محمود فتحي')"); p.wait_for_selector(".mon-inherited")
     check(p.locator(".mon-policy-on input:checked").count() == 1, "an employee overrides one setting")
+    check(p.locator(".mon-hr-hours").count() == 1 and p.locator(".mon-policy td:has-text('بداية المواعيد')").count() == 0, "a person's hours come from HR")
     check(p.locator(".mon-policy:has-text('ابدأ استراحة')").count() == 1 and p.locator(".mon-policy:has-text('كنت فين؟')").count() == 1, "break settings")
     p.screenshot(path=f"{OUT}/m08_policies.png", full_page=True)
 

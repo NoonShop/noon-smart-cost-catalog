@@ -459,6 +459,7 @@ function EmployeeForm({ e, onDone }) {
 // ================================================================ الإعدادات (السياسات)
 const DAYS = [[6, 'السبت'], [0, 'الأحد'], [1, 'الاتنين'], [2, 'التلات'], [3, 'الأربع'], [4, 'الخميس'], [5, 'الجمعة']]
 // key, label, kind, [min, max], hint
+const WORK_KEYS = ['work_days', 'work_start', 'work_end']   // a person's hours come from شؤون الموظفين (0097)
 const KEYS = [
   ['work_days', 'أيام الشغل', 'days'],
   ['work_start', 'بداية المواعيد', 'time'],
@@ -531,7 +532,7 @@ function PolicyForm({ scope, target, stored, company, onSaved }) {
   async function save() {
     const out = {}
     for (const [k, , kind] of KEYS) {
-      if (!on.includes(k)) continue
+      if (!on.includes(k) || (!isCompany && WORK_KEYS.includes(k))) continue
       out[k] = kind === 'number' ? Number(v[k]) : v[k]
     }
     if (isCompany) out.timezone = company.timezone || 'Africa/Cairo'
@@ -539,9 +540,10 @@ function PolicyForm({ scope, target, stored, company, onSaved }) {
   }
   return (
     <div className="card">
+      {!isCompany && <p className="muted small mon-hr-hours">مواعيد الموظف وأيام شغله بتيجي من «شؤون الموظفين» (ورديته أو مواعيده الخاصة في صفحته). لو مالوش وردية هناك بياخد مواعيد الشركة.</p>}
       <table className="table mon-policy">
         <tbody>
-          {KEYS.map(([k, label, kind, range, hint]) => {
+          {KEYS.filter(([k]) => isCompany || !WORK_KEYS.includes(k)).map(([k, label, kind, range, hint]) => {
             const enabled = on.includes(k)
             return (
               <tr key={k} className={enabled ? '' : 'mon-inherited'}>

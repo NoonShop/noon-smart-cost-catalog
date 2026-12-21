@@ -1594,7 +1594,7 @@ export const monitor = {
     const has = Number(id) <= 4
     return delay({
       employee: { id: e.id, name: e.full_name, group: e.group, code: e.code }, day: d || mon.today,
-      shift: { start: '09:00', end: '17:00', work_day: true },
+      shift: { start: '09:00', end: '17:00', work_day: true, hr: Number(id) === 1, punch: Number(id) <= 3 ? { in: '08:56', out: '17:04' } : null },
       summary: has ? { first: mon.minutes[0][0], last: mon.minutes[mon.minutes.length - 1][0], work: mon.minutes.filter((m) => m[1] === 'active').length, idle: mon.minutes.filter((m) => m[1] === 'idle').length, locked: 30, suspicious: 47,
         break: mon.minutes.filter((m) => m[1] === 'break').length, away: mon.minutes.filter((m) => m[1] === 'away').length, online: mon.minutes.length - 10, activity: 71 } : { work: 0, idle: 0, locked: 0, suspicious: 0, break: 0, away: 0, online: 0 },
       minutes: has ? mon.minutes.map((m) => (mon.periods.find((p) => p.rejected && m[1] === (p.kind === 'away' ? 'away' : 'break') && m[0] >= p.from && m[0] < p.to) ? [m[0], 'idle', m[2], m[3]] : m)) : [],
@@ -1622,7 +1622,9 @@ export const monitor = {
         out.push({ employee_id: e.id, name: e.full_name, group: e.group, day, work_day: wd, shift_start: '09:00', shift_end: '17:00',
           first: s?.first || null, last: s?.last || null, work: s?.work || 0, idle: s?.idle || 0, locked: s?.locked || 0, suspicious: s?.suspicious || 0,
           break: s ? 30 + (i % 3) * 10 : 0, away: s && i === 0 ? 20 : 0,
-          activity: s?.activity ?? null, late: s ? (i === 2 ? 34 : 5) : null, absent, off })
+          activity: s?.activity ?? null, late: s ? (i === 2 ? 34 : 5) : null, absent, off,
+          // HR fingerprint (0097): the first three punch; the third one punched but the PC came 1h20 later
+          punch: wd && i < 3 ? { in: ['08:56', '09:02', '08:15'][i], out: ['17:04', '16:58', '17:30'][i] } : null })
       })
     }
     return delay(out.reverse())
