@@ -1,0 +1,2 @@
+[{"relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {"namespace": "android_app", "package_name": "com.becare.app", "sha256_cert_fingerprints": ["5D:C8:9F:59:05:F5:48:3E:86:4C:F2:10:99:3D:9A:47:5C:8E:80:26:3B:42:81:07:9B:EF:A6:EE:1F:F4:9E:AE"]}}]
