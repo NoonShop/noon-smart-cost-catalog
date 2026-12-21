@@ -789,19 +789,10 @@ with sync_playwright() as pw:
     sc.locator(".badge:has-text('بيعمل بنوده لوحده')").wait_for()
     assert p.locator(".section-card:has-text('الإعلانات') label:has-text('يعمل بنوده لوحده')").count() == 0, "no auto-create for human sections"
     p.screenshot(path=f"{OUT}/52_settings_sections.png", full_page=True)
-    # official holidays and leaves (0084)
+    # official holidays: read here, kept in HR (0096)
     hc = p.locator(".holidays-card"); hc.locator("text=عيد الميلاد").wait_for()
-    assert hc.locator("text=شم النسيم").count() == 0, "past holidays hidden at first"
-    hc.locator("input[type=date]").fill("2027-04-10"); hc.locator("input:not([type=date])").fill("عيد الفطر")
-    hc.locator("button:has-text('ضيف')").click(); wait_text(p, ".alert-ok", "عيد الفطر"); hc.locator("li:has-text('عيد الفطر')").wait_for()
-    lc = p.locator(".leaves-card"); lc.locator("td:has-text('إجازة سنوية')").wait_for()
-    lc.locator("button:has-text('سجّل إجازة')").click()
-    lc.locator("label:has-text('مين') select").select_option(index=2)
-    lc.locator("label:has-text('النوع') select").select_option("sick")
-    lc.locator("label:has-text('من') input").fill("2027-01-10")
-    assert lc.locator("label:has-text('لـ') input").input_value() == "2027-01-10", "to follows from"
-    lc.locator("button[type=submit]").click(); wait_text(p, ".alert-ok", "اتسجّلت إجازة")
-    lc.locator("td:has-text('إجازة مرضي')").wait_for()
+    assert hc.locator("text=شم النسيم").count() == 0, "past holidays hidden"
+    assert hc.locator("a[href='#/hr/rules']").count() == 1, "points to HR"
     p.screenshot(path=f"{OUT}/53_settings_leaves.png", full_page=True)
     p.goto(URL + "#/team/tasks")
     # Team tasks (admin): today, send a task, work it, review, hold, product link

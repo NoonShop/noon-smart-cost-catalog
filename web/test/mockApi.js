@@ -84,37 +84,12 @@ export const auth = {
 export const myProfile = () => delay(me)
 // the company's work calendar (database 0082): team deadlines and monitoring
 const workHours = { days: [0, 1, 2, 3, 4, 6], start: '09:00', end: '17:00' }
-// official holidays and leaves (0084)
+// official holidays (kept in HR, 0096)
 const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10)
 const pastHoliday = Date.now() - (new Date(Date.now() - 3 * 864e5).getUTCDay() === 5 ? 4 : 3) * 864e5   // never a Friday
 const holidays = [{ day: isoDay(pastHoliday), name: 'شم النسيم' }, { day: isoDay(Date.now() + 9 * 864e5), name: 'عيد الميلاد' }]
-const LEAVE_LABEL = { annual: 'إجازة سنوية', sick: 'إجازة مرضي', casual: 'إجازة عارضة', unpaid: 'إجازة من غير مرتب', mission: 'مأمورية', other: 'إجازة' }
-let leaves = [{ id: 1, user_id: 't-hus', from: isoDay(Date.now() - 864e5), to: isoDay(Date.now() + 864e5), kind: 'annual', note: 'سفر' }]
-let leaveSeq = 2
-const leaveDays = (l) => { let n = 0; for (let t = Date.parse(l.from); t <= Date.parse(l.to); t += 864e5) { const d = new Date(t); if (workHours.days.includes(d.getUTCDay()) && !holidays.some((h) => h.day === isoDay(t))) n++ } return n }
 export const getWorkHours = () => delay({ ...workHours, holidays: [...holidays].sort((a, b) => a.day.localeCompare(b.day)) })
 export const setWorkHours = (days, start, end) => { Object.assign(workHours, { days: [...new Set(days)].sort(), start, end }); return delay({ ...workHours }) }
-export const holidaySet = (day, name) => {
-  if (!isManager()) return fail('ليس لديك صلاحية لهذه العملية')
-  const i = holidays.findIndex((h) => h.day === day)
-  if (!name || !name.trim()) { if (i >= 0) holidays.splice(i, 1) } else if (name.trim().length < 2) return fail('الاسم قصير')
-  else if (i >= 0) holidays[i].name = name.trim(); else holidays.push({ day, name: name.trim() })
-  return delay()
-}
-export const teamLeaves = () => delay(leaves.filter((l) => isManager() || l.user_id === 'u-1')
-  .map((l) => ({ ...l, name: teamPeople.find((p) => p.id === l.user_id)?.name, label: LEAVE_LABEL[l.kind], days: leaveDays(l) }))
-  .sort((a, b) => a.from.localeCompare(b.from)))
-export const teamLeaveSave = ({ id = null, user, from, to, kind, note = null }) => {
-  if (!isManager()) return fail('ليس لديك صلاحية لهذه العملية')
-  if (!from || !to || to < from) return fail('الفترة غلط: من لازم تكون قبل لـ، ولحد سنة')
-  if (leaves.some((l) => l.user_id === user && l.id !== id && l.from <= to && l.to >= from)) return fail('فيه إجازة تانية للشخص ده في نفس الأيام')
-  const row = { user_id: user, from, to, kind, note: note?.trim() || null }
-  if (id) Object.assign(leaves.find((l) => l.id === id), row); else { id = leaveSeq++; leaves.push({ id, ...row }) }
-  const today = isoDay(Date.now())
-  if (from <= today && to >= today) awayOf[user] = true
-  return delay(id)
-}
-export const teamLeaveDelete = (id) => { if (!isManager()) return fail('ليس لديك صلاحية لهذه العملية'); leaves = leaves.filter((l) => l.id !== id); return delay() }
 
 export const dashboardStats = () => delay({
   total_products: products.length, with_cost: products.filter((p) => p.unit_price !== null).length,

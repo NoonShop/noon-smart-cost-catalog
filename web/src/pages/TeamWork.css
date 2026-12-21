@@ -120,4 +120,3 @@
 .holiday-list li { display: flex; align-items: center; gap: .8rem; padding: .35rem 0; border-bottom: 1px solid var(--line); }
 .holiday-list li strong { min-width: 13rem; }
 .holiday-list li span { flex: 1; }
-.holidays-card form, .leaves-card .leave-form { margin-top: .6rem; }
