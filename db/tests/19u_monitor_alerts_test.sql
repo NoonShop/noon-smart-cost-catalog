@@ -96,7 +96,7 @@ do $$
 declare j jsonb; v_id bigint;
 begin
   j := public.monitor_alert_rules();
-  assert jsonb_array_length(j) = 11, 'eleven rules (0100: the fingerprint and the PC)';
+  assert jsonb_array_length(j) = 12, 'twelve rules (0103: unproductive time)';
   assert j->0->>'kind' = 'injected_input' and (j->0->'params'->>'min_minutes')::int = 5, 'first rule';
   -- lower the jiggler threshold to 3 minutes
   perform public.monitor_alert_rule_set('injected_input', true, 'high', '{"min_minutes": 3}');
@@ -164,7 +164,7 @@ declare j jsonb := public.monitor_alerts('all'); v_other bigint;
 begin
   assert jsonb_array_length(j) > 0, 'sees alerts';
   assert not exists (select 1 from jsonb_array_elements(j) x where x->>'device' = 'PC-78'), 'not another group';
-  assert jsonb_array_length(public.monitor_alert_rules()) = 11, 'may read the rules';
+  assert jsonb_array_length(public.monitor_alert_rules()) = 12, 'may read the rules';
   begin perform public.monitor_alert_rule_set('mouse_only', false, 'low'); assert false, 'rules are for managers';
   exception when insufficient_privilege then null; end;
   begin perform public.monitor_scan_now(); assert false, 'scan now is for managers';

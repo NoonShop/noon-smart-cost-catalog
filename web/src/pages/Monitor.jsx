@@ -139,6 +139,10 @@ function Day({ employeeId, day, access }) {
   const { data, error, reload } = useLoad(() => monitor.day(employeeId, day), [employeeId, day])
   const alerts = useLoad(() => (access.alerts ? monitor.alerts('all', employeeId, day, day) : Promise.resolve([])), [employeeId, day])
   const kinds = useLoad(() => monitor.apps(day, day, employeeId), [employeeId, day])
+  const cats = useLoad(() => monitor.appCategories(), [])
+  const [byKind, setByKind] = useState(() => localStorage.getItem('mon.tlKind') === '1')
+  const kindOf = useMemo(() => (byKind && cats.data ? kindClassifier(cats.data) : null), [byKind, cats.data])
+  const toggleKind = () => { localStorage.setItem('mon.tlKind', byKind ? '0' : '1'); setByKind(!byKind) }
   const today = cairoToday()
   const nav = (d) => go(`monitor/day/${employeeId}?d=${d}`)
   if (error) return <ErrorBox error={error} onRetry={reload} />
@@ -180,8 +184,11 @@ function Day({ employeeId, day, access }) {
         {s.away > 0 && <Stat label="شغل بعيد عن الجهاز" value={dur(s.away)} />}
       </div>
       <div className="card">
-        <h2>اليوم دقيقة بدقيقة</h2>
-        <Timeline minutes={data.minutes} shift={data.shift} />
+        <div className="mon-card-head">
+          <h2>اليوم دقيقة بدقيقة</h2>
+          <button className={byKind ? 'chip active' : 'chip'} aria-pressed={byKind} onClick={toggleKind}>لوّن حسب التصنيف</button>
+        </div>
+        <Timeline minutes={data.minutes} shift={data.shift} kindOf={kindOf} />
       </div>
       {data.periods?.length > 0 && <Periods rows={data.periods} onChanged={reload} />}
       <div className="grid-2">
@@ -250,7 +257,19 @@ const hhmm = (t) => { const [h, m] = String(t || '0:0').split(':').map(Number); 
 const cairoMinute = (v) => { const [h, m] = clock(v).split(':').map(Number); return h * 60 + m }
 
 /** one strip per day: every minute that came in, coloured by its state; the shift is marked */
-export function Timeline({ minutes, shift }) {
+/** the same rule as app_private.monitor_app_kind (0101): the longest title word, then the program, else neutral */
+export function kindClassifier(cats) {
+  const words = (cats || []).filter((c) => c.match === 'title').sort((a, b) => b.pattern.length - a.pattern.length || a.id - b.id)
+  const apps = new Map((cats || []).filter((c) => c.match === 'app').map((c) => [c.pattern, c.kind]))
+  return (app, title) => {
+    const t = (title || '').toLowerCase()
+    const w = t && words.find((c) => t.includes(c.pattern))
+    return w ? w.kind : apps.get((app || '').toLowerCase()) || 'neutral'
+  }
+}
+
+/** kindOf (optional): color the active minutes by work / not work / neutral instead of one green */
+export function Timeline({ minutes, shift, kindOf }) {
   const pts = useMemo(() => minutes.map(([t, st, app, title]) => ({ m: cairoMinute(t), st, app, title, t })), [minutes])
   const [hover, setHover] = useState(null)
   const byMinute = useMemo(() => new Map(pts.map((p) => [p.m, p])), [pts])
@@ -261,6 +280,7 @@ export function Timeline({ minutes, shift }) {
   const x = (m) => `${((m - lo) / span) * 100}%`
   const hours = []
   for (let h = lo; h <= hi; h += 60) hours.push(h)
+  const kinds = kindOf ? Object.fromEntries(['productive', 'unproductive', 'neutral'].map((k) => [k, pts.filter((p) => p.st === 'active' && kindOf(p.app, p.title) === k).length])) : null
   const counts = Object.fromEntries(['active', 'idle', 'suspicious', 'locked', 'break', 'away'].map((k) => [k, pts.filter((p) => p.st === k).length]).filter(([k, n]) => n || !['break', 'away'].includes(k)))
   return (
     <div className="tl-wrap">
@@ -270,7 +290,7 @@ export function Timeline({ minutes, shift }) {
       }}>
         <div className="mon-tl-shift" style={{ insetInlineStart: x(s0), width: `${((s1 - s0) / span) * 100}%` }} title="مواعيد الشغل" />
         {pts.map((p) => (
-          <span key={p.t} className={`mon-tl-m mon-${p.st} ${hover === p ? 'on' : ''}`} style={{ insetInlineStart: x(p.m), width: `calc(${100 / span}% + .3px)` }} />
+          <span key={p.t} className={`mon-tl-m mon-${p.st} ${kindOf && p.st === 'active' ? `mon-tl-kind k-${kindOf(p.app, p.title)}` : ''} ${hover === p ? 'on' : ''}`} style={{ insetInlineStart: x(p.m), width: `calc(${100 / span}% + .3px)` }} />
         ))}
       </div>
       <div className="mon-tl-axis">
@@ -278,13 +298,16 @@ export function Timeline({ minutes, shift }) {
       </div>
       <div className="mon-tl-foot">
         <span className="mon-legend">
-          {Object.entries(counts).map(([k, n]) => (
+          {kinds && Object.entries(kinds).map(([k, n]) => (
+            <span key={k}><i className={`mon-dot mon-tl-kind k-${k}`} />شغل {k === 'productive' ? 'منتج' : k === 'unproductive' ? 'غير منتج' : 'محايد'} {dur(n)}</span>
+          ))}
+          {Object.entries(counts).filter(([k]) => !kinds || k !== 'active').map(([k, n]) => (
             <span key={k}><i className={`mon-dot mon-${k}`} />{STATE[k].label} {dur(n)}</span>
           ))}
           <span><i className="mon-dot mon-none" />مفيش بيانات (مقفول أو أوفلاين)</span>
         </span>
         <span className="mon-tl-hover" aria-live="polite">
-          {hover ? <><b className="mono">{clock(hover.t)}</b> {STATE[hover.st]?.label} {hover.app ? `· ${hover.app}` : ''} {hover.title ? `— ${hover.title}` : ''}</>
+          {hover ? <><b className="mono">{clock(hover.t)}</b> {STATE[hover.st]?.label}{kindOf && hover.st === 'active' ? ` (${kindOf(hover.app, hover.title) === 'productive' ? 'منتج' : kindOf(hover.app, hover.title) === 'unproductive' ? 'غير منتج' : 'محايد'})` : ''} {hover.app ? `· ${hover.app}` : ''} {hover.title ? `— ${hover.title}` : ''}</>
             : <span className="muted">مرّر على الشريط علشان تشوف كل دقيقة</span>}
         </span>
       </div>
