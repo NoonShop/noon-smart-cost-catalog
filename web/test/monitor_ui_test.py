@@ -215,6 +215,7 @@ with sync_playwright() as pw:
     check("78%" in p.locator(".mon-report-table tbody tr").first.inner_text(), "most productive first")
     check(p.locator(".stat:has-text('وقت منتج')").count() == 1, "productive share in the totals")
     check(p.locator("td:has-text('المخزن')").count() >= 1, "groups table")
+    check(p.locator("h2:has-text('الأقسام') + table th:has-text('منتج')").count() == 1 and "%" in p.locator("h2:has-text('الأقسام') + table tbody tr").first.inner_text(), "productive share per section")
     check(p.locator(".mon-chart .mon-break").count() > 0 and "استراحة · بعيد" in p.inner_text(".mon-report-table thead"), "break and away in the report")
     with p.expect_download() as dl:
         p.click("button:has-text('Excel')")
