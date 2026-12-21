@@ -93,13 +93,16 @@ export const REQUEST_LABELS = {
 };
 export const STATUS_LABELS = {
   present: 'حاضر', absent: 'غياب', leave: 'إجازة', sick: 'مرضي', unpaid: 'بدون مرتب', mission: 'مأمورية',
-  off: 'إجازة أسبوعية', holiday: 'إجازة رسمية', future: '—', before_hire: 'قبل التعيين', today: 'لسه مابصمش', after_end: 'بعد ترك الشغل',
+  off: 'إجازة أسبوعية', holiday: 'إجازة رسمية', future: '—', before_hire: 'قبل التعيين', today: 'لسه مابصمش', after_end: 'بعد ترك الشغل', no_punch: 'مش على البصمة',
 };
 
 /**
  * يحسب أيام موظف واحد.
  * input: { emp, shift, settings, from, to, today, punches[], requests[], exceptions[], holidays[] }
  * punches: [{punched_at:'YYYY-MM-DDTHH:MM:SS'}] — بصمات الموظف بس
+ * firstPunch: يوم أول بصمة للموظف من الجهاز ('YYYY-MM-DD')، أو null لو عمره ما بصم.
+ *   زي المؤشر: أيام الشغل اللي من غير بصمة قبل أول بصمة بتبقى «مش على البصمة» مش غياب (من غير خصم ولا رصيد).
+ *   لو مش متبعت خالص (undefined) بيتحسب الغياب زي الأول.
  * requests: طلبات الموظف (المتوافق عليها بس بتتحسب)
  * الرصيد السنوي بيتحسب من أول السنة، عشان كده بنبدأ الحساب من 1 يناير ونرجّع الفترة المطلوبة بس.
  */
@@ -194,6 +197,7 @@ export function computeDays(input) {
     if (lv && lv.type === 'mission') { day.status = 'mission'; out.push(day); continue; }
 
     if (!pts.length) {
+      if (input.firstPunch !== undefined && (input.firstPunch == null || d < input.firstPunch)) { day.status = 'no_punch'; out.push(day); continue; }
       if (d === today && nowMin < sch.end) { day.status = 'today'; out.push(day); continue; }
       day.status = 'absent';
       if (ex) {

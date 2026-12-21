@@ -24,13 +24,15 @@ export async function loadContext(since) {
     soft(supabase.from('hr_documents').select('*').order('created_at', { ascending: false })),
     soft(supabase.from('hr_letters').select('*').order('letter_date', { ascending: false })),
   ]);
-  const [punches, requests, exceptions, adjustments] = await Promise.all([
+  const [punches, requests, exceptions, adjustments, firstPunches] = await Promise.all([
     fetchAll(() => supabase.from('hr_punches').select('id,device_sn,device_user_id,punched_at,source,note').gte('punched_at', start).order('punched_at')),
     fetchAll(() => supabase.from('hr_requests').select('*').gte('end_date', start).order('created_at', { ascending: false })),
     fetchAll(() => supabase.from('hr_exceptions').select('*').gte('day', start)),
     fetchAll(() => supabase.from('hr_adjustments').select('*').order('created_at')),
+    // 0103: لو التحديث لسه ما اتطبقش ترجع null والغياب يتحسب زي الأول
+    supabase.rpc('hr_first_punches').then((r) => (r.error ? null : r.data || []), () => null),
   ]);
-  return { today, since: start, access, settings, shifts, holidays, employees, teams, loans, salaryChanges, documents, letters, punches, requests, exceptions, adjustments, devices, deviceUsers };
+  return { today, since: start, access, settings, shifts, holidays, employees, teams, loans, salaryChanges, documents, letters, punches, requests, exceptions, adjustments, firstPunches, devices, deviceUsers };
 }
 
 // رقم الموظف على جهاز البصمة، والجهاز اللي متسجل عليه (نفس الرقم ممكن يتكرر على جهازين)
@@ -43,8 +45,16 @@ export function findEmployee(ctx, sn, pin) {
 }
 export const deviceName = (ctx, sn) => (sn ? ctx.devices?.find((d) => d.serial === sn)?.name || `جهاز ${sn}` : 'من غير جهاز');
 
+// يوم أول بصمة للموظف (أقدم يوم على أي جهاز بتاعه)، null لو عمره ما بصم، undefined لو مش معروف
+export function firstPunchOf(ctx, emp) {
+  if (!ctx.firstPunches) return undefined;
+  const days = ctx.firstPunches.filter((p) => punchBelongs(emp, p)).map((p) => p.first_day).sort();
+  return days[0] || null;
+}
+
 export function engineInput(ctx, emp, from, to) {
   return {
+    firstPunch: firstPunchOf(ctx, emp),
     emp, settings: ctx.settings, from, to, today: ctx.today,
     shift: ctx.shifts.find((s) => s.id === emp.shift_id),
     punches: ctx.punches.filter((p) => punchBelongs(emp, p)),
