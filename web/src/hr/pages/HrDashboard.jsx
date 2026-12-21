@@ -4,6 +4,7 @@ import { periodFor, addDays } from '../lib/engine.js';
 import { dayLabel, timeLabel, ago } from '../lib/format.js';
 import { DayStatus } from '../components/ui.jsx';
 import RequestCard from '../components/Decide.jsx';
+import { expiringDocs, DOC_KINDS } from '../components/PayExtras.jsx';
 
 export default function HrDashboard({ me, ctx, reload }) {
   const view = useMemo(() => {
@@ -52,6 +53,15 @@ export default function HrDashboard({ me, ctx, reload }) {
         </div>
       </div>
 
+      {expiringDocs(ctx).length > 0 && (
+        <div className="card" style={{ borderInlineStart: '4px solid #E8B931' }}>
+          <h3>ملفات خلصت أو هتخلص خلال شهر</h3>
+          {expiringDocs(ctx).map((d) => (
+            <div key={d.id} className="between"><span><a href={`#/hr/employee/${d.employee_id}`} className="bold">{d.emp.full_name}</a> · {DOC_KINDS[d.kind]} · {d.name}</span>
+              <span className={`chip ${d.expires_on < ctx.today ? 'c-red' : 'c-amber'}`}>{d.expires_on < ctx.today ? 'خلص' : 'بيخلص'} {dayLabel(d.expires_on, false)}</span></div>
+          ))}
+        </div>
+      )}
       <div className="stats">
         <div className="stat"><div className="muted">حاضر</div><div className="v green">{view.c.present} <small>من {view.total}</small></div></div>
         <div className="stat"><div className="muted">متأخر</div><div className="v amber">{view.c.late}</div></div>

@@ -17,13 +17,19 @@ export async function loadContext(since) {
     supabase.from('hr_devices').select('*').order('created_at').then((r) => r.data || []),
     supabase.from('hr_device_users').select('*').then((r) => r.data || []),
   ]);
+  const soft = (q) => q.then((r) => r.data || []);   // جداول 0095: لو التحديث لسه ما اتطبقش ترجع فاضية
+  const [loans, salaryChanges, documents] = await Promise.all([
+    soft(supabase.from('hr_loans').select('*').order('created_at')),
+    soft(supabase.from('hr_salary_changes').select('*').order('effective_from')),
+    soft(supabase.from('hr_documents').select('*').order('created_at', { ascending: false })),
+  ]);
   const [punches, requests, exceptions, adjustments] = await Promise.all([
     fetchAll(() => supabase.from('hr_punches').select('id,device_sn,device_user_id,punched_at,source,note').gte('punched_at', start).order('punched_at')),
     fetchAll(() => supabase.from('hr_requests').select('*').gte('end_date', start).order('created_at', { ascending: false })),
     fetchAll(() => supabase.from('hr_exceptions').select('*').gte('day', start)),
     fetchAll(() => supabase.from('hr_adjustments').select('*').order('created_at')),
   ]);
-  return { today, since: start, access, settings, shifts, holidays, employees, teams, punches, requests, exceptions, adjustments, devices, deviceUsers };
+  return { today, since: start, access, settings, shifts, holidays, employees, teams, loans, salaryChanges, documents, punches, requests, exceptions, adjustments, devices, deviceUsers };
 }
 
 // رقم الموظف على جهاز البصمة، والجهاز اللي متسجل عليه (نفس الرقم ممكن يتكرر على جهازين)
@@ -47,11 +53,18 @@ export function engineInput(ctx, emp, from, to) {
   };
 }
 
+// المرتب الأساسي اللي كان شغال في يوم معين (من سجل المرتب، وإلا الحالي)
+export function salaryAt(ctx, emp, date) {
+  const rows = (ctx.salaryChanges || []).filter((c) => c.employee_id === emp.id && c.effective_from <= date);
+  return rows.length ? Number(rows[rows.length - 1].base_salary) : Number(emp.base_salary || 0);
+}
+
 export function employeePeriod(ctx, emp, period) {
-  const input = engineInput(ctx, emp, period.from, period.to);
+  const e = { ...emp, base_salary: salaryAt(ctx, emp, period.to) };
+  const input = engineInput(ctx, e, period.from, period.to);
   const days = computeDays(input);
   const adj = ctx.adjustments.filter((a) => a.employee_id === emp.id && a.period_key === period.key);
-  const sum = summarize(days, emp, ctx.settings, adj);
+  const sum = summarize(days, e, ctx.settings, adj, { periodKey: period.key, loans: ctx.loans });
   return { input, days, adj, ...sum };
 }
 

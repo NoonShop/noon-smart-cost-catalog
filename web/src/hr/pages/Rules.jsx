@@ -152,6 +152,17 @@ export default function Rules({ me, ctx, reload }) {
           <N label="بصمة ناقصة (حضور من غير انصراف): خصم يوم" step={0.25} value={r.missing_punch_days} onChange={(v) => setR({ ...r, missing_punch_days: v })} />
         </div>
         <div className="card">
+          <h2>الأوفرتايم من البصمة</h2>
+          <label className="check"><input type="checkbox" checked={!!r.overtime?.enabled} onChange={(e) => setRule('overtime', 'enabled')(e.target.checked)} /> احسب الأوفرتايم لوحده من البصمة</label>
+          <div className="grid2">
+            <N label="يبدأ بعد الانصراف بـ (دقيقة)" value={r.overtime.after_min} onChange={setRule('overtime', 'after_min')} />
+            <N label="يتقرّب لأقل (دقيقة)" value={r.overtime.round_to} onChange={setRule('overtime', 'round_to')} />
+            <N label="الساعة × (يوم شغل)" step={0.25} value={r.overtime.multiplier} onChange={setRule('overtime', 'multiplier')} />
+            <N label="الساعة × (يوم إجازة)" step={0.25} value={r.overtime.off_day_multiplier} onChange={setRule('overtime', 'off_day_multiplier')} />
+          </div>
+          <div className="muted small">مثال: انصرف 7:10 وميعاده 5:00 = 130 دقيقة − {num(r.overtime.after_min)} = {Math.max(0, 130 - r.overtime.after_min)} ← {Math.floor(Math.max(0, 130 - r.overtime.after_min) / (r.overtime.round_to || 1)) * (r.overtime.round_to || 1)} دقيقة × أجر الساعة × {num(r.overtime.multiplier)}. ولو بصم في يوم إجازته، كل ساعاته × {num(r.overtime.off_day_multiplier)}. أجر الساعة = اليومية ÷ ساعات الوردية.</div>
+        </div>
+        <div className="card">
           <h2>الأذونات</h2>
           <N label="عدد الأذونات في الشهر" value={r.permission.per_month} onChange={setRule('permission', 'per_month')} />
           <N label="أقصى مدة للإذن (دقيقة)" value={r.permission.max_minutes} onChange={setRule('permission', 'max_minutes')} />

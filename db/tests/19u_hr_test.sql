@@ -218,6 +218,32 @@ do $$ begin
 end $$;
 reset role;
 
+-- ---------- loans, salary history, files, settlement (0095) ----------
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c7', false);
+set role authenticated;
+insert into public.hr_loans (employee_id, amount, installment, start_period) values ('10000000-0000-0000-0000-000000000001', 3000, 1000, '2026-12');
+insert into public.hr_salary_changes (employee_id, effective_from, base_salary) values ('10000000-0000-0000-0000-000000000001', '2026-01-01', 6000);
+insert into public.hr_documents (employee_id, kind, name, path, expires_on) values ('10000000-0000-0000-0000-000000000001', 'contract', 'عقد.pdf', 'x/docs/a.pdf', '2027-01-10');
+reset role;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c8', false);
+set role authenticated;
+do $$ begin
+  assert (select count(*) from public.hr_loans) = 1, 'employee sees his loan';
+  assert (select count(*) from public.hr_documents) = 0, 'files are for hr only';
+  assert (select count(*) from public.hr_salary_changes) = 1, 'employee sees his salary history';
+  begin
+    insert into public.hr_loans (employee_id, amount, installment, start_period) values ('10000000-0000-0000-0000-000000000001', 1, 1, '2026-12');
+    assert false, 'employee cannot add a loan';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c9', false);
+set role authenticated;
+do $$ begin
+  assert (select count(*) from public.hr_loans) = 0, 'not someone else''s loan';
+end $$;
+reset role;
+
 -- ---------- the admin sees payroll ----------
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
 set role authenticated;

@@ -5,6 +5,7 @@ import { money, timeLabel, WEEKDAYS } from '../lib/format.js';
 import { scheduleFor } from '../lib/engine.js';
 import { teamName } from '../lib/data.js';
 import { EmployeeDeductions } from '../components/Deductions.jsx';
+import { AllowancesEditor } from '../components/PayExtras.jsx';
 import { listUsers, setUserAccess, inviteUser } from '@api';
 import { ROLE, DEFAULT_EDITOR_PERMISSIONS } from '../../lib/format.js';
 import { PermissionPicker, AccountEditor, ROLE_HINT } from '../../pages/AccountTools.jsx';
@@ -26,6 +27,9 @@ export function EmployeeForm({ emp, ctx, me, onClose, reload, link }) {
   const [pw, setPw] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+  const has95 = ctx.employees.some((e) => 'pay_type' in e);
+  const salaryChanged = emp?.id && Number(f.base_salary || 0) !== Number(emp.base_salary || 0);
+  const [salaryFrom, setSalaryFrom] = useState(ctx.today);
   async function save() {
     if (!f.code || !f.full_name) return toast('الكود والاسم مطلوبين');
     setBusy(true);
@@ -39,6 +43,8 @@ export function EmployeeForm({ emp, ctx, me, onClose, reload, link }) {
       custom_start: nul(f.custom_start), custom_end: nul(f.custom_end), custom_grace: nul(f.custom_grace),
       custom_work_days: f.custom_work_days?.length ? f.custom_work_days : null, active: f.active,
       ...(ctx.settings.deductions !== undefined ? { insured_wage: nul(f.insured_wage), deduction_overrides: f.deduction_overrides || {} } : {}),
+      ...(has95 ? { pay_type: f.pay_type || 'monthly', daily_rate: nul(f.daily_rate), hourly_rate: nul(f.hourly_rate),
+        allowances: (f.allowances || []).filter((a) => a.name?.trim() && Number(a.amount)).map((a) => ({ name: a.name.trim(), amount: +a.amount, taxable: a.taxable !== false })) } : {}),
     };
     let id = emp?.id;
     const q = id ? supabase.from('hr_employees').update(row).eq('id', id).select().single() : supabase.from('hr_employees').insert(row).select().single();
@@ -46,6 +52,15 @@ export function EmployeeForm({ emp, ctx, me, onClose, reload, link }) {
     if (error) { setBusy(false); return toast(/duplicate|متسجل/.test(error.message) ? 'فيه موظف تاني بنفس الكود أو الموبايل أو الإيميل أو اسم Odoo، أو رقم البصمة ده متربط بموظف تاني على نفس الجهاز' : error.message); }
     id = data.id;
     await audit(me.id, id === emp?.id ? 'employee_update' : 'employee_create', { id, code: row.code });
+    // سجل المرتب: الموظف الجديد من أول ما اتعين، والتغيير من التاريخ اللي اخترته
+    if (has95 && (!emp?.id || salaryChanged)) {
+      const eff = emp?.id ? salaryFrom : (row.hire_date || '2000-01-01');
+      if (emp?.id && !(ctx.salaryChanges || []).some((c) => c.employee_id === id)) {
+        await supabase.from('hr_salary_changes').insert({ employee_id: id, effective_from: emp.hire_date || '2000-01-01', base_salary: Number(emp.base_salary || 0), note: 'المرتب القديم', created_by: me.id });
+      }
+      const { error: e2 } = await supabase.from('hr_salary_changes').upsert({ employee_id: id, effective_from: eff, base_salary: row.base_salary, created_by: me.id }, { onConflict: 'employee_id,effective_from' });
+      if (e2) toast(e2.message);
+    }
     if (pw) {
       const ok = await setPassword(id, pw);
       if (!ok) { setBusy(false); return; }
@@ -71,7 +86,13 @@ export function EmployeeForm({ emp, ctx, me, onClose, reload, link }) {
           <option value="">أي جهاز</option>{ctx.devices.map((d) => <option key={d.serial} value={d.serial}>{d.name || `جهاز ${d.serial}`}</option>)}
         </select></label>}
         <label className="f">تاريخ التعيين<input type="date" value={f.hire_date || ''} onChange={set('hire_date')} /></label>
-        <label className="f">المرتب الأساسي<input type="number" value={f.base_salary} onChange={set('base_salary')} /></label>
+        {has95 && <label className="f">نوع المرتب<select value={f.pay_type || 'monthly'} onChange={set('pay_type')}>
+          <option value="monthly">شهري ثابت</option><option value="daily">باليوم</option><option value="hourly">بالساعة</option>
+        </select></label>}
+        {(f.pay_type || 'monthly') === 'monthly' && <label className="f">المرتب الأساسي<input type="number" value={f.base_salary} onChange={set('base_salary')} />
+          {salaryChanged && <span className="small amber">المرتب الجديد من يوم <input type="date" value={salaryFrom} onChange={(e) => setSalaryFrom(e.target.value)} style={{ width: 150 }} /> — الشهور اللي قبلها بتفضل بالمرتب القديم</span>}</label>}
+        {f.pay_type === 'daily' && <label className="f">اليومية<input type="number" value={f.daily_rate ?? ''} onChange={set('daily_rate')} /><span className="muted small">بياخد عن كل يوم حضر فيه أو إجازة مدفوعة</span></label>}
+        {f.pay_type === 'hourly' && <label className="f">سعر الساعة<input type="number" value={f.hourly_rate ?? ''} onChange={set('hourly_rate')} /><span className="muted small">بيتحسب من ساعات البصمة (حضور ← انصراف)</span></label>}
         <label className="f">رصيد الإجازات السنوي<input type="number" value={f.annual_leave_days ?? ''} onChange={set('annual_leave_days')} placeholder="الافتراضي من القواعد" /></label>
         <label className="f">اتاخد قبل السيستم (السنة دي)<input type="number" value={f.opening_leave_used} onChange={set('opening_leave_used')} /></label>
       </div>
@@ -87,6 +108,10 @@ export function EmployeeForm({ emp, ctx, me, onClose, reload, link }) {
       </div>
       <div className="stack" style={{ gap: 6 }}><span className="muted small">أيام شغل خاصة (فاضي = أيام الوردية)</span>
         <DaysPicker value={f.custom_work_days} onChange={(v) => setF({ ...f, custom_work_days: v })} /></div>
+      {has95 && <>
+        <h3>البدلات الثابتة</h3>
+        <AllowancesEditor value={f.allowances} onChange={(v) => setF({ ...f, allowances: v })} />
+      </>}
       {ctx.settings.deductions !== undefined && <>
         <h3>الاستقطاعات</h3>
         <EmployeeDeductions rules={ctx.settings.deductions} emp={emp} value={f.deduction_overrides} insured={f.insured_wage}
@@ -318,7 +343,7 @@ export default function Employees({ me, ctx, reload }) {
                 <td>{e.code || <span className="amber">مالوش كود</span>}{e.device_user_id && e.device_user_id !== e.code ? <span className="muted"> · بصمة {e.device_user_id}</span> : ''}{e.device_sn ? <span className="muted"> · {ctx.devices.find((d) => d.serial === e.device_sn)?.name || e.device_sn}</span> : ''}</td>
                 <td>{teamName(ctx, e.team_id) || '—'}{e.odoo_name ? <div className="muted small" dir="auto">Odoo: {e.odoo_name}</div> : null}</td>
                 <td>{timeLabel(sch.start)} – {timeLabel(sch.end)}{custom ? <span className="chip c-blue" style={{ marginInlineStart: 6 }}>خاص</span> : ''}</td>
-                <td>{money(e.base_salary)}</td>
+                <td>{e.pay_type === 'daily' ? `${money(e.daily_rate)} / يوم` : e.pay_type === 'hourly' ? `${money(e.hourly_rate)} / ساعة` : money(e.base_salary)}</td>
                 <td>{!e.profile_id ? <span className="chip c-gray">مالوش حساب</span>
                   : links[e.id] && !links[e.id].account_active ? <span className="chip c-amber">مستني تفعيل</span>
                   : <span className="chip c-green">{links[e.id]?.role === 'admin' ? 'مدير' : links[e.id]?.role === 'editor' ? 'محرر' : 'ليه حساب'}</span>}</td>

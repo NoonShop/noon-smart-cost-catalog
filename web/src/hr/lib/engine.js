@@ -10,6 +10,8 @@ export const DEFAULT_RULES = {
   annual: { default_days: 21, min_notice_days: 0, carry_over_max: 7 },
   sick_deducts: false,
   unpaid_deduct_days: 1,
+  // الأوفرتايم من البصمة: الدقايق بعد ميعاد الانصراف (بعد أول after_min)، مقرّبة لـ round_to، × النسبة من أجر الساعة
+  overtime: { enabled: false, after_min: 30, round_to: 30, multiplier: 1.5, off_day_multiplier: 2 },
 };
 
 export function mergeRules(r) {
@@ -91,7 +93,7 @@ export const REQUEST_LABELS = {
 };
 export const STATUS_LABELS = {
   present: 'حاضر', absent: 'غياب', leave: 'إجازة', sick: 'مرضي', unpaid: 'بدون مرتب', mission: 'مأمورية',
-  off: 'إجازة أسبوعية', holiday: 'إجازة رسمية', future: '—', before_hire: 'قبل التعيين', today: 'لسه مابصمش',
+  off: 'إجازة أسبوعية', holiday: 'إجازة رسمية', future: '—', before_hire: 'قبل التعيين', today: 'لسه مابصمش', after_end: 'بعد ترك الشغل',
 };
 
 /**
@@ -145,6 +147,10 @@ export function computeDays(input) {
     if (emp.hire_date && d < emp.hire_date) {
       day.status = 'before_hire'; day.deductDays = 1; out.push(day); continue;
     }
+    if (emp.end_date && d > emp.end_date) {
+      day.status = 'after_end'; day.deductDays = 1; out.push(day); continue;
+    }
+    day.schedMin = Math.max(0, sch.end - sch.start);
     if (d > today) { day.status = 'future'; out.push(day); continue; }
 
     if (pts.length) { day.in = pts[0]; if (pts.length > 1 && pts[pts.length - 1] - pts[0] >= 30) day.out = pts[pts.length - 1]; }
@@ -153,6 +159,7 @@ export function computeDays(input) {
       day.status = holiday ? 'holiday' : 'off';
       if (holiday) day.note = holiday;
       if (pts.length) day.flags.push('شغال يوم إجازة');
+      if (day.in != null && day.out != null) { day.otMin = day.out - day.in; day.otOffDay = true; }
       out.push(day); continue;
     }
 
@@ -231,6 +238,7 @@ export function computeDays(input) {
       day.earlyMin = earlyLeft;
       day.deductDays += tierDays(rules.early.tiers, earlyLeft);
     }
+    if (day.out != null && day.out > sch.end) day.otMin = day.out - sch.end;
     if (ex) applyException(day, ex, () => {});
     out.push(day);
   }
@@ -244,13 +252,39 @@ function applyException(day, ex, rest) {
   day.note = `استثناء: ${ex.reason}`;
 }
 
-// ملخص فترة + المرتب
-export function summarize(days, emp, settings, adjustments = []) {
+// قسط السلفة في فترة: القسط لحد ما المبلغ يخلص، والشهور المؤجلة مابتتحسبش
+export function loanInstallment(loan, periodKey) {
+  if (loan.closed || periodKey < loan.start_period) return 0;
+  const skips = loan.skips || [];
+  if (skips.includes(periodKey)) return 0;
+  const [y0, m0] = loan.start_period.split('-').map(Number); const [y1, m1] = periodKey.split('-').map(Number);
+  const months = (y1 - y0) * 12 + (m1 - m0);
+  const paidMonths = months - skips.filter((k) => k >= loan.start_period && k < periodKey).length;
+  const left = Number(loan.amount) - Number(loan.installment) * paidMonths;
+  return left > 0 ? Math.min(Number(loan.installment), left) : 0;
+}
+export function loanLeft(loan, periodKey) {
+  if (loan.closed) return 0;
+  let paid = 0;
+  for (let k = loan.start_period; k <= periodKey; k = shiftPeriodKey(k, 1)) paid += loanInstallment(loan, k);
+  return Math.max(0, Number(loan.amount) - paid);
+}
+
+// ملخص فترة + المرتب. extras: { periodKey, loans }
+export function summarize(days, emp, settings, adjustments = [], extras = {}) {
   const divisor = Number(settings?.daily_divisor || 30);
-  const base = Number(emp.base_salary || 0);
-  const rate = base / divisor;
+  const rules = mergeRules(settings?.rules);
+  const payType = emp.pay_type || 'monthly';
+  const schedMin = days.find((d) => d.schedMin)?.schedMin || 480;
+  const rate = payType === 'daily' ? Number(emp.daily_rate || 0)
+    : payType === 'hourly' ? Number(emp.hourly_rate || 0) * (schedMin / 60)
+    : Number(emp.base_salary || 0) / divisor;
+  const hourRate = payType === 'hourly' ? Number(emp.hourly_rate || 0) : rate / (schedMin / 60);
   const t = { present: 0, absent: 0, leave: 0, sick: 0, late: 0, early: 0, missing: 0, permissions: 0,
-    absenceDeductDays: 0, lateDeductDays: 0, otherDeductDays: 0, penaltyDays: 0, balanceDays: 0, exceptions: 0 };
+    absenceDeductDays: 0, lateDeductDays: 0, otherDeductDays: 0, penaltyDays: 0, balanceDays: 0, exceptions: 0,
+    paidDays: 0, workedMin: 0, otMin: 0 };
+  const ot = rules.overtime || {};
+  let otPay = 0;
   for (const d of days) {
     if (d.status === 'present' || d.status === 'mission') t.present++;
     if (d.status === 'absent') t.absent++;
@@ -261,32 +295,60 @@ export function summarize(days, emp, settings, adjustments = []) {
     if (d.flags.includes('بصمة ناقصة')) t.missing++;
     if (d.flags.some((f) => f.startsWith('إذن'))) t.permissions++;
     if (d.exception) t.exceptions++;
-    if (['absent', 'leave', 'unpaid', 'before_hire'].includes(d.status)) t.absenceDeductDays += d.deductDays;
+    if (['absent', 'leave', 'unpaid', 'before_hire', 'after_end'].includes(d.status)) t.absenceDeductDays += d.deductDays;
     else if (d.status === 'present') t.lateDeductDays += d.deductDays;
     else t.otherDeductDays += d.deductDays;
     t.otherDeductDays += d.permissionDays;
     t.penaltyDays += d.penaltyDays;
     t.balanceDays += d.balanceDays;
+    if (['present', 'mission'].includes(d.status) || d.balanceDays > 0 || (d.status === 'sick' && !d.deductDays) || (d.exception && d.exception.waive_deduction && d.status !== 'off')) t.paidDays++;
+    if (d.in != null && d.out != null && d.out > d.in && ['present', 'mission'].includes(d.status)) t.workedMin += d.out - d.in;
+    if (ot.enabled && d.otMin) {
+      const raw = d.otOffDay ? d.otMin : d.otMin - Number(ot.after_min || 0);
+      if (raw > 0) {
+        const step = Number(ot.round_to || 1);
+        const mins = d.otOffDay ? raw : Math.floor(raw / step) * step;
+        t.otMin += mins;
+        otPay += (mins / 60) * hourRate * Number((d.otOffDay ? ot.off_day_multiplier : ot.multiplier) || 1);
+      }
+    }
   }
   const sum = (k) => adjustments.filter((a) => a.kind === k).reduce((s, a) => s + Number(a.amount || 0) + Number(a.days || 0) * rate, 0);
+  const allowances = (emp.allowances || []).filter((a) => Number(a.amount));
+  const allowTotal = allowances.reduce((s, a) => s + Number(a.amount), 0);
+  const allowExempt = allowances.filter((a) => a.taxable === false).reduce((s, a) => s + Number(a.amount), 0);
+  const base = payType === 'daily' ? rate * t.paidDays
+    : payType === 'hourly' ? Number(emp.hourly_rate || 0) * (t.workedMin / 60)
+    : Number(emp.base_salary || 0);
   const money = {
     base, rate,
-    overtime: sum('overtime'), commission: sum('commission'), bonus: sum('bonus'),
-    absence: t.absenceDeductDays * rate,
-    late: (t.lateDeductDays + t.otherDeductDays) * rate,
+    allowances: allowTotal,
+    overtime: sum('overtime'), overtimeAuto: otPay, commission: sum('commission'), bonus: sum('bonus'),
+    // اللي بياخد باليوم أو بالساعة: الغياب مش متحسوب أصلاً، فمابيتخصمش تاني
+    absence: payType === 'monthly' ? t.absenceDeductDays * rate : 0,
+    late: payType === 'hourly' ? t.otherDeductDays * rate : (t.lateDeductDays + t.otherDeductDays) * rate,
     penalties: t.penaltyDays * rate + sum('penalty'),
     otherDeductions: sum('deduction'),
   };
-  money.net = money.base + money.overtime + money.commission + money.bonus - money.absence - money.late - money.penalties - money.otherDeductions;
-  // الاستقطاعات (تأمينات، ضرايب…): بتتحسب على المستحق بعد الخصومات
-  const st = statutory(emp, settings, Math.max(0, money.net));
+  money.net = money.base + money.allowances + money.overtime + money.overtimeAuto + money.commission + money.bonus
+    - money.absence - money.late - money.penalties - money.otherDeductions;
+  // الاستقطاعات (تأمينات، ضرايب…): بتتحسب على المستحق بعد الخصومات، والبدلات المعفية برة وعاء الضريبة
+  const st = statutory(emp, settings, Math.max(0, money.net), Math.max(0, money.net - allowExempt));
   money.gross = money.net;
   money.statutory = st.total;
   money.employerShare = st.employer;
   for (const l of st.lines) money[`st_${l.id}`] = l.amount;
   money.net -= st.total;
+  // أقساط السُلف
+  const loans = (extras.loans || []).filter((l) => l.employee_id === emp.id);
+  money.loans = extras.periodKey ? loans.reduce((s, l) => s + loanInstallment(l, extras.periodKey), 0) : 0;
+  money.net -= money.loans;
   for (const k of Object.keys(money)) money[k] = Math.round(money[k] * 100) / 100;
-  return { totals: t, money, statutoryLines: st.lines.map((l) => ({ ...l, amount: Math.round(l.amount * 100) / 100, employer: Math.round(l.employer * 100) / 100 })) };
+  return {
+    totals: t, money,
+    statutoryLines: st.lines.map((l) => ({ ...l, amount: Math.round(l.amount * 100) / 100, employer: Math.round(l.employer * 100) / 100 })),
+    allowanceLines: allowances.map((a) => ({ name: a.name, amount: Number(a.amount) })),
+  };
 }
 
 // الرصيد السنوي المتبقي لحد تاريخ معين
@@ -355,7 +417,7 @@ export function progressiveTax(annual, brackets) {
   return tax;
 }
 
-export function statutory(emp, settings, gross) {
+export function statutory(emp, settings, gross, taxGross = gross) {
   const rules = (settings?.deductions || []).filter((r) => ruleApplies(r, emp));
   const lines = []; let preTax = 0;
   const clamp = (v, r) => Math.min(r.max_base ? Number(r.max_base) : Infinity, Math.max(r.min_base ? Number(r.min_base) : 0, v));
@@ -371,7 +433,7 @@ export function statutory(emp, settings, gross) {
   }
   for (const r of rules.filter((x) => x.kind === 'tax')) {
     const o = emp.deduction_overrides?.[r.id] || {};
-    const annual = Math.max(0, (gross - preTax) * 12 - Number(r.exemption || 0));
+    const annual = Math.max(0, (taxGross - preTax) * 12 - Number(r.exemption || 0));
     const amount = o.amount != null && o.amount !== '' ? Number(o.amount) : progressiveTax(annual, r.brackets) / 12;
     lines.push({ id: r.id, name: r.name, amount, employer: 0 });
   }

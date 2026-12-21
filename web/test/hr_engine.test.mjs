@@ -141,3 +141,51 @@ test('selected employees only, and a fixed amount per employee', () => {
 test('rules switched off change nothing', () => {
   assert.equal(statutory({ id: 'a', base_salary: 9000 }, { deductions: DED.map((d) => ({ ...d, active: false })) }, 9000).total, 0);
 });
+
+// ---------- إضافات المرتبات (0095) ----------
+import { loanInstallment, loanLeft } from '../src/hr/lib/engine.js';
+test('loan installments, a skipped month, and the last smaller one', () => {
+  const loan = { amount: 2500, installment: 1000, start_period: '2026-11', skips: ['2026-12'] };
+  assert.equal(loanInstallment(loan, '2026-10'), 0);
+  assert.equal(loanInstallment(loan, '2026-11'), 1000);
+  assert.equal(loanInstallment(loan, '2026-12'), 0);
+  assert.equal(loanInstallment(loan, '2027-01'), 1000);
+  assert.equal(loanInstallment(loan, '2027-02'), 500);
+  assert.equal(loanInstallment(loan, '2027-03'), 0);
+  assert.equal(loanLeft(loan, '2027-01'), 500);
+});
+test('loan comes off the salary, allowances are added', () => {
+  const days = computeDays({ ...base, punches: full('2026-01-01', per.to) });
+  const e = { ...emp, id: 'x', allowances: [{ name: 'مواصلات', amount: 500, taxable: false }] };
+  const s = summarize(days, e, settings, [], { periodKey: '2026-12', loans: [{ employee_id: 'x', amount: 3000, installment: 1000, start_period: '2026-12', skips: [] }] });
+  assert.equal(s.money.allowances, 500);
+  assert.equal(s.money.loans, 1000);
+  assert.equal(s.money.net, 6000 + 500 - 1000);
+});
+test('overtime from punches after the end of the day', () => {
+  const p = full('2026-01-01', per.to).map((x) => (x.punched_at === '2026-12-02T17:00:00' ? P('2026-12-02', '19:10') : x));
+  const days = computeDays({ ...base, punches: p });
+  const st = { ...settings, rules: { overtime: { enabled: true, after_min: 30, round_to: 30, multiplier: 1.5 } } };
+  const s = summarize(days, emp, st);
+  assert.equal(s.totals.otMin, 90);   // 130 min late out − 30 → 100 → rounded down to 90
+  assert.equal(s.money.overtimeAuto, Math.round(1.5 * 1.5 * (6000 / 30 / 8) * 100) / 100);
+  assert.equal(summarize(days, emp, settings).money.overtimeAuto, 0, 'off by default');
+});
+test('paid by the day: only the days worked', () => {
+  const skip = ['2026-12-03'];
+  const days = computeDays({ ...base, punches: full('2026-01-01', per.to, skip) });
+  const s = summarize(days, { ...emp, pay_type: 'daily', daily_rate: 300 }, settings);
+  assert.equal(s.money.absence, 0);
+  assert.equal(s.money.base, 300 * s.totals.paidDays);
+});
+test('paid by the hour', () => {
+  const days = computeDays({ ...base, punches: full('2026-01-01', per.to) });
+  const s = summarize(days, { ...emp, pay_type: 'hourly', hourly_rate: 50 }, settings);
+  assert.equal(s.money.base, 50 * s.totals.workedMin / 60);
+  assert.equal(s.totals.workedMin, s.totals.present * 480);
+});
+test('after the last day nothing is paid', () => {
+  const days = computeDays({ ...base, emp: { ...emp, end_date: '2026-12-12' }, punches: full('2026-01-01', per.to) });
+  const s = summarize(days, emp, settings);
+  assert.equal(s.money.absence, 15 * 200);   // 13 → 27 December
+});
