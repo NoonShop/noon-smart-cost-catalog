@@ -1683,7 +1683,7 @@ const mon = (() => {
   ]
   const shots = Array.from({ length: 9 }, (_, i) => ({
     id: `00000000-0000-0000-0000-0000000005${String(10 + i)}`, at: at(today, `${String(9 + i % 7).padStart(2, '0')}:${String(10 + i * 4).padStart(2, '0')}`),
-    employee_id: 4, employee: 'سارة يوسف', w: 1280, h: 720, black: false, same_as_before: i === 4, app: i % 2 ? 'chrome.exe' : 'EXCEL.EXE', title: 'Noon', state: i === 4 ? 'suspicious' : 'active',
+    employee_id: 4, employee: 'سارة يوسف', w: 1280, h: 720, black: false, same_as_before: i === 4, app: i % 2 ? 'chrome.exe' : 'EXCEL.EXE', title: i === 3 ? 'مطبخ - YouTube' : 'Noon', state: i === 4 ? 'suspicious' : 'active',
   }))
   const devices = employees.slice(0, 5).map((e, i) => ({
     id: `d-${i + 1}`, hostname: `PC-0${i + 1}`, employee_id: e.id, employee: e.full_name, group: e.group, os: 'Windows 10 Pro 22H2 (x64)', agent_version: '1.0.0',

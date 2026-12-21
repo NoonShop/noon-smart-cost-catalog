@@ -102,6 +102,8 @@ with sync_playwright() as pw:
     p.goto(URL + "#/monitor/shots"); p.wait_for_selector(".mon-shot img")
     p.click(".chip:has-text('حاجة غريبة')"); p.wait_for_timeout(150)
     check(p.locator(".mon-shot").count() == 1, "flagged screenshots")
+    p.click(".chip:has-text('غير منتجة')"); p.wait_for_timeout(150)
+    check(p.locator(".mon-shot").count() == 1 and "(1)" in p.inner_text(".chip:has-text('غير منتجة')"), "screenshots on unproductive sites")
 
     # الحضور
     p.goto(URL + "#/monitor/attendance"); p.wait_for_selector(".table tbody tr")

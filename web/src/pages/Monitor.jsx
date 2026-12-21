@@ -352,8 +352,12 @@ function Shots({ employeeId, day }) {
   const emps = useLoad(() => monitor.employees(), [])
   const { data, error, loading, reload } = useLoad(() => monitor.screenshots(employeeId, day, 300), [employeeId, day])
   const [f, setF] = useState('all')
+  const cats = useLoad(() => monitor.appCategories(), [])
+  const kindOf = useMemo(() => kindClassifier(cats.data), [cats.data])
   const nav = (e, d) => go(`monitor/shots?d=${d}${e ? `&e=${e}` : ''}`)
-  const rows = (data || []).filter((s) => f === 'all' || (f === 'flag' && (s.same_as_before || s.black || s.state === 'suspicious')))
+  const unprod = (s) => !!s.app && kindOf(s.app, s.title) === 'unproductive'
+  const rows = (data || []).filter((s) => f === 'all' || (f === 'flag' && (s.same_as_before || s.black || s.state === 'suspicious')) || (f === 'unproductive' && unprod(s)))
+  const nUnprod = (data || []).filter(unprod).length
   return (
     <>
       <div className="toolbar">
@@ -365,6 +369,7 @@ function Shots({ employeeId, day }) {
         <span className="chips">
           <button className={f === 'all' ? 'chip active' : 'chip'} onClick={() => setF('all')}>الكل</button>
           <button className={f === 'flag' ? 'chip active' : 'chip'} onClick={() => setF('flag')}>اللي فيها حاجة غريبة</button>
+          <button className={f === 'unproductive' ? 'chip active' : 'chip'} onClick={() => setF('unproductive')}>على حاجة غير منتجة ({nUnprod})</button>
         </span>
       </div>
       <p className="muted small">الصور الصغيرة مش بتتسجل؛ فتح أي لقطة بالحجم الكامل بيتسجل في سجل التدقيق باسمك.</p>
