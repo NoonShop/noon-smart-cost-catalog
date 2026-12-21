@@ -5,6 +5,8 @@
 --  * The team KPI lists only people who do the team's work (a section employee, or given items),
 --    not every account allowed to receive tasks (they showed with a score of 0).
 --  * movement_summary: a product not yet measured (null status) broke the dashboard summary.
+--  * products_check_all (0089) was marked stable, so PostgREST ran it read-only: whenever the kept copy was older
+--    than the data, the live check (which makes a temp table) failed and «فحص المنتجات» showed an error.
 -- =====================================================================
 
 create or replace function app_private.team_attendance(p uuid, p_from date, p_to date)
@@ -160,3 +162,6 @@ returns jsonb language sql stable security invoker set search_path = public, app
 $$;
 revoke all on function public.movement_summary() from public, anon;
 grant execute on function public.movement_summary() to authenticated;
+
+-- «فحص المنتجات»: the live fallback writes a temp table, so the call must not be read-only
+alter function public.products_check_all() volatile;

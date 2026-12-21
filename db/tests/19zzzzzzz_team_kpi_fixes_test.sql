@@ -39,4 +39,14 @@ do $$ declare j jsonb; begin
   j := public.movement_summary();
   assert not (j->'growth') ? '' and jsonb_typeof(j->'stagnation') = 'object', 'summary ok: ' || j::text;
 end $$;
+-- «فحص المنتجات» works from an empty kept copy inside a read-write call (PostgREST runs stable functions read-only)
+do $$ begin
+  assert (select provolatile from pg_proc where oid = 'public.products_check_all()'::regprocedure) = 'v', 'products_check_all is volatile';
+end $$;
+delete from app_private.page_cache;
+select set_config('request.jwt.claim.role', 'authenticated', false), set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+do $$ begin assert public.products_check_all() is not null, 'live check from an empty copy'; end $$;
+reset role;
+select set_config('request.jwt.claim.role', '', false);
 \echo 'team KPI fixes tests passed'
