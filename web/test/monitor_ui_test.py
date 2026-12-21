@@ -120,7 +120,15 @@ with sync_playwright() as pw:
     p.screenshot(path=f"{OUT}/m16_my_pc.png", full_page=True)
 
     # البرامج
-    p.goto(URL + "#/monitor/apps"); p.wait_for_selector(".mon-bar")
+    p.goto(URL + "#/monitor/apps"); p.wait_for_selector(".mon-apps .mon-kind-bar")
+    check(p.locator(".mon-productivity tbody tr").count() == 2, "productive time per employee")
+    check("79%" in p.inner_text(".mon-productivity"), "his productive share")
+    check(p.locator(".mon-word-list li").count() == 3, "title words listed")
+    p.fill(".mon-word-form input", "TikTok"); p.click(".mon-word-form button:has-text('أضف')")
+    p.wait_for_function("document.querySelectorAll('.mon-word-list li').length === 4")
+    check(p.locator(".mon-word-list li:has-text('tiktok')").count() == 1, "a new word, lower-case")
+    p.select_option("select[aria-label='تصنيف WhatsApp.exe']", "unproductive")
+    p.wait_for_selector("tr:has-text('WhatsApp.exe') .k-unproductive[style*='width']")
     p.screenshot(path=f"{OUT}/m05_apps.png", full_page=True)
 
     # الأجهزة
