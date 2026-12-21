@@ -24,6 +24,11 @@ begin
   assert (w->>'week')::date = v_sat and (w->>'work')::int >= 40 and (w->>'present')::int >= 1
      and (w->'kinds'->>'productive')::int >= 40, 'last week: ' || w::text;
   assert jsonb_array_length(public.monitor_trend(k, 3)) = 3, 'three weeks';
+  -- 0110: the team, the same week includes him
+  w := public.monitor_team_trend(null, 8)->6;
+  assert (w->>'week')::date = v_sat and (w->>'work')::int >= 40 and (w->>'people')::int >= 1
+     and (w->'kinds'->>'productive')::int >= 40, 'team last week: ' || w::text;
+  assert jsonb_array_length(public.monitor_team_trend(null, 2)) = 2, 'two weeks';
   begin perform public.monitor_trend(k, 40); assert false, 'too many weeks';
   exception when invalid_parameter_value then null; end;
 
