@@ -106,6 +106,9 @@ with sync_playwright() as pw:
     # الحضور
     p.goto(URL + "#/monitor/attendance"); p.wait_for_selector(".table tbody tr")
     check(p.locator(".table tbody tr").count() == 6, "one row per employee")
+    check(p.locator("th:has-text('إضافي')").count() == 1, "overtime column")
+    p.wait_for_function("[...document.querySelectorAll('tr')].some(t => t.innerText.includes('أحمد علي') && t.querySelector('.mon-ot').innerText.includes('س'))")
+    check(p.locator("tr:has-text('منى حسن') .mon-ot").inner_text() == "—", "no overtime, a dash")
     p.screenshot(path=f"{OUT}/m04_attendance.png", full_page=True)
     p.click(".chip:has-text('يوم بيوم')"); p.wait_for_selector(".badge:has-text('غياب')")
     p.click(".chip:has-text('آخر 30 يوم')"); p.wait_for_function("location.hash.includes('from=')")
@@ -122,6 +125,7 @@ with sync_playwright() as pw:
     ws = openpyxl.load_workbook(xp).active
     cells = [c for row in ws.iter_rows(values_only=True) for c in row if c is not None]
     check("بصمة الدخول" in cells and "08:56" in cells, "the punch is in the export")
+    check("إضافي بعد المواعيد (دقيقة)" in cells and 45 in cells, "overtime in the export")
     check(p.locator("td.mono .badge-warn[title*='بعد البصمة']").count() >= 1, "PC an hour after the punch is flagged")
 
     # «جهازي»: my own days, what is collected, my breaks — and nothing about the others
