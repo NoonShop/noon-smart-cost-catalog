@@ -194,3 +194,4 @@
 .mon-word-form { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
 .mon-word-form .input { width: auto; }
 .mon-tl-m.mon-tl-kind, .mon-dot.mon-tl-kind { background: var(--k); }
+.mon-kind-tag { display: inline-block; font-size: .72rem; font-weight: 600; color: #fff; background: var(--k); border-radius: 4px; padding: 0 .35rem; margin-inline-end: .35rem; vertical-align: .1em; }

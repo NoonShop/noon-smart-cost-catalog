@@ -77,6 +77,11 @@ function Live({ access }) {
   const [tick, setTick] = useState(0)
   const { data, error, loading, reload } = useLoad(() => monitor.live(), [tick])
   const alerts = useLoad(() => (access.alerts ? monitor.alerts('open') : Promise.resolve([])), [tick])
+  // what counts as work (0101): the current window's kind, and today's productive share (every ~2 minutes)
+  const cats = useLoad(() => monitor.appCategories(), [])
+  const prod = useLoad(() => monitor.productivity(cairoToday(), cairoToday()), [Math.floor(tick / 4)])
+  const kindOf = useMemo(() => kindClassifier(cats.data), [cats.data])
+  const prodBy = useMemo(() => Object.fromEntries((prod.data || []).map((r) => [r.employee_id, r.pct])), [prod.data])
   const openBy = useMemo(() => {
     const m = {}
     for (const a of alerts.data || []) if (a.employee_id) m[a.employee_id] = [...(m[a.employee_id] || []), a]
@@ -91,13 +96,16 @@ function Live({ access }) {
   if (!data) return <Loading />
   const n = (s) => data.filter((x) => x.state === s).length
   const online = data.filter((x) => x.online).length
-  const rows = data.filter((x) => f === 'all' || x.state === f || (f === 'online' && x.online))
+  const kindNow = (x) => (x.state === 'active' && x.app && !x.on_break ? kindOf(x.app, x.title) : null)
+  const unproductive = data.filter((x) => kindNow(x) === 'unproductive').length
+  const rows = data.filter((x) => f === 'all' || x.state === f || (f === 'online' && x.online) || (f === 'unproductive' && kindNow(x) === 'unproductive'))
   return (
     <>
       <div className="stats">
         <Stat label="متصلين دلوقتي" value={`${online} / ${data.length}`} onClick={() => setF('online')} />
         <Stat label="شغّالين" value={n('active')} tone="ok" onClick={() => setF('active')} />
         <Stat label="خاملين" value={n('idle')} tone="warn" onClick={() => setF('idle')} />
+        {unproductive > 0 && <Stat label="على حاجة غير منتجة" value={unproductive} tone="warn" onClick={() => setF('unproductive')} />}
         {n('break') > 0 && <Stat label="في استراحة" value={n('break')} onClick={() => setF('break')} />}
         <Stat label="حركة مشبوهة" value={n('suspicious')} tone={n('suspicious') ? 'bad' : undefined} onClick={() => setF('suspicious')} />
         <Stat label="مش متصلين" value={n('offline') + n('no_device')} onClick={() => setF('offline')} />
@@ -117,11 +125,12 @@ function Live({ access }) {
               <span className="muted small">{x.group || 'من غير قسم'}{x.device ? ` · ${x.device}` : ''}</span>
               <span className="mon-card-app" title={x.title || ''}>
                 {x.on_break ? <span className="mon-card-break-note">{x.on_break.label} من {clock(x.on_break.since)} ({dur(Math.round((Date.now() - new Date(x.on_break.since)) / 60000))})</span>
-                  : x.app ? <><b>{x.app}</b> {x.title ? `— ${x.title}` : ''}</> : <span className="muted">{x.state === 'offline' ? `آخر اتصال ${since(x.last_seen)}` : '—'}</span>}
+                  : x.app ? <>{kindNow(x) && kindNow(x) !== 'neutral' && <span className={`mon-kind-tag k-${kindNow(x)}`}>{kindNow(x) === 'productive' ? 'منتج' : 'غير منتج'}</span>}<b>{x.app}</b> {x.title ? `— ${x.title}` : ''}</> : <span className="muted">{x.state === 'offline' ? `آخر اتصال ${since(x.last_seen)}` : '—'}</span>}
               </span>
               <span className="mon-card-foot">
                 <span>النهارده <b>{dur(x.today?.work)}</b></span>
                 <span>النشاط <b>{pct(x.today?.activity)}</b></span>
+                {prodBy[x.id] != null && <span title="من وقت الشغل النهارده، على برامج ومواقع منتجة">منتج <b>{pct(prodBy[x.id])}</b></span>}
                 <span>من <b>{clock(x.today?.first)}</b></span>
                 {x.today?.suspicious > 0 && <span className="badge badge-bad">مشبوه {dur(x.today.suspicious)}</span>}
                 {openBy[x.id] && <span className="badge badge-bad" title={openBy[x.id].map((a) => a.label).join('\n')}>⚠ {openBy[x.id].length} تنبيه</span>}

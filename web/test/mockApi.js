@@ -1660,7 +1660,7 @@ const mon = (() => {
   const employees = names.map((n, i) => ({ id: i + 1, full_name: n, group_id: i < 4 ? 1 : 2, group: i < 4 ? 'خدمة العملاء' : 'المخزن', profile_id: `p-${i + 1}`, role: 'editor', user_active: true, active: true, consent_at: i === 5 ? null : '2026-12-01', notes: null, devices: i === 5 ? 0 : 1 }))
   employees.push({ id: 7, full_name: 'Osama', group_id: 1, group: 'خدمة العملاء', profile_id: 'u-1', role: 'admin', user_active: true, active: false, consent_at: null, notes: null, devices: 0 })
   const states = ['active', 'active', 'idle', 'suspicious', 'offline', 'no_device']
-  const apps = [['EXCEL.EXE', 'تقرير المبيعات.xlsx'], ['chrome.exe', 'Noon Seller Center'], ['WhatsApp.exe', 'WhatsApp'], ['explorer.exe', ''], [null, null], [null, null]]
+  const apps = [['chrome.exe', 'مطبخ - YouTube - Google Chrome'], ['chrome.exe', 'Noon Seller Center'], ['WhatsApp.exe', 'WhatsApp'], ['explorer.exe', ''], [null, null], [null, null]]
   const summary = (i) => (i >= 4 ? { first: null, last: null, work: 0, idle: 0, locked: 0, suspicious: 0, online: 0, activity: null }
     : { first: at(today, `09:${String(5 + i * 9).padStart(2, '0')}`), last: new Date().toISOString(), work: 260 - i * 40, idle: 20 + i * 9, locked: 12, suspicious: i === 3 ? 47 : 0, online: 300, activity: 78 - i * 11 })
   const live = employees.filter((e) => e.active).map((e, i) => ({
