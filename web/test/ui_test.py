@@ -738,6 +738,15 @@ with sync_playwright() as pw:
     with p.expect_download() as dl:
         p.click(".export-btns button:has-text('Excel')")
     assert dl.value.suggested_filename.startswith("campaign-check")
+    # the rule: a 40 % floor for this check → the good price falls under it, with the lowest allowed price
+    p.fill("input[aria-label='أقل هامش مسموح']", "40")
+    p.click("button:has-text('افحص 3 منتج')"); p.wait_for_timeout(400)
+    assert "تحت القاعدة" in p.inner_text("table") and "أقل سعر مسموح" in p.inner_text("table thead"), p.inner_text("table")
+    p.click("button:has-text('احفظها كقاعدة ثابتة')"); wait_text(p, ".camp-rule", "اتحفظت القاعدة")
+    p.click(".page-tabs button:has-text('الربح الحقيقي')"); p.wait_for_selector("table tbody tr")
+    p.click(".page-tabs button:has-text('فحص أسعار')"); p.wait_for_selector(".camp-rule")
+    p.wait_for_function("document.querySelector(\"input[aria-label='أقل هامش مسموح']\").value === '40'")
+    p.fill("input[aria-label='أقل هامش مسموح']", "1"); p.click("button:has-text('احفظها كقاعدة ثابتة')"); wait_text(p, ".camp-rule", "اتحفظت القاعدة")
     p.click(".page-tabs button:has-text('الربح الحقيقي')"); p.wait_for_selector("table tbody tr")
     p.click(".chips button:has-text('90 يوم')"); p.wait_for_timeout(300); assert p.locator("table tbody tr").count() > 5
     p.click(".page-tabs button:has-text('المرتجعات')"); p.wait_for_selector("table tbody tr")
@@ -960,7 +969,7 @@ with sync_playwright() as pw:
     pi.screenshot(path=f"{OUT}/14_invite_welcome.png")
     # login page & pending
     pl = page_with(b, {"mockLoggedOut": "1"}); pl.wait_for_selector("text=تسجيل الدخول >> nth=0")
-    pl.fill("input[type=email]", "a@b.com"); pl.fill("input[type=password]", "wrong-pass"); pl.click("button.btn-primary")
+    pl.fill(".tag-card .field input >> nth=0", "a@b.com"); pl.fill("input[type=password]", "wrong-pass"); pl.click("button.btn-primary")
     pl.wait_for_selector(".alert-bad"); assert "غير صحيحة" in pl.inner_text(".alert-bad")
     pl.screenshot(path=f"{OUT}/11_login.png")
     pp = page_with(b, {"mockInactive": "1"}); pp.wait_for_selector("text=في انتظار التفعيل")

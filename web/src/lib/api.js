@@ -141,8 +141,17 @@ export async function managerOverview() {
 }
 
 // ------------------------------------------------------------------ commerce tools (0047)
-export async function campaignCheck(rows) {
-  return check(await sb.rpc('campaign_check', { p_rows: rows }))
+// rule: { min_margin, max_discount } for this check only; leave it out to use the saved rule (0091)
+export async function campaignCheck(rows, rule = null) {
+  const args = { p_rows: rows }
+  if (rule) { args.p_min_margin = rule.min_margin; args.p_max_discount = rule.max_discount ?? null }
+  return check(await sb.rpc('campaign_check', args))
+}
+export async function campaignRule() {
+  return check(await sb.rpc('campaign_rule'))
+}
+export async function setCampaignRule(minMargin, maxDiscount) {
+  return check(await sb.rpc('set_campaign_rule', { p_min_margin: minMargin, p_max_discount: maxDiscount ?? null }))
 }
 export async function liquidationList() {
   return check(await sb.rpc('liquidation_list'))

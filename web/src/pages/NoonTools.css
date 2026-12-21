@@ -90,3 +90,10 @@ a.st-kpi:hover { border-color: var(--line-strong); text-decoration: none; }
 .st-cat-bar { height: 6px; background: var(--mute-bg); border-radius: 4px; overflow: hidden; margin-top: .3rem; }
 .st-cat-bar i { display: block; height: 100%; background: #1f1f1f; border-radius: 4px; }
 @media (max-width: 900px) { .st-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .st-grid { grid-template-columns: 1fr; } }
+
+/* campaign rule (0091) */
+.camp-rule { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-bottom: 10px; }
+.camp-rule label { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.camp-rule .camp-in { display: inline-flex; align-items: center; gap: 4px; }
+.camp-rule input { width: 78px; text-align: center; padding: 5px 6px; border: 1px solid var(--line-strong); border-radius: 6px; font: inherit; }
+.camp-rule .camp-why { flex-basis: 100%; }

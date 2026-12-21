@@ -883,21 +883,33 @@ const priceFor = (cost, pct) => (cost == null ? null : Math.ceil(((cost) / (1 - 
 const display = (v) => (v == null ? null : Math.floor(v) + (v - Math.floor(v) <= 0.45 ? 0.45 : 0.95))
 const cost = (p, i) => (p.final_cost ?? (i % 7 === 3 ? null : 10 + (i % 9) * 4))
 const priced = products.slice(0, 40).map((p, i) => ({ p, i, c: cost(p, i), price: p.noon_price ?? 25 + (i % 11) * 6 }))
-export const campaignCheck = (rows) => {
+let campaignRuleSaved = { min_margin: 1, max_discount: null }
+export const campaignRule = () => delay({ ...campaignRuleSaved })
+export const setCampaignRule = (minMargin, maxDiscount) => {
+  if (role !== 'admin') return fail('ليس لديك صلاحية لهذه العملية')
+  campaignRuleSaved = { min_margin: Number(minMargin), max_discount: maxDiscount == null || maxDiscount === '' ? null : Number(maxDiscount) }
+  return delay({ ...campaignRuleSaved })
+}
+export const campaignCheck = (rows, rule = null) => {
   if (!Array.isArray(rows) || !rows.length) return fail('القايمة فاضية')
+  const minM = Number(rule ? rule.min_margin : campaignRuleSaved.min_margin)
+  const maxD = rule ? (rule.max_discount ?? null) : campaignRuleSaved.max_discount
   return delay(rows.map((r, k) => {
     const hit = priced.find((x) => x.p.sku.toUpperCase() === String(r.sku || '').trim().toUpperCase())
     const price = Number(String(r.price ?? '').replace(/[^0-9.]/g, '')) || null
     const base = { line: k + 1, sku: r.sku, product_id: hit?.p.id ?? null, product_name: hit?.p.product_name ?? null, cost: hit?.c ?? null,
-      current_price: hit?.price ?? null, margin_now: hit && hit.c != null ? +((profitAt(hit.c, hit.price) / hit.price) * 100).toFixed(1) : null, campaign_price: price }
+      current_price: hit?.price ?? null, margin_now: hit && hit.c != null ? +((profitAt(hit.c, hit.price) / hit.price) * 100).toFixed(1) : null, campaign_price: price,
+      rule_min_margin: minM, rule_max_discount: maxD }
     if (!r.sku) return { ...base, verdict: 'bad_line', note: '' }
     if (!hit) return { ...base, verdict: 'no_product', note: 'الـ SKU مش في الكتالوج' }
     if (hit.c == null) return { ...base, verdict: 'no_cost', note: 'المنتج من غير تكلفة' }
     if (!price) return { ...base, verdict: 'bad_price', note: 'السعر مش رقم' }
     const pr = profitAt(hit.c, price); const m = +((pr / price) * 100).toFixed(1)
-    const verdict = pr < 0 ? 'loss' : m < 15 ? 'low' : 'ok'
-    return { ...base, profit: pr, margin: m, breakeven: priceFor(hit.c, 0), target_price: display(priceFor(hit.c, 15)), verdict,
-      note: verdict === 'loss' ? `هتخسر ${(-pr).toFixed(2)} ريال في كل قطعة` : verdict === 'low' ? 'مكسب أقل من الهدف (15%)' : 'تمام' }
+    const disc = hit.price ? +((1 - price / hit.price) * 100).toFixed(1) : null
+    const floor = +Math.max(priceFor(hit.c, minM), maxD != null && hit.price ? hit.price * (1 - maxD / 100) : 0).toFixed(2)
+    const verdict = m < 1 ? 'loss' : (m < minM - 0.05 || (maxD != null && disc > maxD + 0.05)) ? 'below_rule' : 'ok'
+    return { ...base, profit: pr, margin: m, breakeven: priceFor(hit.c, 0), floor_price: floor, discount: disc, verdict,
+      note: verdict === 'loss' ? `هتخسر ${(-pr).toFixed(2)} ريال في كل قطعة` : verdict === 'below_rule' ? `أقل من القاعدة، أقل سعر مسموح ${floor}` : 'تمام حسب القاعدة' }
   }))
 }
 export const liquidationList = () => delay(priced.filter(({ i }) => i % 3 === 0).map(({ p, i, c, price }) => {

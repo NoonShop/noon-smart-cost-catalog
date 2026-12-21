@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { isLosing } from '../lib/pricing.js'
-import { campaignCheck, productProfit, returnsReport, costAlerts } from '@api'
+import { campaignCheck, campaignRule, setCampaignRule, productProfit, returnsReport, costAlerts } from '@api'
 import { useLoad, Loading, ErrorBox, Empty, Stat, go, can } from '../ui.jsx'
 import { plain, count, money, day, errorText } from '../lib/format.js'
 import { n, t, d } from '../lib/exporter.js'
@@ -37,7 +37,7 @@ export default function ProfitTools({ tab, profile }) {
       </div>
       {active === 'net' && <NetProfit />}
       {active === 'offers' && <Offers />}
-      {active === 'campaign' && <Campaign />}
+      {active === 'campaign' && <Campaign profile={profile} />}
       {active === 'profit' && <Profit />}
       {active === 'returns' && <Returns />}
       {active === 'costs' && <Costs profile={profile} />}
@@ -47,10 +47,47 @@ export default function ProfitTools({ tab, profile }) {
 
 // ================================================================ فحص أسعار الحملات
 const VERDICT = {
-  loss: ['هتخسر', 'badge-bad'], low: ['أقل من الهدف', 'badge-warn'], ok: ['تمام', 'badge-ok'],
+  loss: ['هتخسر', 'badge-bad'], below_rule: ['تحت القاعدة', 'badge-warn'], ok: ['تمام', 'badge-ok'],
   no_product: ['مش في الكتالوج', 'badge-muted'], no_cost: ['من غير تكلفة', 'badge-muted'], bad_price: ['السعر غلط', 'badge-muted'], bad_line: ['سطر فاضي', 'badge-muted'],
 }
-function Campaign() {
+// the rule: the lowest margin accepted in a campaign, and the most % off the current price (empty = no limit)
+function RuleBox({ rule, setRule, saved, isAdmin, onSaved }) {
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  const [err, setErr] = useState(null)
+  const changed = saved && (Number(rule.min_margin) !== Number(saved.min_margin) || (rule.max_discount ?? '') !== (saved.max_discount ?? ''))
+  async function save() {
+    setBusy(true); setErr(null); setMsg('')
+    try {
+      const r = await setCampaignRule(Number(rule.min_margin), rule.max_discount === '' || rule.max_discount == null ? null : Number(rule.max_discount))
+      onSaved(r); setMsg('اتحفظت القاعدة')
+    } catch (e) { setErr(e) } finally { setBusy(false) }
+  }
+  return (
+    <div className="card camp-rule">
+      <b>القاعدة</b>
+      <label>أقل هامش مسموح
+        <span className="camp-in"><input type="number" step="0.5" inputMode="decimal" value={rule.min_margin ?? ''} aria-label="أقل هامش مسموح"
+          onChange={(e) => setRule({ ...rule, min_margin: e.target.value })} />%</span>
+      </label>
+      <label>أقصى خصم من السعر الحالي
+        <span className="camp-in"><input type="number" step="1" inputMode="decimal" placeholder="من غير حد" value={rule.max_discount ?? ''} aria-label="أقصى خصم"
+          onChange={(e) => setRule({ ...rule, max_discount: e.target.value === '' ? null : e.target.value })} />%</span>
+      </label>
+      {isAdmin && changed && <button type="button" className="btn btn-sm" disabled={busy} onClick={save}>{busy ? 'بيحفظ…' : 'احفظها كقاعدة ثابتة'}</button>}
+      {!isAdmin && changed && <span className="muted small">للفحص ده بس (المدير بس اللي يحفظ القاعدة)</span>}
+      {msg && <span className="ok-text small">{msg}</span>}
+      {err && <span className="bad-text small">{errorText(err)}</span>}
+      <span className="muted small camp-why">أي سعر هامشه أقل من 1% = «هتخسر». أقل من القاعدة = «تحت القاعدة»، ومعاه أقل سعر مسموح.</span>
+    </div>
+  )
+}
+
+function Campaign({ profile }) {
+  const [rule, setRule] = useState({ min_margin: 1, max_discount: null })
+  const [saved, setSaved] = useState(null)
+  useEffect(() => { campaignRule().then((r) => { if (r) { setSaved(r); setRule(r) } }).catch(() => {}) }, [])
+  const isAdmin = profile?.role === 'admin'
   const [text, setText] = useState('')
   const [res, setRes] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -60,7 +97,8 @@ function Campaign() {
   const lines = parseItems(text).map((x) => ({ sku: x.sku, price: x.qty }))   // "SKU | price" (2nd column)
   async function run(rows = lines) {
     setBusy(true); setErr(null)
-    try { setRes(await campaignCheck(rows)); setF('all') } catch (e) { setErr(e) } finally { setBusy(false) }
+    const r = { min_margin: Number(rule.min_margin) || 0, max_discount: rule.max_discount === '' || rule.max_discount == null ? null : Number(rule.max_discount) }
+    try { setRes(await campaignCheck(rows, r)); setF('all') } catch (e) { setErr(e) } finally { setBusy(false) }
   }
   async function fromFile(file) {
     if (!file) return
@@ -76,16 +114,17 @@ function Campaign() {
     } catch (e) { setErr(e) }
   }
   const all = res || []
-  const rows = all.filter((x) => f === 'all' || x.verdict === f || (f === 'other' && !['loss', 'low', 'ok'].includes(x.verdict)))
+  const rows = all.filter((x) => f === 'all' || x.verdict === f || (f === 'other' && !['loss', 'below_rule', 'ok'].includes(x.verdict)))
   function exportAs(format) {
-    ex.run(format, { fileName: 'campaign-check', title: 'فحص أسعار الحملة', rows, filters: [['الفلتر', f], ['عدد المنتجات', rows.length]],
+    ex.run(format, { fileName: 'campaign-check', title: 'فحص أسعار الحملة', rows, filters: [['الفلتر', f], ['عدد المنتجات', rows.length], ['أقل هامش مسموح %', all[0]?.rule_min_margin ?? ''], ['أقصى خصم %', all[0]?.rule_max_discount ?? 'من غير حد']],
       columns: [['SKU', (x) => t(x.sku)], ['المنتج', (x) => t(x.product_name)], ['التكلفة', (x) => n(x.cost)], ['السعر الحالي', (x) => n(x.current_price)],
         ['سعر الحملة', (x) => n(x.campaign_price)], ['المكسب في القطعة', (x) => n(x.profit)], ['الربح %', (x) => n(x.margin)], ['سعر التعادل', (x) => n(x.breakeven)],
-        ['السعر بالهدف', (x) => n(x.target_price)], ['النتيجة', (x) => t(VERDICT[x.verdict]?.[0])], ['ملاحظة', (x) => t(x.note)]] })
+        ['الخصم %', (x) => n(x.discount)], ['أقل سعر مسموح', (x) => n(x.floor_price)], ['النتيجة', (x) => t(VERDICT[x.verdict]?.[0])], ['ملاحظة', (x) => t(x.note)]] })
   }
   return (
     <>
-      <p className="muted small">الزق SKU وسعر الحملة اللي نون طالبه (سعر العميل)، كل منتج في سطر: <span dir="ltr">SKU | السعر</span>، أو ارفع ملف الحملة. هيطلعلك هتكسب كام في كل قطعة، وأقل سعر مابيخسرش.</p>
+      <p className="muted small">الزق SKU وسعر الحملة اللي نون طالبه (سعر العميل)، كل منتج في سطر: <span dir="ltr">SKU | السعر</span>، أو ارفع ملف الحملة. هيطلعلك هتكسب كام في كل قطعة، وكل سعر ماشي مع القاعدة ولا لأ، وأقل سعر مسموح بيها.</p>
+      <RuleBox rule={rule} setRule={setRule} saved={saved} isAdmin={isAdmin} onSaved={(r) => { setSaved(r); setRule(r) }} />
       <div className="card campaign-input">
         <textarea rows={6} dir="ltr" value={text} onChange={(e) => setText(e.target.value)} placeholder={'N40292817A | 49.95\nN50011223A | 35'} aria-label="SKU والسعر" />
         <div className="row-gap">
@@ -100,14 +139,14 @@ function Campaign() {
         <>
           <div className="stats">
             <Stat label="هتخسر فيهم" value={count(all.filter((x) => x.verdict === 'loss').length)} tone="bad" onClick={() => setF('loss')} />
-            <Stat label="أقل من الهدف" value={count(all.filter((x) => x.verdict === 'low').length)} tone="warn" onClick={() => setF('low')} />
+            <Stat label="تحت القاعدة" value={count(all.filter((x) => x.verdict === 'below_rule').length)} tone="warn" onClick={() => setF('below_rule')} />
             <Stat label="تمام" value={count(all.filter((x) => x.verdict === 'ok').length)} tone="ok" onClick={() => setF('ok')} />
-            <Stat label="مش متحسوبين" value={count(all.filter((x) => !['loss', 'low', 'ok'].includes(x.verdict)).length)} onClick={() => setF('other')} />
+            <Stat label="مش متحسوبين" value={count(all.filter((x) => !['loss', 'below_rule', 'ok'].includes(x.verdict)).length)} onClick={() => setF('other')} />
           </div>
           {rows.length === 0 ? <Empty>مفيش منتجات هنا.</Empty> : (
             <div className="table-wrap">
               <table className="table">
-                <thead><tr><th>SKU</th><th>المنتج</th><th>التكلفة</th><th>السعر الحالي</th><th>سعر الحملة</th><th>المكسب/قطعة</th><th>الربح</th><th>سعر التعادل</th><th>السعر بالهدف</th><th>النتيجة</th></tr></thead>
+                <thead><tr><th>SKU</th><th>المنتج</th><th>التكلفة</th><th>السعر الحالي</th><th>سعر الحملة</th><th>المكسب/قطعة</th><th>الربح</th><th>الخصم</th><th>سعر التعادل</th><th>أقل سعر مسموح</th><th>النتيجة</th></tr></thead>
                 <tbody>
                   {rows.map((x) => (
                     <tr key={x.line} className={x.verdict === 'loss' ? 'row-bad' : ''}>
@@ -118,8 +157,9 @@ function Campaign() {
                       <td className="num strong">{plain(x.campaign_price)}</td>
                       <td className={`num strong ${x.profit < 0 ? 'bad-text' : ''}`}>{money2(x.profit)}</td>
                       <td className="num">{pctTxt(x.margin)}</td>
+                      <td className="num">{x.discount == null ? '' : `${x.discount}%`}</td>
                       <td className="num">{plain(x.breakeven)}</td>
-                      <td className="num">{plain(x.target_price)}</td>
+                      <td className={`num strong ${x.verdict === 'below_rule' || x.verdict === 'loss' ? 'bad-text' : ''}`}>{plain(x.floor_price)}</td>
                       <td><span className={`badge ${VERDICT[x.verdict]?.[1]}`} title={x.note}>{VERDICT[x.verdict]?.[0]}</span></td>
                     </tr>
                   ))}
