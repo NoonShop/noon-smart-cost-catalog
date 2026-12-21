@@ -6,6 +6,8 @@ import { useLoad, Loading, ErrorBox, Empty, Stat, go, can } from '../ui.jsx'
 import {
   cairoToday, addDays, weekStart, dayLabel, dayShortLabel, clock, dur, pct, since, STATE, StateBadge, eventLabel, eventTone, ShotGrid,
 } from './monitor/shared.jsx'
+import { ExportButtons, useExport } from './toolkit.jsx'
+import { n as xn, t as xt } from '../lib/exporter.js'
 import './Monitor.css'
 
 const Admin = lazy(() => import('./monitor/MonitorAdmin.jsx'))
@@ -406,6 +408,32 @@ function Attendance({ from: f0, to: t0 }) {
   const [view, setView] = useState('people')
   const { data, error, loading, reload } = useLoad(() => monitor.attendance(from, to, group ? Number(group) : null), [from, to, group])
   const nav = (a, b) => go(`monitor/attendance?from=${a}&to=${b}`)
+  const ex = useExport()
+  const hrs = (m) => (m === null || m === undefined ? null : Math.round((m / 60) * 100) / 100)
+  const status = (r) => (r.absent ? 'غياب' : !r.work_day ? r.off || 'إجازة' : !r.first ? '—' : r.late > 15 ? `متأخر ${r.late} دقيقة` : 'حاضر')
+  const groupName = group && groups.data ? groups.data.find((g) => String(g.id) === group)?.name : null
+  function exportAs(format) {
+    const filters = [['من', from], ['إلى', to], ...(groupName ? [['القسم', groupName]] : [])]
+    if (view === 'people') {
+      ex.run(format, {
+        fileName: `monitor-attendance-${from}-${to}`, title: 'الحضور — ملخص لكل موظف', rows: people, filters,
+        columns: [['الموظف', (p) => xt(p.name)], ['القسم', (p) => xt(p.group)], ['أيام الشغل', (p) => xn(p.days)], ['حضر', (p) => xn(p.present)],
+          ['غاب', (p) => xn(p.absent)], ['إجازة', (p) => xn(p.off)], ['أيام تأخير', (p) => xn(p.lateDays)], ['دقايق التأخير', (p) => xn(p.late)],
+          ['ساعات الشغل', (p) => xn(hrs(p.work))], ['متوسط اليوم (ساعة)', (p) => xn(hrs(p.present ? p.work / p.present : 0))],
+          ['النشاط %', (p) => xn(p.act.length ? Math.round(p.act.reduce((a, b) => a + b, 0) / p.act.length) : null)],
+          ['خامل (ساعة)', (p) => xn(hrs(p.idle))], ['مشبوه (دقيقة)', (p) => xn(p.suspicious)]],
+      })
+    } else {
+      ex.run(format, {
+        fileName: `monitor-attendance-days-${from}-${to}`, title: 'الحضور — يوم بيوم', rows: data, filters,
+        columns: [['اليوم', (r) => xt(r.day)], ['الموظف', (r) => xt(r.name)], ['القسم', (r) => xt(r.group)], ['الحالة', (r) => xt(status(r))],
+          ['بصمة الدخول', (r) => xt(r.punch?.in)], ['بصمة الخروج', (r) => xt(r.punch?.out)],
+          ['أول نشاط', (r) => xt(r.first ? clock(r.first) : null)], ['آخر نشاط', (r) => xt(r.last ? clock(r.last) : null)],
+          ['دقايق الشغل', (r) => xn(r.first ? r.work : null)], ['النشاط %', (r) => xn(r.activity)], ['خامل (دقيقة)', (r) => xn(r.first ? r.idle : null)],
+          ['مشبوه (دقيقة)', (r) => xn(r.suspicious)], ['تأخير (دقيقة)', (r) => xn(r.late > 15 ? r.late : null)], ['ملاحظة البصمة', (r) => xt(punchGap(r) || null)]],
+      })
+    }
+  }
   const people = useMemo(() => {
     const m = new Map()
     for (const r of data || []) {
@@ -431,11 +459,13 @@ function Attendance({ from: f0, to: t0 }) {
         <button className={view === 'people' ? 'chip active' : 'chip'} onClick={() => setView('people')}>ملخص لكل موظف</button>
         <button className={view === 'days' ? 'chip active' : 'chip'} onClick={() => setView('days')}>يوم بيوم</button>
       </span>
+      <ExportButtons onExport={exportAs} busy={ex.busy} disabled={!data?.length} />
     </>
   )
   return (
     <>
       <RangePicker from={from} to={to} onChange={nav} extra={extra} />
+      {ex.error && <ErrorBox error={ex.error} />}
       <p className="muted small">التأخير = أول نشاط بعد بداية المواعيد (أكتر من 15 دقيقة بيتحسب يوم تأخير). الغياب = يوم شغل مفيش فيه أي نشاط. الإجازات الرسمية والإجازات المتوافق عليها في «شؤون الموظفين» مش بتتحسب غياب.</p>
       {error ? <ErrorBox error={error} onRetry={reload} /> : loading && !data ? <Loading /> : !data.length ? <Empty>مفيش بيانات.</Empty> : view === 'people' ? (
         <div className="table-wrap">
