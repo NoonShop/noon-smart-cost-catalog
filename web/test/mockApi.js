@@ -1768,6 +1768,11 @@ export const monitor = {
         late_days: i % 2, work, activity: 70 + (i % 5) * 3, kinds: { productive: pr, unproductive: un, neutral: work - pr - un } }
     }))
   },
+  teamTrend: async (groupId = null, weeks = 8) => (await monitor.trend(1, weeks)).map((w) => {
+    const n = groupId ? 2 : 6; const m = (v) => v * n
+    return { ...w, people: n, work_days: m(w.work_days), present: m(w.present), absent: m(w.absent), late_days: m(w.late_days), work: m(w.work),
+      kinds: { productive: m(w.kinds.productive), unproductive: m(w.kinds.unproductive), neutral: m(w.kinds.neutral) } }
+  }),
   overtime: async (from, to) => {
     const rows = await monitor.attendance(from, to)
     return rows.filter((r) => r.first && (r.employee_id === 1 || (r.employee_id === 3 && !r.work_day)))
