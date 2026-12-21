@@ -111,3 +111,6 @@
   .hr-app .page.me-page { padding-top: 16px !important; }
   .hr-app .me-page .overlap { margin-top: 0; }
 }
+
+.hr-app .att-week td { white-space: nowrap; vertical-align: top; }
+.hr-app .att-week td .chip { font-size: 11px; }
