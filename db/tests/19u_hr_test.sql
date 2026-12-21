@@ -7,16 +7,16 @@
 set client_min_messages = warning;
 
 insert into auth.users (id, email) values
-  ('00000000-0000-0000-0000-0000000000c1', 'hr@test'),
-  ('00000000-0000-0000-0000-0000000000c2', 'staff1@test'),
-  ('00000000-0000-0000-0000-0000000000c3', 'staff2@test');
+  ('00000000-0000-0000-0000-0000000000c7', 'hr@test'),
+  ('00000000-0000-0000-0000-0000000000c8', 'staff1@test'),
+  ('00000000-0000-0000-0000-0000000000c9', 'staff2@test');
 update public.profiles set active = true, role = 'editor', permissions = array['hr_manage'] where email = 'hr@test';
 update public.profiles set active = true, role = 'viewer' where email in ('staff1@test', 'staff2@test');
 
 -- two employees with the same number on two devices, each linked to an account
 insert into public.hr_employees (id, code, full_name, phone, device_sn, device_user_id, profile_id, base_salary) values
-  ('10000000-0000-0000-0000-000000000001', '1024', 'محمد', '0100', 'AAA', '2', '00000000-0000-0000-0000-0000000000c2', 6000),
-  ('10000000-0000-0000-0000-000000000002', '1030', 'كريم', '0111', 'BBB', '2', '00000000-0000-0000-0000-0000000000c3', 5000);
+  ('10000000-0000-0000-0000-000000000001', '1024', 'محمد', '0100', 'AAA', '2', '00000000-0000-0000-0000-0000000000c8', 6000),
+  ('10000000-0000-0000-0000-000000000002', '1030', 'كريم', '0111', 'BBB', '2', '00000000-0000-0000-0000-0000000000c9', 5000);
 insert into public.hr_punches (device_sn, device_user_id, punched_at) values
   ('AAA', '2', '2026-12-01 09:00'), ('AAA', '2', '2026-12-01 17:00'),
   ('BBB', '2', '2026-12-01 09:30'), ('BBB', '2', '2026-12-01 17:00');
@@ -35,7 +35,7 @@ reset role;
 
 -- ---------- an employee sees only himself ----------
 select set_config('request.jwt.claim.role', 'authenticated', false),
-       set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c2', false);
+       set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c8', false);
 set role authenticated;
 do $$ begin
   assert (select count(*) from public.hr_employees) = 1, 'employee sees one employee';
@@ -89,7 +89,7 @@ end $$;
 reset role;
 
 -- ---------- HR (hr_manage) sees and changes all, but not payroll runs ----------
-select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c1', false);
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c7', false);
 set role authenticated;
 do $$ begin
   assert (select count(*) from public.hr_employees) = 2, 'hr sees all employees';

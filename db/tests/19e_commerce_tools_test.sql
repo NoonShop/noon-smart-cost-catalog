@@ -35,15 +35,22 @@ begin
   -- campaign check: verdicts and the break-even price
   for r in select * from public.campaign_check('[{"sku":"ct1","price":"60"},{"sku":"CT1","price":"21"},{"sku":"CT1","price":"30.50 SAR"},{"sku":"NOPE","price":"9"},{"sku":"CT1","price":"abc"}]') loop
     case r.line
-      when 1 then assert r.verdict = 'ok' and r.profit > 0 and r.breakeven < 60 and r.target_price <= 60, 'ok at 60: ' || r::text;
+      when 1 then assert r.verdict = 'ok' and r.profit > 0 and r.breakeven < 60 and r.floor_price <= 60 and r.rule_min_margin = 1, 'ok at 60: ' || r::text;
       when 2 then assert r.verdict = 'loss' and r.profit < 0, 'loss at 21';
-      when 3 then assert r.campaign_price = 30.50 and r.verdict in ('low', 'ok', 'loss'), 'price parsed from text';
+      when 3 then assert r.campaign_price = 30.50 and r.verdict in ('below_rule', 'ok', 'loss'), 'price parsed from text';
       when 4 then assert r.verdict = 'no_product', 'unknown SKU';
       when 5 then assert r.verdict = 'bad_price', 'not a number';
     end case;
   end loop;
-  assert (select breakeven from public.campaign_check('[{"sku":"CT1","price":"60"}]')) <
-         (select target_price from public.campaign_check('[{"sku":"CT1","price":"60"}]')), 'break-even below the target price';
+  -- 0091: the rule — a 1 % floor by default; a stricter one for this check; a most-discount rule
+  assert (select breakeven from public.campaign_check('[{"sku":"CT1","price":"60"}]')) <=
+         (select floor_price from public.campaign_check('[{"sku":"CT1","price":"60"}]')), 'the 1 % floor is above break-even';
+  select * into r from public.campaign_check('[{"sku":"CT1","price":"60"}]', 50, null);
+  assert r.verdict = 'below_rule' and r.floor_price > 60 and r.note like '%أقل من القاعدة%', 'a 50 % floor: ' || r::text;
+  select * into r from public.campaign_check('[{"sku":"CT1","price":"60"}]', 1, 0.5);
+  assert (r.discount is null or r.discount <= 0.5) = (r.verdict = 'ok'), 'most discount 0.5 %: ' || r::text;
+  assert (public.campaign_rule()->>'min_margin')::numeric = 1, 'default rule';
+  perform test.expect_error($q$ select public.set_campaign_rule(5, null) $q$, 'صلاحية');
   perform test.expect_error($q$ select * from public.campaign_check('{}') $q$, 'فاضية');
 
   -- liquidation: by locked value, actions
