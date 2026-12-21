@@ -87,6 +87,10 @@ with sync_playwright() as pw:
         c = row_cells(hr, name)
         got = (c.get("الصافي"), c.get("خصم غياب", "").lstrip("-"), c.get("خصم تأخير وانصراف", "").lstrip("-"), c.get("جزاءات", "").lstrip("-"))
         check(f"payroll last period: {name}", got == (net, absence, late, pen), f"expected {(net, absence, late, pen)}, got {got}")
+    c = row_cells(hr, "هاني")
+    check("payroll: هاني (gone after one day) stops at 0, never negative", c.get("الصافي") == "—" and c.get("خصم غياب", "—") != "—", str(c))
+    warn = " ".join(hr.locator(".err").all_inner_texts())
+    check("payroll: says what could not be deducted from هاني", "هاني" in warn and "وقف عند صفر" in warn, warn[:200])
 
     open_hr(hr, f"attendance?d={absent1}")
     check("attendance: بسمة absent on her missing day", "غياب" in row_cells(hr, "بسمة").get("الحالة", ""), str(row_cells(hr, "بسمة")))

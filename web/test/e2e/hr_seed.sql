@@ -6,12 +6,14 @@
 --   بسمة  : 3 work days missing → 2 from balance, 3rd = 1 day deduction + 1 day penalty → net 5600
 --   منى   : one day in at 10:30 (90 min late: the 60–120 tier = ½ day = 100)          → net 5900
 --   كريم  : never punched → «مش على البصمة», no deduction                              → net 6000
+--   هاني  : punched on the first work day, then stopped (left, inactive) → deductions > salary → net 0, not negative
 --   the admin: an account without a fingerprint                                      → net 0 (salary 0), no absence
 -- Users: admin@test (HR + payroll), emp@test (أحمد himself, an ordinary employee).
 \set ON_ERROR_STOP 1
 insert into public.hr_employees (code, full_name, email, base_salary, device_sn, device_user_id, shift_id)
 select x.code, x.name, x.email, 6000, 'E2E-SN', x.code, (select id from public.hr_shifts order by created_at limit 1)
-  from (values ('101', 'أحمد', 'emp@test'), ('102', 'بسمة', null), ('103', 'منى', null), ('104', 'كريم', null)) x(code, name, email);
+  from (values ('101', 'أحمد', 'emp@test'), ('102', 'بسمة', null), ('103', 'منى', null), ('104', 'كريم', null), ('105', 'هاني', null)) x(code, name, email);
+update public.hr_employees set active = false where code = '105';
 
 -- every account is an employee (0092): emp@test links to أحمد by e-mail; the admin becomes a 5th employee
 -- without a fingerprint, like the real site, so he too is «مش على البصمة», never absent.
@@ -42,6 +44,8 @@ select 'E2E-SN', e.code, w.day + t.at, 'device'
    and not (e.code = '103' and w.n = 7 and t.at = '08:58');
 insert into public.hr_punches (device_sn, device_user_id, punched_at, source)
 select 'E2E-SN', '103', w.day + time '10:30', 'device' from w where w.n = 7;   -- منى: 90 min late once
+insert into public.hr_punches (device_sn, device_user_id, punched_at, source)
+select 'E2E-SN', '105', w.day + t.at, 'device' from w, (values (time '08:58'), (time '17:03')) t(at) where w.n = 1;   -- هاني: once
 
 -- the dates the browser test reads back (psql, not through the site)
 create schema e2e;

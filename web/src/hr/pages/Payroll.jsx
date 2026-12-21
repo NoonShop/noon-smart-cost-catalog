@@ -81,6 +81,12 @@ export default function Payroll({ me, ctx, reload }) {
         </table>
         {lines.length === 0 && <div className="empty">مفيش موظفين</div>}
       </div>
+      {lines.filter((l) => l.cut > 0 || l.loansShort > 0).map((l) => (
+        <div key={`cut-${l.employee_id}`} className="err">
+          {l.name}: {l.cut > 0 ? `الخصومات أكتر من المرتب، فالصافي وقف عند صفر وماتخصمش ${money(l.cut)} ج.م. ` : ''}
+          {l.loansShort > 0 ? `قسط السلفة ماتخصمش منه ${money(l.loansShort)} ج.م: أجّل القسط من صفحة الموظف ← المرتب عشان باقي السلفة يفضل صح.` : ''}
+        </div>
+      ))}
       <div className="muted small">الأوفرتايم والعمولات والجزاءات اليدوية بتتضاف من صفحة الموظف ← تبويب المرتب. دوس على أي موظف عشان تشوف تفاصيله.</div>
     </div>
   );
