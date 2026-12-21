@@ -1745,6 +1745,17 @@ export const monitor = {
     return delay(null)
   },
   screenshots: (e) => delay(mon.shots.filter((s) => !e || s.employee_id === Number(e))),
+  /** «جهازي» (0099): Osama's own days, built from the attendance mock (employee 1) */
+  me: async (from, to) => {
+    if (ls.getItem('mockNotFollowed')) return delay({ followed: false })
+    const rows = (await monitor.attendance(from, to)).filter((r) => r.employee_id === 1)
+    return delay({ followed: true, consent_at: '2026-12-01', from, to,
+      shift: { start: workHours.start, end: workHours.end, days: workHours.days, hr: false },
+      collects: { screenshots_per_hour: 6, screenshots_outside_hours: false, screenshot_blur: false, track_titles: true, screenshot_keep_days: 90, break_button: true, ask_away: true },
+      devices: [{ hostname: 'DESKTOP-OSAMA', version: '1.0.3', last_seen: new Date().toISOString() }],
+      days: rows.map((r) => ({ day: r.day, work_day: r.work_day, off: r.off, punch: r.punch, first: r.first, last: r.last, work: r.work, idle: r.idle, break: r.break, away: r.away, locked: r.locked })),
+      periods: mon.periods.map((p) => ({ kind: p.kind, label: p.label, source: p.source, from: p.from, to: p.to, auto_ended: false, minutes: p.minutes, rejected: !!p.rejected, reviewed: !!p.reviewed_by })) })
+  },
   attendance: (from, to) => {
     const out = []
     for (let d = new Date(`${from}T12:00:00Z`); d <= new Date(`${to}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 1)) {

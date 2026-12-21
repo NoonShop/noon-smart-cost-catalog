@@ -110,6 +110,14 @@ with sync_playwright() as pw:
     check(p.locator("td.mono:has-text('08:56 – 17:04')").count() >= 1, "punch in and out")
     check(p.locator("td.mono .badge-warn[title*='بعد البصمة']").count() >= 1, "PC an hour after the punch is flagged")
 
+    # «جهازي»: my own days, what is collected, my breaks — and nothing about the others
+    p.goto(URL + "#/my-pc"); p.wait_for_selector(".my-pc-days tbody tr")
+    check(p.locator(".my-pc-days tbody tr").count() == 14, "two weeks by default")
+    check(p.locator(".my-pc-collects li").count() >= 4, "what is collected, in words")
+    check("suspicious" not in p.content() and "مشبوه" not in p.inner_text(".my-pc"), "no suspicious minutes on my page")
+    p.click(".chip:has-text('آخر 7 يوم')"); p.wait_for_function("document.querySelectorAll('.my-pc-days tbody tr').length === 7")
+    p.screenshot(path=f"{OUT}/m16_my_pc.png", full_page=True)
+
     # البرامج
     p.goto(URL + "#/monitor/apps"); p.wait_for_selector(".mon-bar")
     p.screenshot(path=f"{OUT}/m05_apps.png", full_page=True)

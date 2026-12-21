@@ -1,6 +1,6 @@
 // شؤون الموظفين جوه الموقع: كل الصفحات تحت #/hr/...
 // اللي معاه صلاحية hr_manage بيشوف كل الصفحات، والموظف المربوط بحسابه بيشوف صفحته وحضوره ومرتبه ويقدّم طلبات.
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { loadContext } from './lib/data.js';
 import { Toaster, Loading, ErrorBox } from './components/ui.jsx';
 import EmpHome from './pages/EmpHome.jsx';
@@ -17,10 +17,11 @@ import Shifts from './pages/Shifts.jsx';
 import Rules from './pages/Rules.jsx';
 import Devices from './pages/Devices.jsx';
 import './hr.css';
+const MyPc = lazy(() => import('../pages/MyPc.jsx'));   // «جهازي» (رقيب)
 
 const HR_TABS = [['', 'الرئيسية'], ['attendance', 'الحضور'], ['requests', 'الطلبات'], ['employees', 'الموظفين'],
   ['payroll', 'المرتبات', 'payroll'], ['shifts', 'الورديات'], ['rules', 'القواعد'], ['devices', 'أجهزة البصمة']];
-const ME_TABS = [['me', 'صفحتي'], ['my-attendance', 'حضوري'], ['request', 'طلب جديد'], ['my-pay', 'مرتبي']];
+const ME_TABS = [['me', 'صفحتي'], ['my-attendance', 'حضوري'], ['my-pc', 'جهازي'], ['request', 'طلب جديد'], ['my-pay', 'مرتبي']];
 
 export default function HrApp({ param = '', query = '', profile }) {
   const [ctx, setCtx] = useState(null);
@@ -47,12 +48,13 @@ export default function HrApp({ param = '', query = '', profile }) {
   const base = { ctx, reload, isHr, query: q, param: sub || null };
 
   let page = null;
-  const selfPage = ['me', 'my-attendance', 'my-pay'].includes(route) || (route === 'request' && !sub);
+  const selfPage = ['me', 'my-attendance', 'my-pay', 'my-pc'].includes(route) || (route === 'request' && !sub);
   if (selfPage && !myEmp) {
     page = <div className="page"><div className="card"><h2>حسابك مش مربوط بموظف</h2><div className="muted">عشان تشوف حضورك ومرتبك، اربط حسابك بسجلك من صفحة «الموظفين».</div></div></div>;
   } else if (route === 'me') page = <EmpHome {...base} me={myEmp} />;
   else if (route === 'my-attendance') page = <MyAttendance {...base} me={myEmp} />;
   else if (route === 'my-pay') page = <MyPay {...base} me={myEmp} />;
+  else if (route === 'my-pc') page = <Suspense fallback={<Loading />}><MyPc /></Suspense>;
   else if (route === 'request') page = <NewRequest {...base} me={myEmp} />;
   else if (!isHr) page = <EmpHome {...base} me={myEmp} />;
   else if (route === '') page = <HrDashboard {...base} me={actor} />;
