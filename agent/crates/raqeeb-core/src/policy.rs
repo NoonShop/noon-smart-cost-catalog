@@ -30,6 +30,9 @@ pub struct Settings {
     /// ask «كنت فين؟» after this much work time without input
     pub ask_away: bool,
     pub ask_away_minutes: u32,
+    /// «YYYY-MM-DD» days that are not work days for this PC's person: official holidays and approved leaves
+    /// (server 0098). A shift is off when the day it started on is here.
+    pub off_days: Vec<String>,
 }
 
 impl Default for Settings {
@@ -53,6 +56,7 @@ impl Default for Settings {
             break_max_minutes: 60,
             ask_away: true,
             ask_away_minutes: 10,
+            off_days: Vec::new(),
         }
     }
 }
@@ -85,14 +89,24 @@ impl Settings {
         let minute = local.hour() * 60 + local.minute();
         let today = local.weekday().num_days_from_sunday();
         let yesterday = (today + 6) % 7;
+        let on =
+            |days_back: i64, dow: u32| self.work_days.contains(&dow) && !self.is_off_day(local.date() - chrono::Duration::days(days_back));
         if start == end {
-            return self.work_days.contains(&today);
+            return on(0, today);
         }
         if start < end {
-            self.work_days.contains(&today) && minute >= start && minute < end
+            on(0, today) && minute >= start && minute < end
         } else {
-            (self.work_days.contains(&today) && minute >= start) || (self.work_days.contains(&yesterday) && minute < end)
+            (minute >= start && on(0, today)) || (minute < end && on(1, yesterday))
         }
+    }
+
+    fn is_off_day(&self, day: chrono::NaiveDate) -> bool {
+        if self.off_days.is_empty() {
+            return false;
+        }
+        let key = day.format("%Y-%m-%d").to_string();
+        self.off_days.contains(&key)
     }
 
     pub fn screenshots_now(&self, local: NaiveDateTime) -> bool {
@@ -150,6 +164,27 @@ mod tests {
         assert!(s.is_work_time(at(2026, 12, 17, 23, 0))); // Thursday night
         assert!(s.is_work_time(at(2026, 12, 18, 5, 0))); // … into Friday morning
         assert!(!s.is_work_time(at(2026, 12, 18, 23, 0))); // Friday night: not a work day
+    }
+
+    #[test]
+    fn holidays_and_leaves_are_off() {
+        let s = Settings { off_days: vec!["2026-12-16".into()], ..Default::default() };
+        assert!(!s.is_work_time(at(2026, 12, 16, 11, 0))); // a Wednesday, but a holiday
+        assert!(s.is_work_time(at(2026, 12, 17, 11, 0)));
+        // a night shift that started on the day off is off after midnight too
+        let n = Settings {
+            work_start: "22:00".into(),
+            work_end: "06:00".into(),
+            work_days: vec![3, 4],
+            off_days: vec!["2026-12-16".into()],
+            ..Default::default()
+        };
+        assert!(!n.is_work_time(at(2026, 12, 16, 23, 0)));
+        assert!(!n.is_work_time(at(2026, 12, 17, 5, 0)));
+        assert!(n.is_work_time(at(2026, 12, 17, 23, 0)));
+        // an older server sends no off_days
+        let old = Settings::from_json(&serde_json::json!({ "work_days": [3] }));
+        assert!(old.off_days.is_empty() && old.is_work_time(at(2026, 12, 16, 11, 0)));
     }
 
     #[test]
