@@ -8,7 +8,7 @@ export const ITEM_STATUS = {
 export const OPEN = ['queue', 'todo', 'doing', 'hold', 'checking', 'waiting', 'review']
 export const SUBMITTED = ['checking', 'waiting', 'review']
 
-// how a finished item ended (0096) — counts in the KPI
+// how a finished item ended (0097) — counts in the KPI
 export const OUTCOME = {
   verified: ['اتأكد من نون', 'g'], unreviewed: ['اتقفل بدون مراجعة من نون', 'w'], approved: ['اعتمده المراجع', 'g'],
   improved: ['اتحسّن', 'g'], not_improved: ['ما اتحسّنش', 'r'], closed: ['اتقفل يدوي', ''],

@@ -326,7 +326,7 @@ export async function teamRulesRun() {
 export async function teamItemsReport(from, to) {
   return check(await sb.rpc('team_items_report', { p_from: from, p_to: to }))
 }
-// ------------------------------------------------------------------ the task cycle, the weekly sample, KPI (0096)
+// ------------------------------------------------------------------ the task cycle, the weekly sample, KPI (0097)
 /** a section's cycle: {term, review_days, wait_days, min_units, min_lift_pct, fill_mode, distribute} */
 export async function teamSectionCycleSave(id, cycle) {
   return check(await sb.rpc('team_section_cycle_save', { p_id: id, p: cycle }))

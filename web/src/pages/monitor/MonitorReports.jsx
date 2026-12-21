@@ -160,7 +160,7 @@ function TeamReport({ r, from, to, onEmployee }) {
     ex.run(format, {
       fileName: `monitor-report-${from}-${to}`, title: 'تقرير متابعة الأجهزة', rows, filters: [['من', from], ['إلى', to], ['عدد الموظفين', rows.length]],
       columns: [['الموظف', (x) => t(x.name)], ['القسم', (x) => t(x.group)], ['أيام الشغل', (x) => n(x.work_days)], ['حضر', (x) => n(x.present)],
-        ['غاب', (x) => n(x.absent)], ['أيام تأخير', (x) => n(x.late_days)], ['دقايق التأخير', (x) => n(x.late_minutes)],
+        ['غاب', (x) => n(x.absent)], ['إجازة', (x) => n(x.off_days || 0)], ['أيام تأخير', (x) => n(x.late_days)], ['دقايق التأخير', (x) => n(x.late_minutes)],
         ['ساعات الشغل', (x) => n(hours(x.work))], ['متوسط اليوم (ساعة)', (x) => n(hours(x.avg_day))], ['متوسط البداية', (x) => t(x.avg_start)],
         ['متوسط النهاية', (x) => t(x.avg_end)], ['النشاط %', (x) => n(x.activity)], ['خامل (ساعة)', (x) => n(hours(x.idle))],
         ['مقفول (ساعة)', (x) => n(hours(x.locked))], ['مشبوه (دقيقة)', (x) => n(x.suspicious)],
@@ -216,7 +216,7 @@ function TeamReport({ r, from, to, onEmployee }) {
             {rows.map((x) => (
               <tr key={x.id} className="row-link" onClick={() => onEmployee(x.id)}>
                 <td><b>{x.name}</b><div className="muted small">{x.group || ''}</div></td>
-                <td>{x.present} / {x.work_days}</td>
+                <td>{x.present} / {x.work_days}{x.off_days ? <div className="muted small">إجازة {x.off_days}</div> : null}</td>
                 <td>{x.absent ? <span className="badge badge-bad">{x.absent}</span> : 0}</td>
                 <td>{x.late_days ? <span className="badge badge-warn">{x.late_days} · {dur(x.late_minutes)}</span> : 0}</td>
                 <td className="strong">{dur(x.work)}</td>
@@ -254,7 +254,7 @@ function Meter({ v }) {
 function EmployeeReport({ r, from, to, onBack }) {
   const e = r.employees[0]
   const ex = useExport()
-  const STATUS = (d) => (d.absent ? ['غياب', 'bad'] : !d.work_day ? ['إجازة', 'muted'] : !d.first ? ['—', 'muted'] : d.late > 15 ? [`متأخر ${dur(d.late)}`, 'warn'] : ['حاضر', 'ok'])
+  const STATUS = (d) => (d.absent ? ['غياب', 'bad'] : !d.work_day ? [d.off || 'إجازة', 'muted'] : !d.first ? ['—', 'muted'] : d.late > 15 ? [`متأخر ${dur(d.late)}`, 'warn'] : ['حاضر', 'ok'])
   function exportAs(format) {
     ex.run(format, {
       fileName: `monitor-${e.name}-${from}-${to}`, title: `تقرير ${e.name}`, rows: r.detail, filters: [['الموظف', e.name], ['من', from], ['إلى', to]],

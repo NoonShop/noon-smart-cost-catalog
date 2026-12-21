@@ -757,7 +757,7 @@ with sync_playwright() as pw:
     p.click(".page-tabs button:has-text('المتابعة')"); p.wait_for_selector(".board-table tbody tr")
     assert p.locator(".board-table tbody tr").count() == 12
     wait_text(p, ".board-table thead", "فترة انتظار")
-    # 0096: a long task waits for the sales, a bounced one says Noon did not change
+    # 0097: a long task waits for the sales, a bounced one says Noon did not change
     p.click(".page-tabs button:has-text('شغلي')"); p.wait_for_selector(".sec-tile")
     p.click(".sec-tile:has-text('تعديل المحتوى')")
     p.locator(".item-card:has-text('N81005X') .badge:has-text('نون ما اتغيّرش')").wait_for()
@@ -827,6 +827,11 @@ with sync_playwright() as pw:
     sc.locator(".badge:has-text('بيعمل بنوده لوحده')").wait_for()
     assert p.locator(".section-card:has-text('الإعلانات') label:has-text('يعمل بنوده لوحده')").count() == 0, "no auto-create for human sections"
     p.screenshot(path=f"{OUT}/52_settings_sections.png", full_page=True)
+    # official holidays: read here, kept in HR (0096)
+    hc = p.locator(".holidays-card"); hc.locator("text=عيد الميلاد").wait_for()
+    assert hc.locator("text=شم النسيم").count() == 0, "past holidays hidden"
+    assert hc.locator("a[href='#/hr/rules']").count() == 1, "points to HR"
+    p.screenshot(path=f"{OUT}/53_settings_leaves.png", full_page=True)
     p.goto(URL + "#/team/tasks")
     # Team tasks (admin): today, send a task, work it, review, hold, product link
     p.goto(URL + "#/team/tasks?view=inbox"); p.wait_for_selector(".task-card")

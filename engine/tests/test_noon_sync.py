@@ -354,7 +354,7 @@ def test_content_image_picks_visible_lowest_sort():
 
 
 def test_content_print_changes_only_with_the_content():
-    """0096: the fingerprint follows the title, attributes and pictures, not Noon's review status."""
+    """0097: the fingerprint follows the title, attributes and pictures, not Noon's review status."""
     from noon_catalog.noon_sync import content_print
     base = {"attributes": {"product_title": {"values": [{"value": "Hair dryer 2000W"}]}, "brand": {"values": [{"value": "x"}]}},
             "images": [{"url": "https://f.nooncdn.com/p/1.jpg", "sort": 1}, {"url": "https://f.nooncdn.com/p/2.jpg", "sort": 2,
@@ -371,7 +371,7 @@ def test_content_print_changes_only_with_the_content():
 
 
 def test_listing_writes_content_prints(dsn):
-    """Content read during the check is fingerprinted (0096); the same content read again stays one row."""
+    """Content read during the check is fingerprinted (0097); the same content read again stays one row."""
     with psycopg.connect(dsn, autocommit=True) as conn:
         conn.execute("select public.import_noon_catalog('excel', 'p.xlsx', null, '{}', %s::jsonb)",
                      (json.dumps([{"sku": "NEW1", "partner_sku": "P-NEW"}]),))

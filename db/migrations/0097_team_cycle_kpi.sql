@@ -1,5 +1,5 @@
 -- =====================================================================
--- Noon Smart Cost Catalog — 0096: the team's task cycle, follow-up and KPI (2026-12-21)
+-- Noon Smart Cost Catalog — 0097: the team's task cycle, follow-up and KPI (2026-12-21)
 --
 -- The plan «دورة مهام الفريق والمتابعة والـ KPI», with the owner's decisions:
 --   1. Who gets what
@@ -1179,6 +1179,7 @@ create or replace function app_private.team_daily(p_force boolean default false)
 returns jsonb language plpgsql volatile security definer set search_path = public, app_private as $$
 declare v_today date := app_private.cairo_today(); v_created int; v_assigned int; v_sample int; v_frozen int;
 begin
+  perform app_private.team_leave_sync();   -- 0096: every tick, a leave that starts, ends or gets approved shows at once
   if not p_force and coalesce((select value #>> '{}' from public.app_settings where key = 'team_daily_last'), '') = v_today::text then
     return null;
   end if;

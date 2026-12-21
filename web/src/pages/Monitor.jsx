@@ -157,7 +157,7 @@ function Day({ employeeId, day, access }) {
         </div>
       </div>
       <p className="muted small">
-        {dayLabel(day)} · المواعيد {data.shift?.start}–{data.shift?.end}{data.shift?.work_day ? '' : ' · يوم إجازة'}
+        {dayLabel(day)} · المواعيد {data.shift?.start}–{data.shift?.end}{data.shift?.work_day ? '' : ` · ${data.shift?.off || 'يوم إجازة'}`}
       </p>
       {alerts.data?.length > 0 && (
         <Suspense fallback={null}>
@@ -364,10 +364,11 @@ function Attendance({ from: f0, to: t0 }) {
   const people = useMemo(() => {
     const m = new Map()
     for (const r of data || []) {
-      const p = m.get(r.employee_id) || { id: r.employee_id, name: r.name, group: r.group, days: 0, present: 0, absent: 0, late: 0, lateDays: 0, work: 0, idle: 0, suspicious: 0, act: [] }
+      const p = m.get(r.employee_id) || { id: r.employee_id, name: r.name, group: r.group, days: 0, present: 0, absent: 0, off: 0, late: 0, lateDays: 0, work: 0, idle: 0, suspicious: 0, act: [] }
       if (r.work_day) p.days++
       if (r.first) p.present++
       if (r.absent) p.absent++
+      if (r.off) p.off++
       if (r.late > 15) { p.lateDays++; p.late += r.late }
       p.work += r.work || 0; p.idle += r.idle || 0; p.suspicious += r.suspicious || 0
       if (r.activity !== null && r.activity !== undefined) p.act.push(r.activity)
@@ -390,11 +391,11 @@ function Attendance({ from: f0, to: t0 }) {
   return (
     <>
       <RangePicker from={from} to={to} onChange={nav} extra={extra} />
-      <p className="muted small">التأخير = أول نشاط بعد بداية المواعيد (أكتر من 15 دقيقة بيتحسب يوم تأخير). الغياب = يوم شغل مفيش فيه أي نشاط.</p>
+      <p className="muted small">التأخير = أول نشاط بعد بداية المواعيد (أكتر من 15 دقيقة بيتحسب يوم تأخير). الغياب = يوم شغل مفيش فيه أي نشاط. الإجازات الرسمية والإجازات المتوافق عليها في «شؤون الموظفين» مش بتتحسب غياب.</p>
       {error ? <ErrorBox error={error} onRetry={reload} /> : loading && !data ? <Loading /> : !data.length ? <Empty>مفيش بيانات.</Empty> : view === 'people' ? (
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>الموظف</th><th>القسم</th><th>حضر</th><th>غاب</th><th>اتأخر</th><th>وقت الشغل</th><th>متوسط اليوم</th><th>النشاط</th><th>خامل</th><th>مشبوه</th></tr></thead>
+            <thead><tr><th>الموظف</th><th>القسم</th><th>حضر</th><th>غاب</th><th>إجازة</th><th>اتأخر</th><th>وقت الشغل</th><th>متوسط اليوم</th><th>النشاط</th><th>خامل</th><th>مشبوه</th></tr></thead>
             <tbody>
               {people.map((p) => (
                 <tr key={p.id} className="row-link" onClick={() => go(`monitor/day/${p.id}?d=${to}`)}>
@@ -402,6 +403,7 @@ function Attendance({ from: f0, to: t0 }) {
                   <td className="muted">{p.group || '—'}</td>
                   <td>{p.present} / {p.days}</td>
                   <td>{p.absent ? <span className="badge badge-bad">{p.absent}</span> : 0}</td>
+                  <td>{p.off ? <span className="badge badge-muted">{p.off}</span> : 0}</td>
                   <td>{p.lateDays ? <span className="badge badge-warn">{p.lateDays} يوم · {dur(p.late)}</span> : 0}</td>
                   <td className="strong">{dur(p.work)}</td>
                   <td>{dur(p.present ? p.work / p.present : 0)}</td>
@@ -422,7 +424,7 @@ function Attendance({ from: f0, to: t0 }) {
                 <tr key={`${r.employee_id}-${r.day}`} className="row-link" onClick={() => go(`monitor/day/${r.employee_id}?d=${r.day}`)}>
                   <td>{dayShortLabel(r.day)}</td>
                   <td className="strong">{r.name}</td>
-                  <td>{r.absent ? <span className="badge badge-bad">غياب</span> : !r.work_day ? <span className="badge badge-muted">إجازة</span>
+                  <td>{r.absent ? <span className="badge badge-bad">غياب</span> : !r.work_day ? <span className="badge badge-muted">{r.off || 'إجازة'}</span>
                     : !r.first ? '—' : r.late > 15 ? <span className="badge badge-warn">متأخر {dur(r.late)}</span> : <span className="badge badge-ok">حاضر</span>}</td>
                   <td className="mono">{clock(r.first)}</td>
                   <td className="mono">{clock(r.last)}</td>

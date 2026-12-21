@@ -27,6 +27,7 @@ export default function TeamSections() {
       {msg && <Notice tone={msg.ok ? 'ok' : 'bad'}>{msg.text}</Notice>}
 
       <WorkHours manager={m} onDone={(t) => setMsg({ ok: true, text: t })} onFail={fail} />
+      <Holidays />
 
       <section className="card">
         <h3>الفريق</h3>
@@ -43,7 +44,7 @@ export default function TeamSections() {
             </label>
           ))}
         </div>
-        <p className="muted small">اللي في إجازة (أو عنده إجازة أو مأمورية معتمدة في شؤون الموظفين) التوزيع الآلي بيتخطاه، وبنود المنتجات اللي هو صاحبها تروح لزميله في القسم مؤقتًا.</p>
+        <p className="muted small">اللي في إجازة التوزيع الآلي بيتخطاه، وبنود المنتجات اللي هو صاحبها تروح لزميله في القسم مؤقتًا. اللي ليه إجازة أو مأمورية متوافق عليها في «شؤون الموظفين» بيتعلّم هنا لوحده أول يوم فيها ويرجع لوحده لما تخلص.</p>
       </section>
 
       {d.sections.map((s) => (
@@ -128,7 +129,7 @@ function SectionCard({ s, team, manager, open, onToggle, onDone, onFail }) {
   )
 }
 
-// ---------------------------------------------------------------- the cycle (0096): short/long, Noon review days, waiting period, filling
+// ---------------------------------------------------------------- the cycle (0097): short/long, Noon review days, waiting period, filling
 function Cycle({ s, team, manager, onDone, onFail }) {
   const init = { term: s.term || 'short', review_days: s.review_days ?? '', wait_days: s.wait_days ?? 7, min_units: s.success?.min_units ?? 1,
     min_lift_pct: s.success?.min_lift_pct ?? 20, distribute: !!s.distribute, fill_mode: s.fill_mode || 'order' }
@@ -253,6 +254,34 @@ function WorkHours({ manager, onDone, onFail }) {
         {manager && v && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => setV(null)}>إلغاء</button>}
       </div>
       <p className="muted small">ساعات الشغل اللي بتتحسب بيها مدة كل بند والتنبيهات، وهي نفسها مواعيد الشغل في «متابعة الأجهزة» (الحضور والتأخير).</p>
+    </section>
+  )
+}
+
+// ---------------------------------------------------------------- الإجازات الرسمية
+const dayName = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+const fmtDay = (s) => dayName.format(new Date(`${s}T12:00:00`))
+const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10)
+
+// read here, kept in «شؤون الموظفين»: official holidays (القواعد) and approved leaves (الطلبات) — entered once
+function Holidays() {
+  const cal = useLoad(() => getWorkHours(), [])
+  if (cal.error) return <ErrorBox error={cal.error} onRetry={cal.reload} />
+  if (!cal.data) return <Loading />
+  const list = (cal.data.holidays || []).filter((h) => h.day >= today())
+  return (
+    <section className="card holidays-card">
+      <h3>الإجازات الرسمية والإجازات</h3>
+      {list.length ? (
+        <ul className="holiday-list">
+          {list.map((h) => <li key={h.day}><strong>{fmtDay(h.day)}</strong> <span>{h.name}</span></li>)}
+        </ul>
+      ) : <p className="muted">مفيش إجازات رسمية جاية متسجّلة.</p>}
+      <p className="muted small">
+        بتتسجّل في «شؤون الموظفين»: الإجازات الرسمية من <a href="#/hr/rules">القواعد</a>، وإجازات الموظفين من <a href="#/hr/requests">الطلبات</a>.
+        الإجازة الرسمية مش يوم شغل للكل (المهل والتنبيهات بتتخطاها و«متابعة الأجهزة» مش بتحسب فيها غياب)،
+        واللي إجازته اتوافق عليها بيبقى «في إجازة» في الفريق، و«متابعة الأجهزة» بتكتب نوع الإجازة مكان «غياب».
+      </p>
     </section>
   )
 }

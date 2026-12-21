@@ -9,15 +9,18 @@ export const slaHours = (type) => SLA_HOURS[type] || 8
 
 // the company's work calendar (database 0082, «مواعيد الشغل»), same as the server's deadlines; until it loads:
 // every day but Friday, 9:00–17:00 (local time)
-let CAL = { days: [0, 1, 2, 3, 4, 6], start: [9, 0], end: [17, 0] }
+let CAL = { days: [0, 1, 2, 3, 4, 6], start: [9, 0], end: [17, 0], holidays: new Set() }
 const hm = (t) => String(t).split(':').map(Number)
-/** called once the site has the company calendar ({days: [0 = Sunday …], start: 'HH:MM', end: 'HH:MM'}) */
+/** called once the site has the company calendar ({days: [0 = Sunday …], start: 'HH:MM', end: 'HH:MM',
+ *  holidays?: [{day: 'YYYY-MM-DD', name}]} — official holidays, 0084; left as they were when not given) */
 export function setWorkCalendar(w) {
   if (!w || !Array.isArray(w.days) || !w.days.length) return
-  CAL = { days: w.days.map(Number), start: hm(w.start), end: hm(w.end) }
+  const holidays = Array.isArray(w.holidays) ? new Set(w.holidays.map((h) => h.day)) : CAL.holidays
+  CAL = { days: w.days.map(Number), start: hm(w.start), end: hm(w.end), holidays }
 }
 export const workCalendar = () => CAL
-const isWorkDay = (d) => CAL.days.includes(d.getDay())
+const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const isWorkDay = (d) => CAL.days.includes(d.getDay()) && !CAL.holidays.has(dayKey(d))
 const atStart = (d) => d.setHours(CAL.start[0], CAL.start[1], 0, 0)
 const atEnd = (d) => d.setHours(CAL.end[0], CAL.end[1], 0, 0)
 export function addWorkHours(fromMs, hours) {

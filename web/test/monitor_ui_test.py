@@ -103,6 +103,9 @@ with sync_playwright() as pw:
     p.screenshot(path=f"{OUT}/m04_attendance.png", full_page=True)
     p.click(".chip:has-text('يوم بيوم')"); p.wait_for_selector(".badge:has-text('غياب')")
     p.click(".chip:has-text('آخر 30 يوم')"); p.wait_for_function("location.hash.includes('from=')")
+    p.wait_for_selector(".badge:has-text('إجازة رسمية: شم النسيم')")
+    check(p.locator(".badge:has-text('إجازة رسمية: شم النسيم')").count() == 6, "a holiday is off for everyone, not absence")
+    check(p.locator(".badge:has-text('إجازة سنوية')").count() >= 1, "a leave shows its kind")
 
     # البرامج
     p.goto(URL + "#/monitor/apps"); p.wait_for_selector(".mon-bar")
@@ -157,7 +160,8 @@ with sync_playwright() as pw:
     p.click(".chip:has-text('الإنجاز')")
     check("/ساعة" in p.locator(".mon-report-table tbody tr").first.inner_text(), "output per work hour, best first")
     check(p.locator(".mon-chart-col").count() == 16, "one bar per day")
-    check(p.locator(".mon-chart-col.off").count() == 2, "Fridays faded")
+    off = p.locator(".mon-chart-col.off").count()
+    check(off in (2, 3), f"Fridays (and the mock holiday when it falls in the range) faded: {off}")
     p.locator(".mon-chart-col").nth(3).hover()
     check("شغل" in p.inner_text(".mon-chart .mon-tl-hover"), "chart hover readout")
     check(p.locator("td:has-text('المخزن')").count() >= 1, "groups table")

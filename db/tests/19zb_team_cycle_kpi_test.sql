@@ -1,5 +1,5 @@
 -- =====================================================================
--- Tests for 0096: the task cycle (owner, section fill, short / long), the Noon change check, the weekly sample, KPI.
+-- Tests for 0097: the task cycle (owner, section fill, short / long), the Noon change check, the weekly sample, KPI.
 -- Users: admin a1 (manager), editors e1 / e2 (work), viewer f1.
 -- =====================================================================
 \set ON_ERROR_STOP 1

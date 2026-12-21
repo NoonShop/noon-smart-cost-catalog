@@ -114,7 +114,7 @@
 .param-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .4rem; }
 .param-form label { display: flex; flex-direction: column; gap: .15rem; }
 .param-form input { width: 6rem; }
-/* 0096: the waiting period and how an item ended */
+/* 0097: the waiting period and how an item ended */
 .task-st.st-waiting { background: #eef0fb; color: #3a4aa6; }
 .badge.outcome-g { background: var(--ok-bg); color: var(--ok); }
 .badge.outcome-w { background: #fbefd9; color: #8a5710; }
@@ -136,3 +136,9 @@
 .audit-list { display: flex; flex-direction: column; gap: .6rem; }
 .member-cap { display: inline-flex; gap: .3rem; align-items: center; }
 .member-cap input { width: 4.5rem; }
+
+/* Settings → الإجازات الرسمية (0084) */
+.holiday-list { list-style: none; padding: 0; margin: 0 0 .6rem; display: flex; flex-direction: column; gap: .35rem; }
+.holiday-list li { display: flex; align-items: center; gap: .8rem; padding: .35rem 0; border-bottom: 1px solid var(--line); }
+.holiday-list li strong { min-width: 13rem; }
+.holiday-list li span { flex: 1; }

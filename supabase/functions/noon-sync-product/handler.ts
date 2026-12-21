@@ -6,7 +6,7 @@ export interface Deps {
   getProfile(userId: string): Promise<{ role: string; active: boolean; full_name?: string | null; permissions?: string[] | null } | null>;
   /** The product (case-insensitive SKU) with its Partner SKU, or null. */
   findProduct(sku: string): Promise<{ sku: string; partner_sku: string | null } | null>;
-  /** Did this person just submit a content / images task on this product (waiting for Noon to be read again)? (0096) */
+  /** Did this person just submit a content / images task on this product (waiting for Noon to be read again)? (0097) */
   submittedTask?(userId: string, sku: string): Promise<boolean>;
   /** This product's update running, or asked for in the last few minutes? */
   busy(sku: string): Promise<boolean>;

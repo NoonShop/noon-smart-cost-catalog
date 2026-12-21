@@ -1,4 +1,4 @@
-// لوحتي (every employee) and لوحة المدير (managers) — 0096.
+// لوحتي (every employee) and لوحة المدير (managers) — 0097.
 // The KPI measures work to see where help is needed; it is not tied to pay or deductions.
 // Attendance numbers are read from HR (شؤون الموظفين), never kept twice.
 import { Fragment, useState } from 'react'

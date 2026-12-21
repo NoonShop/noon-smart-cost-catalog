@@ -304,7 +304,7 @@ TITLE_KEYS = ("product_title", "title", "name", "product_name", "title_en")
 
 
 def content_print(c: Any) -> dict[str, Any] | None:
-    """A fingerprint of the product's content on Noon (0096): the attributes (title, description, every value) and the
+    """A fingerprint of the product's content on Noon (0097): the attributes (title, description, every value) and the
     pictures (url, order, hidden or not). Noon's review status, QC and errors are left out, so the print changes only
     when somebody edits the product. A submitted content / images task whose print didn't change goes back."""
     if not isinstance(c, dict) or not (c.get("attributes") or c.get("images")):
@@ -377,7 +377,7 @@ def check_listings(client, store: "NoonStore", run: int, day: dt.date, sleep: Ca
     Results are saved every SAVE_EVERY products; if the time runs out, the next run starts with what was left.
     Partner SKUs with "/" (Noon's Offer API answers 404 to them in any form): active or not from Noon's Pricing API
     and stock from the FBN report, i.e. Noon's two reasons "Inactive SKU" / "Stock Issues"."""
-    # submitted content / images tasks waiting for Noon's content to be read again (0096): first, content read even if live
+    # submitted content / images tasks waiting for Noon's content to be read again (0097): first, content read even if live
     wanted = store.print_wanted()
     pairs = store.conn.execute("""
         with site as (
@@ -663,11 +663,11 @@ class NoonStore:
         return row[0] if row else None
 
     def print_wanted(self) -> set[str]:
-        """Partner SKUs whose content must be read this run (submitted content / images tasks, 0096)."""
+        """Partner SKUs whose content must be read this run (submitted content / images tasks, 0097)."""
         try:
             with self.conn.transaction():
                 rows = self.conn.execute("select partner_sku from public.team_print_wanted()").fetchall()
-        except Exception:  # an older database without 0096: nothing extra to read
+        except Exception:  # an older database without 0097: nothing extra to read
             return set()
         return {str(r[0]).strip().upper() for r in rows if r[0]}
 
