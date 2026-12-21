@@ -1,14 +1,21 @@
 name: Apply database migration
 
-# Applies ONE migration file from db/migrations to the live database (Supabase), in a single transaction.
-# By hand only: Actions → Apply database migration → Run workflow → the file name, e.g. 0031_shared_barcode_split.sql
-# It runs only after all database tests pass on a throwaway database.
+# Applies migration files from db/migrations to the live database, each in a single transaction,
+# only after all database tests pass on a throwaway database.
+#   * On every push to main that touches db/migrations: applies, in order, every file the database hasn't had yet
+#     (kept in app_private.applied_migrations). Nobody has to run anything by hand.
+#   * By hand (Actions → Apply database migration → Run workflow): leave «file» empty to do the same,
+#     or give one file name to apply just that one again.
 on:
+  push:
+    branches: [main]
+    paths: ["db/migrations/**", ".github/workflows/db-migrate.yml"]
   workflow_dispatch:
     inputs:
       file:
-        description: "Migration file name in db/migrations (e.g. 0031_shared_barcode_split.sql)"
-        required: true
+        description: "Leave empty = apply every new migration. Or one file name in db/migrations (e.g. 0031_shared_barcode_split.sql)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -52,12 +59,37 @@ jobs:
           user: ${{ secrets.SERVER_USER }}
           ssh-key: ${{ secrets.SERVER_SSH_KEY }}
           known-hosts: ${{ secrets.SERVER_KNOWN_HOSTS }}
-      - name: Check the file
+      - name: Remember which migrations the database has
         run: |
-          if ! [[ "$FILE" =~ ^[0-9]{4}_[a-z0-9_]+\.sql$ ]] || [ ! -f "db/migrations/$FILE" ]; then
-            echo "::error::No migration named '$FILE' in db/migrations"; exit 1
+          BOOT=$(cd db/migrations && ls -1 [0-9][0-9][0-9][0-9]_*.sql | awk '$0 <= "0092~"' | tr '\n' ' ')
+          psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 --single-transaction -v BOOT="$BOOT" <<'SQL'
+          create table if not exists app_private.applied_migrations (file text primary key, applied_at timestamptz not null default now());
+          select count(*) = 0 as fresh from app_private.applied_migrations \gset
+          \if :fresh
+            -- first time only: everything up to 0092 is already in (HR teams exist); 0091, 0093 and 0094 are checked one by one
+            insert into app_private.applied_migrations (file) select f from unnest(string_to_array(btrim(:'BOOT'), ' ')) f where f <> '';
+            delete from app_private.applied_migrations where file = '0091_campaign_rule.sql' and to_regprocedure('public.campaign_rule()') is null;
+            insert into app_private.applied_migrations (file) select '0093_buyers_link_employees.sql' where to_regprocedure('public.link_buyer(bigint,uuid)') is not null;
+            insert into app_private.applied_migrations (file) select '0094_hr_deductions.sql'
+              where exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'hr_settings' and column_name = 'deductions');
+          \endif
+          SQL
+      - name: Apply
+        run: |
+          set -euo pipefail
+          if [ -n "${FILE:-}" ]; then
+            if ! [[ "$FILE" =~ ^[0-9]{4}_[a-z0-9_]+\.sql$ ]] || [ ! -f "db/migrations/$FILE" ]; then
+              echo "::error::No migration named '$FILE' in db/migrations"; exit 1
+            fi
+            todo="$FILE"
+          else
+            have=$(psql "$DATABASE_URL" -X -A -t -c "select file from app_private.applied_migrations")
+            todo=$(cd db/migrations && ls -1 [0-9][0-9][0-9][0-9]_*.sql | sort | grep -vxF -f <(printf '%s\n' "$have") || true)
           fi
-      - name: Apply (one transaction)
-        run: |
-          psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 --single-transaction -f "db/migrations/$FILE"
-          echo "# ✅ اتطبّق على قاعدة البيانات: $FILE" >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$todo" ]; then echo "# مفيش تحديثات جديدة لقاعدة البيانات" >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          for f in $todo; do
+            echo "→ $f"
+            { cat "db/migrations/$f"; printf "\ninsert into app_private.applied_migrations (file) values ('%s') on conflict (file) do update set applied_at = now();\n" "$f"; } \
+              | psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 --single-transaction
+            echo "# ✅ اتطبّق على قاعدة البيانات: $f" >> "$GITHUB_STEP_SUMMARY"
+          done
