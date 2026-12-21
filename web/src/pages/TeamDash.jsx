@@ -74,7 +74,7 @@ export function MyBoard() {
             <Stat label="غياب" value={m.hr.absent} tone={m.hr.absent ? 'bad' : undefined} />
             <Stat label="تأخير" value={m.hr.late} tone={m.hr.late ? 'warn' : undefined} />
           </div>
-        ) : <p className="muted">مش مربوط بملف في شؤون الموظفين — الحضور مش داخل في المؤشر.</p>}
+        ) : <p className="muted">مفيش بصمة مسجّلة ليك في شؤون الموظفين — الحضور مش داخل في المؤشر لحد أول بصمة.</p>}
         <button type="button" className="btn btn-sm" onClick={() => go('hr/request')}>اطلب إجازة أو إذن</button>
       </section>
 
