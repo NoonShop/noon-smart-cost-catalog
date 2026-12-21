@@ -1,39 +1,16 @@
 -- =====================================================================
--- Noon Smart Cost Catalog — 0084: official holidays and leaves, for the team and «رقيب» (2026-12-19)
+-- Noon Smart Cost Catalog — 0096: the team and «رقيب» follow شؤون الموظفين's holidays and leaves (2026-12-21)
 --
---   * public.company_holidays (day, name): an official holiday is not a work day anywhere — the team's deadlines,
---     reminders and reports skip it, monitoring does not count it as absence, late or «offline in work hours».
---   * public.team_leaves (person, from–to, kind): a person on leave is «في إجازة» for the team (auto-assign skips them;
---     the flag comes back off by itself when the leave ends, unless a manager set it by hand) and monitoring shows the
---     day as «إجازة سنوية / مرضي …» instead of «غياب».
---   * Managers (team_manage or monitor_manage) add and remove them; everyone on the team reads the holidays (they draw
---     the deadlines); a person sees their own leaves, managers see all.
+--   * An official holiday (public.hr_holidays, «القواعد» in HR) is not a work day anywhere: the team's deadlines and
+--     reminders skip it, monitoring counts no absence, lateness or «offline in work hours» on it.
+--   * An approved leave (public.hr_requests: annual, casual, sick, unpaid, mission) of an employee with a site account:
+--     the person is «في إجازة» for the team on those days (set and cleared by itself; a hand-set flag is left alone)
+--     and monitoring shows «إجازة سنوية / مرضي …» instead of «غياب».
+--   Nothing is entered twice: HR keeps them, this reads them. No new tables.
 -- =====================================================================
 
-create table public.company_holidays (
-  day        date primary key,
-  name       text not null check (length(btrim(name)) between 2 and 60),
-  created_by uuid references public.profiles (id) on delete set null,
-  created_at timestamptz not null default now()
-);
-alter table public.company_holidays enable row level security;
-
-create table public.team_leaves (
-  id         bigint generated always as identity primary key,
-  user_id    uuid not null references public.profiles (id) on delete cascade,
-  from_day   date not null,
-  to_day     date not null,
-  kind       text not null check (kind in ('annual', 'sick', 'casual', 'unpaid', 'mission', 'other')),
-  note       text check (length(note) <= 300),
-  created_by uuid references public.profiles (id) on delete set null,
-  created_at timestamptz not null default now(),
-  check (to_day >= from_day and to_day - from_day <= 366)
-);
-create index on public.team_leaves (user_id, from_day);
-alter table public.team_leaves enable row level security;
-
 -- the team's «في إجازة» was set by a leave (cleared by itself when it ends) — not by a manager's hand
-alter table public.profiles add column team_away_leave boolean not null default false;
+alter table public.profiles add column if not exists team_away_leave boolean not null default false;
 
 create function app_private.leave_label(p_kind text)
 returns text language sql immutable set search_path = '' as $$
@@ -42,18 +19,11 @@ returns text language sql immutable set search_path = '' as $$
 $$;
 revoke all on function app_private.leave_label(text) from public, anon, authenticated;
 
-create function app_private.can_manage_days(p uuid)
-returns boolean language sql stable security definer set search_path = public, app_private as $$
-  select coalesce(auth.role(), '') = 'service_role' and p is null
-      or app_private.team_can(p, 'team_manage') or app_private.team_can(p, 'monitor_manage')
-$$;
-revoke all on function app_private.can_manage_days(uuid) from public, anon, authenticated;
-
--- ---------- the calendar skips holidays ----------
+-- ---------- the calendar skips HR's official holidays ----------
 create or replace function app_private.work_day(p_day date)
 returns boolean language sql stable security definer set search_path = '' as $$
   select (app_private.work_hours()->'days') @> to_jsonb(extract(dow from p_day)::int)
-     and not exists (select 1 from public.company_holidays h where h.day = p_day)
+     and not exists (select 1 from public.hr_holidays h where h.day = p_day)
 $$;
 
 create or replace function app_private.add_work_hours(p_from timestamptz, p_hours numeric)
@@ -85,7 +55,7 @@ returns bigint language sql stable security definer set search_path = '' as $$
    where p_from is not null and p_to > p_from and app_private.work_day(x.d)
 $$;
 
--- for the site: the calendar with the holidays around now (the deadlines are drawn with them)
+-- for the site: the calendar with the holidays around now (the team's deadlines are drawn with them)
 create or replace function public.work_hours()
 returns jsonb language plpgsql stable security definer set search_path = public, app_private as $$
 begin
@@ -93,30 +63,17 @@ begin
     raise exception 'غير مصرح' using errcode = '42501';
   end if;
   return app_private.work_hours() || jsonb_build_object('holidays', coalesce((
-    select jsonb_agg(jsonb_build_object('day', h.day, 'name', h.name) order by h.day) from public.company_holidays h
+    select jsonb_agg(jsonb_build_object('day', h.day, 'name', h.name) order by h.day) from public.hr_holidays h
      where h.day between (now() at time zone 'Africa/Cairo')::date - 400 and (now() at time zone 'Africa/Cairo')::date + 400), '[]'));
 end $$;
 
-create function public.holiday_set(p_day date, p_name text)
-returns void language plpgsql security definer set search_path = public, app_private as $$
-declare v_me uuid := auth.uid();
-begin
-  if not app_private.can_manage_days(v_me) then raise exception 'ليس لديك صلاحية لهذه العملية' using errcode = '42501'; end if;
-  if p_day is null then raise exception 'اختار اليوم' using errcode = '22023'; end if;
-  if nullif(btrim(coalesce(p_name, '')), '') is null then
-    delete from public.company_holidays where day = p_day;
-  else
-    insert into public.company_holidays (day, name, created_by) values (p_day, btrim(p_name), v_me)
-    on conflict (day) do update set name = excluded.name;
-  end if;
-end $$;
-revoke all on function public.holiday_set(date, text) from public, anon;
-grant execute on function public.holiday_set(date, text) to authenticated, service_role;
-
--- ---------- leaves ----------
+-- ---------- approved leaves (whole days) of a site account ----------
 create function app_private.leave_on(p_user uuid, p_day date)
 returns text language sql stable security definer set search_path = '' as $$
-  select l.kind from public.team_leaves l where l.user_id = p_user and p_day between l.from_day and l.to_day order by l.id limit 1
+  select r.type from public.hr_requests r join public.hr_employees e on e.id = r.employee_id
+   where e.profile_id = p_user and r.status = 'approved' and r.type in ('annual', 'casual', 'sick', 'unpaid', 'mission')
+     and p_day between r.start_date and r.end_date
+   order by r.created_at limit 1
 $$;
 revoke all on function app_private.leave_on(uuid, date) from public, anon, authenticated;
 
@@ -126,17 +83,17 @@ returns void language plpgsql security definer set search_path = '' as $$
 declare v_today date := (now() at time zone 'Africa/Cairo')::date;
 begin
   update public.profiles p set team_away = true, team_away_leave = true
-   where not p.team_away and exists (select 1 from public.team_leaves l where l.user_id = p.id and v_today between l.from_day and l.to_day);
+   where not p.team_away and app_private.leave_on(p.id, v_today) is not null;
   update public.profiles p set team_away = false, team_away_leave = false
-   where p.team_away_leave and not exists (select 1 from public.team_leaves l where l.user_id = p.id and v_today between l.from_day and l.to_day);
+   where p.team_away_leave and app_private.leave_on(p.id, v_today) is null;
 end $$;
 revoke all on function app_private.team_leave_sync() from public, anon, authenticated;
 
 create or replace function app_private.team_daily(p_force boolean default false)
-returns jsonb language plpgsql security definer set search_path = public, app_private as $$
+returns jsonb language plpgsql volatile security definer set search_path = public, app_private as $$
 declare v_today date := (now() at time zone 'Africa/Cairo')::date; v_created int; v_assigned int;
 begin
-  perform app_private.team_leave_sync();   -- every tick: a leave that starts or ends today shows at once
+  perform app_private.team_leave_sync();   -- every tick: a leave that starts, ends or gets approved shows at once
   if not p_force and coalesce((select value #>> '{}' from public.app_settings where key = 'team_daily_last'), '') = v_today::text then
     return null;
   end if;
@@ -159,77 +116,14 @@ end $$;
 create trigger profiles_team_away_by_hand before update of team_away on public.profiles
   for each row execute function app_private.team_away_by_hand();
 
--- p_from–p_to; managers see everyone, others themselves
-create function public.team_leaves(p_from date default null, p_to date default null)
-returns jsonb language plpgsql stable security definer set search_path = public, app_private as $$
-declare v_me uuid := auth.uid(); v_all boolean;
-        v_a date := coalesce(p_from, (now() at time zone 'Africa/Cairo')::date - 31);
-        v_b date := coalesce(p_to, (now() at time zone 'Africa/Cairo')::date + 366);
-begin
-  if coalesce(auth.role(), '') <> 'service_role' and not app_private.is_active_member() then
-    raise exception 'غير مصرح' using errcode = '42501';
-  end if;
-  v_all := app_private.can_manage_days(v_me);
-  return coalesce((
-    select jsonb_agg(jsonb_build_object('id', l.id, 'user_id', l.user_id, 'name', coalesce(nullif(btrim(p.full_name), ''), p.email),
-                                        'from', l.from_day, 'to', l.to_day, 'kind', l.kind, 'label', app_private.leave_label(l.kind),
-                                        'note', l.note, 'days', (select count(*) from generate_series(l.from_day, l.to_day, interval '1 day') d
-                                                                   where app_private.work_day(d::date)))
-           order by l.from_day, p.full_name)
-      from public.team_leaves l join public.profiles p on p.id = l.user_id
-     where l.to_day >= v_a and l.from_day <= v_b and (v_all or l.user_id = v_me)), '[]');
-end $$;
-revoke all on function public.team_leaves(date, date) from public, anon;
-grant execute on function public.team_leaves(date, date) to authenticated, service_role;
-
-create function public.team_leave_save(p_id bigint, p_user uuid, p_from date, p_to date, p_kind text, p_note text default null)
-returns bigint language plpgsql security definer set search_path = public, app_private as $$
-declare v_me uuid := auth.uid(); v_id bigint := p_id;
-begin
-  if not app_private.can_manage_days(v_me) then raise exception 'ليس لديك صلاحية لهذه العملية' using errcode = '42501'; end if;
-  if p_user is null or not exists (select 1 from public.profiles where id = p_user) then
-    raise exception 'الشخص ده مش موجود' using errcode = 'P0002';
-  end if;
-  if p_from is null or p_to is null or p_to < p_from or p_to - p_from > 366 then
-    raise exception 'الفترة غلط: من لازم تكون قبل لـ، ولحد سنة' using errcode = '22023';
-  end if;
-  if exists (select 1 from public.team_leaves l where l.user_id = p_user and l.id is distinct from p_id
-               and l.from_day <= p_to and l.to_day >= p_from) then
-    raise exception 'فيه إجازة تانية للشخص ده في نفس الأيام' using errcode = '23505';
-  end if;
-  if v_id is null then
-    insert into public.team_leaves (user_id, from_day, to_day, kind, note, created_by)
-    values (p_user, p_from, p_to, p_kind, nullif(btrim(coalesce(p_note, '')), ''), v_me) returning id into v_id;
-  else
-    update public.team_leaves set user_id = p_user, from_day = p_from, to_day = p_to, kind = p_kind,
-                                  note = nullif(btrim(coalesce(p_note, '')), '')
-     where id = v_id;
-    if not found then raise exception 'الإجازة دي مش موجودة' using errcode = 'P0002'; end if;
-  end if;
-  perform app_private.team_leave_sync();
-  return v_id;
-end $$;
-revoke all on function public.team_leave_save(bigint, uuid, date, date, text, text) from public, anon;
-grant execute on function public.team_leave_save(bigint, uuid, date, date, text, text) to authenticated, service_role;
-
-create function public.team_leave_delete(p_id bigint)
-returns void language plpgsql security definer set search_path = public, app_private as $$
-begin
-  if not app_private.can_manage_days(auth.uid()) then raise exception 'ليس لديك صلاحية لهذه العملية' using errcode = '42501'; end if;
-  delete from public.team_leaves where id = p_id;
-  if not found then raise exception 'الإجازة دي مش موجودة' using errcode = 'P0002'; end if;
-  perform app_private.team_leave_sync();
-end $$;
-revoke all on function public.team_leave_delete(bigint) from public, anon;
-grant execute on function public.team_leave_delete(bigint) to authenticated, service_role;
-
 -- ---------- monitoring: a holiday or a leave is not a work day ----------
 -- the reason a day is off for this person (holiday or leave), or null
 create function app_private.monitor_off(p_employee bigint, p_day date)
 returns text language sql stable security definer set search_path = '' as $$
-  select coalesce((select 'إجازة رسمية: ' || h.name from public.company_holidays h where h.day = p_day),
-                  (select app_private.leave_label(app_private.leave_on(e.profile_id, p_day))
-                     from monitor.employees e where e.id = p_employee and app_private.leave_on(e.profile_id, p_day) is not null))
+  select coalesce((select 'إجازة رسمية: ' || h.name from public.hr_holidays h where h.day = p_day),
+                  (select app_private.leave_label(k) from monitor.employees e
+                     cross join lateral (select app_private.leave_on(e.profile_id, p_day) k) l
+                    where e.id = p_employee and l.k is not null))
 $$;
 revoke all on function app_private.monitor_off(bigint, date) from public, anon, authenticated;
 

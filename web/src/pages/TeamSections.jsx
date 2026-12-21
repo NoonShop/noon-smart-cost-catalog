@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { teamSectionsInfo, teamSectionSave, teamSectionMember, teamSetAway, getWorkHours, setWorkHours, holidaySet, teamLeaves, teamLeaveSave, teamLeaveDelete } from '@api'
+import { teamSectionsInfo, teamSectionSave, teamSectionMember, teamSetAway, getWorkHours, setWorkHours } from '@api'
 import { setWorkCalendar } from '../lib/team.js'
 import { useLoad, Loading, ErrorBox, Notice } from '../ui.jsx'
 import { errorText } from '../lib/format.js'
@@ -27,8 +27,7 @@ export default function TeamSections() {
       {msg && <Notice tone={msg.ok ? 'ok' : 'bad'}>{msg.text}</Notice>}
 
       <WorkHours manager={m} onDone={(t) => setMsg({ ok: true, text: t })} onFail={fail} />
-      <Holidays manager={m} onDone={(t) => setMsg({ ok: true, text: t })} onFail={fail} />
-      <Leaves manager={m} team={d.team} onDone={done} onFail={fail} />
+      <Holidays />
 
       <section className="card">
         <h3>الفريق</h3>
@@ -45,7 +44,7 @@ export default function TeamSections() {
             </label>
           ))}
         </div>
-        <p className="muted small">اللي في إجازة قواعد التوزيع الآلي بتتخطاه. اللي متسجّل له إجازة تحت بيتعلّم هنا لوحده أول يوم فيها ويرجع لوحده لما تخلص.</p>
+        <p className="muted small">اللي في إجازة قواعد التوزيع الآلي بتتخطاه. اللي ليه إجازة متوافق عليها في «شؤون الموظفين» بيتعلّم هنا لوحده أول يوم فيها ويرجع لوحده لما تخلص.</p>
       </section>
 
       {d.sections.map((s) => (
@@ -175,125 +174,25 @@ const dayName = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', da
 const fmtDay = (s) => dayName.format(new Date(`${s}T12:00:00`))
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10)
 
-// official holidays: no deadlines run, no reminders, «رقيب» does not count anyone absent or late
-function Holidays({ manager, onDone, onFail }) {
+// read here, kept in «شؤون الموظفين»: official holidays (القواعد) and approved leaves (الطلبات) — entered once
+function Holidays() {
   const cal = useLoad(() => getWorkHours(), [])
-  const [day, setDay] = useState('')
-  const [name, setName] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [old, setOld] = useState(false)
   if (cal.error) return <ErrorBox error={cal.error} onRetry={cal.reload} />
   if (!cal.data) return <Loading />
-  const all = cal.data.holidays || []
-  const list = old ? all : all.filter((h) => h.day >= today())
-  async function run(d, n, text) {
-    setBusy(true)
-    try {
-      await holidaySet(d, n)
-      const fresh = await getWorkHours(); setWorkCalendar(fresh); cal.reload()
-      onDone(text)
-    } catch (e) { onFail(e) } finally { setBusy(false) }
-  }
+  const list = (cal.data.holidays || []).filter((h) => h.day >= today())
   return (
     <section className="card holidays-card">
-      <h3>الإجازات الرسمية</h3>
+      <h3>الإجازات الرسمية والإجازات</h3>
       {list.length ? (
         <ul className="holiday-list">
-          {list.map((h) => (
-            <li key={h.day}>
-              <strong>{fmtDay(h.day)}</strong> <span>{h.name}</span>
-              {manager && <button type="button" className="btn btn-ghost btn-sm" disabled={busy} aria-label={`شيل ${h.name}`}
-                onClick={() => window.confirm(`تشيل «${h.name}» من الإجازات الرسمية؟`) && run(h.day, null, `«${h.name}» اتشالت`)}>شيل</button>}
-            </li>
-          ))}
+          {list.map((h) => <li key={h.day}><strong>{fmtDay(h.day)}</strong> <span>{h.name}</span></li>)}
         </ul>
       ) : <p className="muted">مفيش إجازات رسمية جاية متسجّلة.</p>}
-      {all.length > list.length && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOld(true)}>اعرض اللي فاتت ({all.length - list.length})</button>}
-      {manager && (
-        <form className="row-gap" onSubmit={(e) => { e.preventDefault(); run(day, name, `«${name.trim()}» اتسجّلت إجازة رسمية`).then(() => { setDay(''); setName('') }) }}>
-          <label className="field">اليوم <input type="date" value={day} onChange={(e) => setDay(e.target.value)} required /></label>
-          <label className="field">المناسبة <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="مثلاً: عيد الفطر" /></label>
-          <button type="submit" className="btn btn-sm" disabled={busy || !day || name.trim().length < 2}>+ ضيف</button>
-        </form>
-      )}
-      <p className="muted small">اليوم ده مش يوم شغل للكل: المهل والتنبيهات بتتخطاه، و«متابعة الأجهزة» مش بتحسب فيه غياب ولا تأخير. العيد اللي أكتر من يوم: ضيف كل يوم لوحده.</p>
-    </section>
-  )
-}
-
-// ---------------------------------------------------------------- الإجازات
-const LEAVE_KINDS = [['annual', 'سنوية'], ['casual', 'عارضة'], ['sick', 'مرضي'], ['unpaid', 'من غير مرتب'], ['mission', 'مأمورية'], ['other', 'أخرى']]
-const EMPTY_LEAVE = { id: null, user: '', from: '', to: '', kind: 'annual', note: '' }
-
-// a person's leave: away for the team on those days, «إجازة» (not «غياب») in «متابعة الأجهزة»
-function Leaves({ manager, team, onDone, onFail }) {
-  const list = useLoad(() => teamLeaves(), [])
-  const [f, setF] = useState(null)
-  const [busy, setBusy] = useState(false)
-  if (list.error) return <ErrorBox error={list.error} onRetry={list.reload} />
-  if (!list.data) return <Loading />
-  const set = (k, v) => setF({ ...f, [k]: v, ...(k === 'from' && (!f.to || f.to < v) ? { to: v } : {}) })
-  async function save(e) {
-    e.preventDefault(); setBusy(true)
-    try {
-      await teamLeaveSave({ id: f.id, user: f.user, from: f.from, to: f.to, kind: f.kind, note: f.note })
-      const who = team.find((p) => p.id === f.user)?.name || ''
-      setF(null); list.reload(); onDone(`اتسجّلت إجازة ${who}`)
-    } catch (er) { onFail(er) } finally { setBusy(false) }
-  }
-  async function remove(l) {
-    if (!window.confirm(`تشيل إجازة ${l.name} (${fmtDay(l.from)} – ${fmtDay(l.to)})؟`)) return
-    try { await teamLeaveDelete(l.id); list.reload(); onDone(`إجازة ${l.name} اتشالت`) } catch (er) { onFail(er) }
-  }
-  const now = today()
-  return (
-    <section className="card leaves-card">
-      <h3>الإجازات</h3>
-      {list.data.length ? (
-        <div className="table-wrap"><table className="table table-compact">
-          <thead><tr><th>مين</th><th>النوع</th><th>من</th><th>لـ</th><th>أيام شغل</th><th>ملاحظة</th>{manager && <th />}</tr></thead>
-          <tbody>
-            {list.data.map((l) => (
-              <tr key={l.id} className={l.from <= now && l.to >= now ? 'row-now' : ''}>
-                <td className="strong">{l.name}{l.from <= now && l.to >= now && <span className="badge badge-warn">النهارده</span>}</td>
-                <td>{l.label}</td><td>{fmtDay(l.from)}</td><td>{fmtDay(l.to)}</td><td>{l.days}</td><td className="muted">{l.note || ''}</td>
-                {manager && (
-                  <td className="row-gap">
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setF({ id: l.id, user: l.user_id, from: l.from, to: l.to, kind: l.kind, note: l.note || '' })}>عدّل</button>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => remove(l)}>شيل</button>
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table></div>
-      ) : <p className="muted">{manager ? 'مفيش إجازات متسجّلة من الشهر اللي فات لقدّام.' : 'مفيش إجازات متسجّلة ليك.'}</p>}
-      {manager && !f && <button type="button" className="btn btn-sm" onClick={() => setF(EMPTY_LEAVE)}>+ سجّل إجازة</button>}
-      {manager && f && (
-        <form className="leave-form" onSubmit={save}>
-          <div className="field-row">
-            <label className="field">مين
-              <select value={f.user} onChange={(e) => set('user', e.target.value)} required>
-                <option value="">اختار</option>
-                {team.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-            </label>
-            <label className="field">النوع
-              <select value={f.kind} onChange={(e) => set('kind', e.target.value)}>
-                {LEAVE_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-              </select>
-            </label>
-            <label className="field">من <input type="date" value={f.from} onChange={(e) => set('from', e.target.value)} required /></label>
-            <label className="field">لـ <input type="date" value={f.to} min={f.from} onChange={(e) => set('to', e.target.value)} required /></label>
-          </div>
-          <label className="field">ملاحظة <input value={f.note} onChange={(e) => set('note', e.target.value)} maxLength={300} /></label>
-          <div className="row-gap">
-            <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !f.user || !f.from || !f.to}>{f.id ? 'احفظ' : 'سجّل'}</button>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setF(null)}>إلغاء</button>
-          </div>
-        </form>
-      )}
-      <p className="muted small">في أيام الإجازة الشخص بيبقى «في إجازة» في الفريق (التوزيع الآلي بيتخطاه)، و«متابعة الأجهزة» بتكتب نوع الإجازة مكان «غياب».</p>
+      <p className="muted small">
+        بتتسجّل في «شؤون الموظفين»: الإجازات الرسمية من <a href="#/hr/rules">القواعد</a>، وإجازات الموظفين من <a href="#/hr/requests">الطلبات</a>.
+        الإجازة الرسمية مش يوم شغل للكل (المهل والتنبيهات بتتخطاها و«متابعة الأجهزة» مش بتحسب فيها غياب)،
+        واللي إجازته اتوافق عليها بيبقى «في إجازة» في الفريق، و«متابعة الأجهزة» بتكتب نوع الإجازة مكان «غياب».
+      </p>
     </section>
   )
 }

@@ -391,7 +391,7 @@ function Attendance({ from: f0, to: t0 }) {
   return (
     <>
       <RangePicker from={from} to={to} onChange={nav} extra={extra} />
-      <p className="muted small">التأخير = أول نشاط بعد بداية المواعيد (أكتر من 15 دقيقة بيتحسب يوم تأخير). الغياب = يوم شغل مفيش فيه أي نشاط. الإجازات الرسمية والإجازات المتسجّلة (الإعدادات ← أقسام الفريق) مش بتتحسب غياب.</p>
+      <p className="muted small">التأخير = أول نشاط بعد بداية المواعيد (أكتر من 15 دقيقة بيتحسب يوم تأخير). الغياب = يوم شغل مفيش فيه أي نشاط. الإجازات الرسمية والإجازات المتوافق عليها في «شؤون الموظفين» مش بتتحسب غياب.</p>
       {error ? <ErrorBox error={error} onRetry={reload} /> : loading && !data ? <Loading /> : !data.length ? <Empty>مفيش بيانات.</Empty> : view === 'people' ? (
         <div className="table-wrap">
           <table className="table">
