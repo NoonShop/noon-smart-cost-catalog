@@ -343,10 +343,15 @@ export function summarize(days, emp, settings, adjustments = [], extras = {}) {
   money.employerShare = st.employer;
   for (const l of st.lines) money[`st_${l.id}`] = l.amount;
   money.net -= st.total;
-  // أقساط السُلف
+  // أقساط السُلف: بيتخصم اللي المرتب يشيله بس، والباقي (loansShort) بيظهر عشان الـ HR يأجّل القسط
   const loans = (extras.loans || []).filter((l) => l.employee_id === emp.id);
-  money.loans = extras.periodKey ? loans.reduce((s, l) => s + loanInstallment(l, extras.periodKey), 0) : 0;
+  const due = extras.periodKey ? loans.reduce((s, l) => s + loanInstallment(l, extras.periodKey), 0) : 0;
+  money.loans = Math.min(due, Math.max(0, money.net));
+  money.loansShort = due - money.loans;
   money.net -= money.loans;
+  // الصافي مابيقلش عن صفر: الخصومات اللي أكتر من المرتب مابتتاخدش (cut)، ومابتتنقلش للشهر اللي بعده
+  money.cut = money.net < 0 ? -money.net : 0;
+  money.net = Math.max(0, money.net);
   for (const k of Object.keys(money)) money[k] = Math.round(money[k] * 100) / 100;
   return {
     totals: t, money,

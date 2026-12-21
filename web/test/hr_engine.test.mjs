@@ -220,3 +220,33 @@ test('approved leave before the first punch still counts as leave', () => {
   const days = computeDays({ ...base, punches: [], firstPunch: null, requests: [req] });
   assert.equal(days.find((d) => d.date === '2026-12-01').status, 'leave');
 });
+
+test('net never below zero: a whole month absent after the first punch → net 0, the rest is not deducted', () => {
+  const punches = [P('2026-11-28', '09:00'), P('2026-11-28', '17:00')];
+  const days = computeDays({ ...base, punches, firstPunch: '2026-11-28' });
+  const s = summarize(days, emp, settings);
+  assert.ok(s.totals.absent > 20);
+  assert.equal(s.money.net, 0);
+  assert.ok(s.money.cut > 0);
+  assert.equal(s.money.gross - s.money.statutory - s.money.loans + s.money.cut, s.money.net);
+});
+
+test('a loan installment the pay cannot cover is cut to what is left, the rest is flagged', () => {
+  const skip = ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09'];
+  const days = computeDays({ ...base, punches: full('2026-01-01', per.to, skip) });
+  const loan = { employee_id: 'x', amount: 9000, installment: 5000, start_period: '2026-12', skips: [] };
+  const s = summarize(days, { ...emp, id: 'x' }, settings, [], { periodKey: '2026-12', loans: [loan] });
+  assert.ok(s.money.loans < 5000 && s.money.loans > 0, String(s.money.loans));
+  assert.equal(s.money.loansShort, 5000 - s.money.loans);
+  assert.equal(s.money.net, 0);
+  assert.equal(s.money.cut, 0);
+});
+
+test('normal month: nothing cut, the full installment is taken', () => {
+  const days = computeDays({ ...base, punches: full('2026-01-01', per.to) });
+  const loan = { employee_id: 'x', amount: 9000, installment: 1000, start_period: '2026-12', skips: [] };
+  const s = summarize(days, { ...emp, id: 'x' }, settings, [], { periodKey: '2026-12', loans: [loan] });
+  assert.equal(s.money.net, 5000);
+  assert.equal(s.money.cut, 0);
+  assert.equal(s.money.loansShort, 0);
+});

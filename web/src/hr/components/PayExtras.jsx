@@ -225,6 +225,7 @@ export function payslipRows(line) {
     ...(st.length ? [['المستحق قبل الاستقطاعات', line.gross, 'sub']] : []),
     ...st.map((l) => [l.name, -l.amount]),
     ['قسط السلفة', -line.loans],
+    ['خصومات ماتخصمتش (المرتب مايكفيش)', line.cut],
   ].filter(([, v]) => v);
 }
 export function printPayslip(emp, periodKey, line, company) {
