@@ -16,5 +16,5 @@ select 'work_hours' t, value from public.app_settings where key = 'work_hours';
 select 'holidays (HR)' t, count(*), min(day), max(day) from public.hr_holidays;
 select 'leaves (HR, approved)' t, count(*), count(*) filter (where (now() at time zone 'Africa/Cairo')::date between start_date and end_date) today
   from public.hr_requests where status = 'approved' and type in ('annual', 'casual', 'sick', 'unpaid', 'mission');
-select 'work day today' t, app_private.work_day((now() at time zone 'Africa/Cairo')::date), (public.work_hours() ? 'holidays') has_holidays;
+select 'work day today' t, app_private.work_day((now() at time zone 'Africa/Cairo')::date);
 select 'away' t, count(*) filter (where team_away) away, count(*) filter (where team_away_leave) by_leave from public.profiles;
