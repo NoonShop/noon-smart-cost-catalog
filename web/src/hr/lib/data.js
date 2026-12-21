@@ -18,10 +18,11 @@ export async function loadContext(since) {
     supabase.from('hr_device_users').select('*').then((r) => r.data || []),
   ]);
   const soft = (q) => q.then((r) => r.data || []);   // جداول 0095: لو التحديث لسه ما اتطبقش ترجع فاضية
-  const [loans, salaryChanges, documents] = await Promise.all([
+  const [loans, salaryChanges, documents, letters] = await Promise.all([
     soft(supabase.from('hr_loans').select('*').order('created_at')),
     soft(supabase.from('hr_salary_changes').select('*').order('effective_from')),
     soft(supabase.from('hr_documents').select('*').order('created_at', { ascending: false })),
+    soft(supabase.from('hr_letters').select('*').order('letter_date', { ascending: false })),
   ]);
   const [punches, requests, exceptions, adjustments] = await Promise.all([
     fetchAll(() => supabase.from('hr_punches').select('id,device_sn,device_user_id,punched_at,source,note').gte('punched_at', start).order('punched_at')),
@@ -29,7 +30,7 @@ export async function loadContext(since) {
     fetchAll(() => supabase.from('hr_exceptions').select('*').gte('day', start)),
     fetchAll(() => supabase.from('hr_adjustments').select('*').order('created_at')),
   ]);
-  return { today, since: start, access, settings, shifts, holidays, employees, teams, loans, salaryChanges, documents, punches, requests, exceptions, adjustments, devices, deviceUsers };
+  return { today, since: start, access, settings, shifts, holidays, employees, teams, loans, salaryChanges, documents, letters, punches, requests, exceptions, adjustments, devices, deviceUsers };
 }
 
 // رقم الموظف على جهاز البصمة، والجهاز اللي متسجل عليه (نفس الرقم ممكن يتكرر على جهازين)

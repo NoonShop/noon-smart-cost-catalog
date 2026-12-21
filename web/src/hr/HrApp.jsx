@@ -16,12 +16,16 @@ import Payroll from './pages/Payroll.jsx';
 import Shifts from './pages/Shifts.jsx';
 import Rules from './pages/Rules.jsx';
 import Devices from './pages/Devices.jsx';
+import Forms from './pages/Forms.jsx';
+import Reports from './pages/Reports.jsx';
+import AuditLog from './pages/AuditLog.jsx';
+import AppSetup from './components/AppSetup.jsx';
 import './hr.css';
 const MyPc = lazy(() => import('../pages/MyPc.jsx'));   // «جهازي» (رقيب)
 
 const HR_TABS = [['', 'الرئيسية'], ['attendance', 'الحضور'], ['requests', 'الطلبات'], ['employees', 'الموظفين'],
-  ['payroll', 'المرتبات', 'payroll'], ['shifts', 'الورديات'], ['rules', 'القواعد'], ['devices', 'أجهزة البصمة']];
-const ME_TABS = [['me', 'صفحتي'], ['my-attendance', 'حضوري'], ['my-pc', 'جهازي'], ['request', 'طلب جديد'], ['my-pay', 'مرتبي']];
+  ['payroll', 'المرتبات', 'payroll'], ['reports', 'التقارير'], ['forms', 'النماذج'], ['shifts', 'الورديات'], ['rules', 'القواعد'], ['devices', 'أجهزة البصمة'], ['audit', 'السجل']];
+const ME_TABS = [['me', 'صفحتي'], ['my-attendance', 'حضوري'], ['my-pc', 'جهازي'], ['request', 'طلب جديد'], ['my-pay', 'مرتبي'], ['app', 'التطبيق']];
 
 export default function HrApp({ param = '', query = '', profile }) {
   const [ctx, setCtx] = useState(null);
@@ -56,6 +60,7 @@ export default function HrApp({ param = '', query = '', profile }) {
   else if (route === 'my-pay') page = <MyPay {...base} me={myEmp} />;
   else if (route === 'my-pc') page = <Suspense fallback={<Loading />}><MyPc /></Suspense>;
   else if (route === 'request') page = <NewRequest {...base} me={myEmp} />;
+  else if (route === 'app') page = <div className="page narrow form-page"><h1>التطبيق والإشعارات</h1><AppSetup /></div>;
   else if (!isHr) page = <EmpHome {...base} me={myEmp} />;
   else if (route === '') page = <HrDashboard {...base} me={actor} />;
   else if (route === 'employees') page = <Employees {...base} me={actor} />;
@@ -66,6 +71,9 @@ export default function HrApp({ param = '', query = '', profile }) {
   else if (route === 'shifts') page = <Shifts {...base} me={actor} />;
   else if (route === 'rules') page = <Rules {...base} me={actor} />;
   else if (route === 'devices') page = <Devices {...base} me={actor} />;
+  else if (route === 'forms') page = <Forms {...base} me={actor} />;
+  else if (route === 'reports') page = <Reports {...base} me={actor} />;
+  else if (route === 'audit') page = <AuditLog {...base} me={actor} />;
   else page = <HrDashboard {...base} me={actor} />;
 
   const tabs = [...(isHr ? HR_TABS.filter((t) => t[2] !== 'payroll' || canPay) : []), ...(myEmp ? ME_TABS : [])];

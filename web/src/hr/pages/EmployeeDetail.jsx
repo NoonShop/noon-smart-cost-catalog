@@ -9,6 +9,8 @@ import { useEmpData, ProfileBody } from './EmpHome.jsx';
 import { EmployeeForm, useLinks } from './Employees.jsx';
 import { PaySlip } from './MyPay.jsx';
 import { LoansBox, DocumentsBox, SettlementModal, printPayslip } from '../components/PayExtras.jsx';
+import { LettersList } from './Forms.jsx';
+import { AuditList } from './AuditLog.jsx';
 
 export const ADJ_LABELS = { overtime: 'أوفرتايم', commission: 'عمولة', bonus: 'مكافأة', penalty: 'جزاء', deduction: 'خصم' };
 
@@ -155,13 +157,15 @@ function Detail({ me, ctx, reload, emp }) {
         </div>
         <div className="grow2 card">
           <div className="between"><div className="tabs">
-            {[['att', 'الحضور'], ['pay', 'المرتب'], ['loans', `السُلف (${(ctx.loans || []).filter((l) => l.employee_id === emp.id && !l.closed).length})`], ['docs', `الملفات (${(ctx.documents || []).filter((d) => d.employee_id === emp.id).length})`], ['ex', `الاستثناءات (${exList.length})`]].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
+            {[['att', 'الحضور'], ['pay', 'المرتب'], ['loans', `السُلف (${(ctx.loans || []).filter((l) => l.employee_id === emp.id && !l.closed).length})`], ['docs', `الملفات (${(ctx.documents || []).filter((d) => d.employee_id === emp.id).length})`], ['letters', `الخطابات (${(ctx.letters || []).filter((l) => l.employee_id === emp.id).length})`], ['ex', `الاستثناءات (${exList.length})`], ['log', 'السجل']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
           </div><PeriodPicker value={key} onChange={setKey} startDay={ctx.settings.payroll_start_day} max={cur} /></div>
           {tab === 'att' && <><div className="muted small">دوس على أي يوم تضيف بصمة أو تعمله استثناء.</div><DaysTable days={per.days} onDay={setDay} /></>}
           {tab === 'pay' && <><PaySlip line={per.money} st={per.statutoryLines} al={per.allowanceLines} />
             <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => printPayslip(emp, key, { ...per.money, statutory_lines: per.statutoryLines, allowance_lines: per.allowanceLines }, ctx.settings.company_name)}>قسيمة PDF</button><h3>أوفرتايم وعمولات وجزاءات الفترة دي</h3><AdjustmentsBox emp={emp} ctx={ctx} me={me} reload={reload} periodKey={key} /></>}
           {tab === 'loans' && <LoansBox emp={emp} ctx={ctx} me={me} reload={reload} />}
           {tab === 'docs' && <DocumentsBox emp={emp} ctx={ctx} me={me} reload={reload} />}
+          {tab === 'letters' && <><LettersList ctx={ctx} emp={emp} reload={reload} me={me} /><a className="btn sm" style={{ alignSelf: 'flex-start' }} href={`#/hr/forms?e=${emp.id}`}>اكتب خطاب أو اطبع نموذج</a></>}
+          {tab === 'log' && <AuditList ctx={ctx} employeeId={emp.id} limit={50} />}
           {tab === 'ex' && (
             <div className="stack">
               {exList.length === 0 && <div className="muted">مفيش استثناءات. تقدر تعمل واحد من تبويب الحضور.</div>}

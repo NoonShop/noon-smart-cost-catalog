@@ -198,16 +198,18 @@ export function SettlementModal({ emp, ctx, me, reload, onClose }) {
 }
 
 // ---------- الطباعة / PDF ----------
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-function printHtml(title, body) {
+export const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+export function printHtml(title, body, { signatures = true } = {}) {
   const w = window.open('', '_blank', 'width=820,height=900');
   if (!w) return toast('المتصفح منع الصفحة الجديدة. اسمح بالـ popups للموقع ده.');
   w.document.write(`<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${esc(title)}</title>
-<style>body{font-family:Tahoma,Arial,sans-serif;margin:32px;color:#111}h1{font-size:20px;margin:0 0 4px}.muted{color:#666;font-size:13px}
+<style>body{font-family:Tahoma,Arial,sans-serif;margin:32px;color:#111;line-height:1.9}h1{font-size:20px;margin:0 0 4px}.muted{color:#666;font-size:13px}
+.head{display:flex;justify-content:space-between;border-bottom:2px solid #111;padding-bottom:8px;margin-bottom:20px}.center{text-align:center}.dots{border-bottom:1px dotted #555;display:inline-block;min-width:160px}
+.box{border:1px solid #999;padding:10px;min-height:70px;margin:8px 0}th,td.c{border:1px solid #999;padding:6px;text-align:center}table.grid{border-collapse:collapse}table.grid td{border:1px solid #999;height:26px}
 table{width:100%;border-collapse:collapse;margin-top:16px}td{padding:8px;border-bottom:1px solid #ddd}td:last-child{text-align:left;font-variant-numeric:tabular-nums}
 tr.total td{font-weight:bold;font-size:16px;border-top:2px solid #111}.neg{color:#b00}.sig{margin-top:48px;display:flex;justify-content:space-between}
 @media print{button{display:none}}</style></head><body>${body}
-<div class="sig"><span>توقيع الموظف: ..................</span><span>توقيع الإدارة: ..................</span></div>
+${signatures ? '<div class="sig"><span>توقيع الموظف: ..................</span><span>توقيع الإدارة: ..................</span></div>' : ''}
 <p><button onclick="print()">اطبع / احفظ PDF</button></p><script>setTimeout(()=>print(),300)</script></body></html>`);
   w.document.close();
 }

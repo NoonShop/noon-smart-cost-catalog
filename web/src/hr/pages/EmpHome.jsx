@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase.js';
 import AppSetup from '../components/AppSetup.jsx';
+import MyWork from '../components/MyWork.jsx';
 import { employeePeriod, employeeBalance, teamName } from '../lib/data.js';
 import { periodFor, mergeRules, scheduleFor } from '../lib/engine.js';
 import { dayLabel, timeLabel, money, num, periodLabel } from '../lib/format.js';
@@ -123,6 +124,7 @@ export default function EmpHome({ me, ctx, reload }) {
       <div className="page narrow me-page" style={{ paddingTop: 0 }}>
         {incomplete && <CompleteInfo me={me} reload={reload} />}
         <ProfileBody ctx={ctx} emp={me} data={data} reload={reload} canCancel overlap={!incomplete} />
+        <MyWork />
         <AppSetup compact />
       </div>
     </>
