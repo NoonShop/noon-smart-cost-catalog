@@ -71,7 +71,7 @@ sudo bash server-setup.sh system.example.com
 | Secret | `SERVER_KNOWN_HOSTS` | من مخرجات السكريبت |
 | Secret | `SERVER_DATABASE_URL` | `postgresql://postgres:<POSTGRES_PASSWORD>@127.0.0.1:15432/postgres` (السكريبت بيطبعه) |
 | Secret | `OLD_DATABASE_URL` | نفس قيمة `DATABASE_URL` الحالية (بتاعة Supabase Cloud) |
-| Secret | `FUNCTIONS_GITHUB_TOKEN` | Fine-grained token على الريبو ده بصلاحية **Actions: Read and write**. أزرار الموقع (تحديث، نسخة احتياطية) بتستخدمه |
+| Secret | `FUNCTIONS_GITHUB_TOKEN` | Fine-grained token على الريبو ده بصلاحية **Actions: Read and write** و**Contents: Read-only** (السيرفر بينزّل بيها تحديثات «رقيب» من الـ Releases). أزرار الموقع (تحديث، نسخة احتياطية) بتستخدمه |
 
 إعدادات `SMTP_*` الموجودة عندكم بتتبعت للسيرفر تلقائي، عشان إيميلات الدعوة واسترجاع كلمة السر.
 
