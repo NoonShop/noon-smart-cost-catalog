@@ -6,6 +6,7 @@ import { Toaster, Loading, ErrorBox } from './components/ui.jsx';
 import EmpHome from './pages/EmpHome.jsx';
 import NewRequest from './pages/NewRequest.jsx';
 import MyAttendance from './pages/MyAttendance.jsx';
+import MyTasks from './pages/MyTasks.jsx';
 import MyPay from './pages/MyPay.jsx';
 import HrDashboard from './pages/HrDashboard.jsx';
 import Employees from './pages/Employees.jsx';
@@ -57,6 +58,7 @@ export default function HrApp({ param = '', query = '', profile }) {
   } else if (route === 'me') page = <EmpHome {...base} me={myEmp} />;
   else if (route === 'my-attendance') page = <MyAttendance {...base} me={myEmp} />;
   else if (route === 'my-pay') page = <MyPay {...base} me={myEmp} />;
+  else if (route === 'my-tasks') page = <MyTasks />;
   else if (route === 'request') page = <NewRequest {...base} me={myEmp} />;
   else if (route === 'app') page = <div className="page narrow form-page"><h1>التطبيق والإشعارات</h1><AppSetup /></div>;
   else if (!isHr) page = <EmpHome {...base} me={myEmp} />;

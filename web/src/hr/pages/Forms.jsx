@@ -187,12 +187,12 @@ export default function Forms({ me, ctx, reload, query }) {
               <div key={g} className="stack" style={{ gap: 4 }}>
                 <div className="muted small bold">{g}</div>
                 {FORMS.filter((x) => x.group === g).map((x) => (
-                  <button key={x.id} className={`btn sm ${x.id === form.id ? 'primary' : ''}`} style={{ justifyContent: 'flex-start' }} onClick={() => { setId(x.id); setF({}); }}>{x.title}</button>
+                  <button key={x.id} className={`btn sm ${x.id === form.id ? 'primary' : ''}`} style={{ justifyContent: 'flex-start' }} onClick={() => { setId(x.id); setF({}); if (window.innerWidth < 820) setTimeout(() => document.getElementById('form-card')?.scrollIntoView({ behavior: 'smooth' }), 50); }}>{x.title}</button>
                 ))}
               </div>
             ))}
           </div>
-          <div className="grow2 card">
+          <div className="grow2 card" id="form-card" style={{ scrollMarginTop: 70 }}>
             <h2>{form.title}</h2>
             {!form.noEmployee && <label className="f">الموظف
               <select value={empId} onChange={(e) => setEmpId(e.target.value)}>

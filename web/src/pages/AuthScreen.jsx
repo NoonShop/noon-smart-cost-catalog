@@ -1,20 +1,21 @@
 import { useState } from 'react'
 import { auth } from '@api'
 import { ErrorBox, Notice } from '../ui.jsx'
+import { isApp } from '../lib/app.js'
 import './AuthScreen.css'
 
 // The sign-in screens: a yellow page with the form inside a price tag hanging on a string.
 function TagPage({ sub, children, onSubmit }) {
   return (
-    <div className="tag-page">
-      <span className="tag-mark" aria-hidden="true">نون</span>
+    <div className={`tag-page${isApp() ? ' in-app' : ''}`}>
+      {!isApp() && <span className="tag-mark" aria-hidden="true">نون</span>}
       <div className="tag-wrap">
       <span className="tag-string" aria-hidden="true" />
       <form className="tag-card" onSubmit={onSubmit}>
         <span className="tag-hole" aria-hidden="true" />
         <div className="tag-head">
-          <span className="brand-mark">N</span>
-          <div><div className="tag-name">كتالوج تكاليف نون</div></div>
+          {isApp() ? <img src="/icon-192.png" alt="" width="40" height="40" style={{ borderRadius: 10 }} /> : <span className="brand-mark">N</span>}
+          <div><div className="tag-name">{isApp() ? 'BeCare' : 'كتالوج تكاليف نون'}</div></div>
         </div>
         {sub && <p className="tag-sub">{sub}</p>}
         {children}

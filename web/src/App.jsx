@@ -20,6 +20,7 @@ const Monitor = lazy(() => import('./pages/Monitor.jsx'))
 const MyPc = lazy(() => import('./pages/MyPc.jsx'))   // «جهازي»
 const NotificationBell = lazy(() => import('./pages/NotificationBell.jsx'))
 const HrApp = lazy(() => import('./hr/HrApp.jsx'))   // شؤون الموظفين
+import { isApp } from './lib/app.js'
 const EmployeeShell = lazy(() => import('./pages/EmployeeShell.jsx'))   // واجهة الموظف (BeCare)
 
 // grouped like the redesign: the number beside a link comes from nav_counts (red = money is being lost)
@@ -110,6 +111,23 @@ export default function App() {
   const [path, query = ''] = route.split('?')
   const [section, ...rest] = path.split('/')
   const param = decodeURIComponent(rest.join('/'))
+
+  // تطبيق BeCare = شؤون الموظفين بس، مهما كانت صلاحية الحساب على الموقع:
+  // الموظف بيشوف حاجته هو، والمدير ومسؤول الـ HR بيشوفوا قسم شؤون الموظفين كله. الموقع الكامل من المتصفح.
+  if (isApp()) {
+    if (hr === undefined) return <div className="center-page"><Loading /></div>
+    const manage = !!hr?.manage
+    const own = /^(me|my-attendance|my-pay|my-tasks|request|app)$/.test(param)
+    const to = section === 'team' ? 'my-tasks' : section === 'hr' && (manage || own) ? param : manage ? '' : 'me'
+    const outside = !['', 'hr', 'team'].includes(section)
+    return <Suspense fallback={<div className="center-page"><Loading /></div>}>
+      <EmployeeShell app manage={manage} payroll={!!hr?.payroll} linked={!!hr?.employee_id} profile={profile} route={outside ? '-' : to ? `hr/${to}` : 'hr'}>
+        {outside ? <div className="hr-app"><div className="page narrow form-page"><div className="card"><h2>الصفحة دي على الموقع</h2>
+          <div className="muted">التطبيق لشؤون الموظفين بس. افتح الموقع من المتصفح عشان توصل للصفحة دي.</div><a className="btn primary" style={{ alignSelf: 'flex-start' }} href="#/hr">الرئيسية</a></div></div></div>
+          : <HrApp param={to} query={section === 'hr' && to === param ? query : ''} profile={profile} />}
+      </EmployeeShell>
+    </Suspense>
+  }
 
   // الموظف العادي (من غير شغل على الكتالوج ولا إدارة): واجهة BeCare بصفحته بس
   if (profile.role === 'viewer' && hr === undefined) return <div className="center-page"><Loading /></div>

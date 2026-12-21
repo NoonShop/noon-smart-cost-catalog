@@ -279,6 +279,17 @@ do $$ begin
   assert (select count(*) from public.hr_audit(null)) = 0, 'employee cannot read the log';
   assert jsonb_typeof(public.hr_my_work()->'tasks') = 'array', 'my work';
 end $$;
+reset role;
+-- the app's «مهامي» (0109): my open tasks with who sent them, and not the ones scheduled for later
+insert into public.team_tasks (from_user, to_user, type, note, send_at) values
+  ('00000000-0000-0000-0000-0000000000c7', '00000000-0000-0000-0000-0000000000c8', 'مهمة دلوقتي', 'ملاحظة', null),
+  ('00000000-0000-0000-0000-0000000000c7', '00000000-0000-0000-0000-0000000000c8', 'مهمة بكرة', null, now() + interval '1 day'),
+  ('00000000-0000-0000-0000-0000000000c7', '00000000-0000-0000-0000-0000000000c9', 'مهمة لحد تاني', null, null);
+set role authenticated;
+do $$ declare w jsonb := public.hr_my_work(); begin
+  assert jsonb_array_length(w->'tasks') = 1 and w->'tasks'->0->>'type' = 'مهمة دلوقتي' and w->'tasks'->0->>'note' = 'ملاحظة', 'only my task that is due to show';
+  assert jsonb_typeof(w->'work') = 'array', 'section work list';
+end $$;
 insert into public.push_subscriptions (user_id, endpoint, p256dh, auth) values (auth.uid(), 'https://push.example/1', 'k', 'a');
 do $$ begin
   begin

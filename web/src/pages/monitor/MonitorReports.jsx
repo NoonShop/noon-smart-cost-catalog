@@ -58,7 +58,7 @@ export default function MonitorReports({ employeeId, query }) {
       </div>
       {error ? <ErrorBox error={error} onRetry={reload} /> : loading && !data ? <Loading /> : !data.employees.length ? <Empty>مفيش موظفين في الفترة دي.</Empty>
         : employeeId ? <EmployeeReport r={data} from={from} to={to} onBack={() => nav({ e: null })} />
-        : <TeamReport r={data} from={from} to={to} onEmployee={(id) => nav({ e: id })} />}
+        : <TeamReport r={data} from={from} to={to} group={group} onEmployee={(id) => nav({ e: id })} />}
     </div>
   )
 }
@@ -183,7 +183,7 @@ function Output({ x }) {
   )
 }
 
-function TeamReport({ r, from, to, onEmployee }) {
+function TeamReport({ r, from, to, group, onEmployee }) {
   const [sort, setSort] = useState('work')
   const ex = useExport()
   const rows = useMemo(() => [...r.employees].sort(SORTS[sort]), [r.employees, sort])
@@ -211,6 +211,10 @@ function TeamReport({ r, from, to, onEmployee }) {
       <div className="card">
         <h2>كل يوم (الفريق كله)</h2>
         <DayChart days={r.days} perPerson={rows.length} />
+      </div>
+      <div className="card">
+        <h2>آخر 8 أسابيع {group ? '(القسم ده)' : '(الفريق كله)'}</h2>
+        <WeekTrend team group={group} />
       </div>
       {r.groups.length > 1 && (
         <div className="card">
@@ -292,8 +296,8 @@ const prodOf = (w) => (kSum(w.kinds) ? Math.round((100 * w.kinds.productive) / k
 const weekLabel = (d) => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`
 
 /** the last 8 weeks (database 0109): PC work split by category, with activity and productive share on hover */
-function WeekTrend({ employeeId }) {
-  const { data, error } = useLoad(() => monitor.trend(employeeId, 8), [employeeId])
+function WeekTrend({ employeeId, group, team = false }) {
+  const { data, error } = useLoad(() => (team ? monitor.teamTrend(group || null, 8) : monitor.trend(employeeId, 8)), [employeeId, group, team])
   const [hover, setHover] = useState(null)
   if (error) return <ErrorBox error={error} />
   if (!data) return <Loading />
@@ -329,7 +333,7 @@ function WeekTrend({ employeeId }) {
           <span className="muted">آخر عمود = الأسبوع ده لحد دلوقتي</span>
         </span>
         <span className="mon-tl-hover" aria-live="polite">
-          {hover ? <><b>أسبوع {weekLabel(hover.week)}</b> · شغل {dur(hover.work)} · حضر {hover.present} من {hover.work_days}{hover.absent ? ` · غاب ${hover.absent}` : ''}{hover.late_days ? ` · اتأخر ${hover.late_days}` : ''} · نشاط {pct(hover.activity)} · منتج {pct(prodOf(hover))}</>
+          {hover ? <><b>أسبوع {weekLabel(hover.week)}</b>{team ? ` · ${hover.people} موظف` : ''} · شغل {dur(hover.work)}{team && hover.people ? ` (${dur(hover.work / hover.people)} للفرد)` : ''} · حضر {hover.present} من {hover.work_days}{hover.absent ? ` · غاب ${hover.absent}` : ''}{hover.late_days ? ` · اتأخر ${hover.late_days}` : ''} · نشاط {pct(hover.activity)} · منتج {pct(prodOf(hover))}</>
             : diff ? <span className="mon-trend-diff">الأسبوع اللي فات مقارنة باللي قبله: ساعات الشغل <b><bdi dir="ltr">{sign(diff.h)}</bdi></b>{diff.p !== null && <> · الوقت المنتج <b><bdi dir="ltr">{sign(diff.p)}</bdi></b> نقطة</>}</span>
             : <span className="muted">مرّر على أي أسبوع</span>}
         </span>

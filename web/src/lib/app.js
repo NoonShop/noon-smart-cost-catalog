@@ -32,6 +32,16 @@ export function registerApp() {
 }
 
 export const isStandalone = () => typeof window !== 'undefined' && (window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true)
+// جوه تطبيق BeCare (الـ APK أو الموقع المتثبّت كتطبيق) ولا في المتصفح العادي؟
+// sessionStorage بس: الـ APK وكروم على نفس الموبايل بيشتركوا في localStorage.
+const inApp = (() => {
+  if (typeof window === 'undefined') return false
+  try {
+    if (isStandalone() || document.referrer.startsWith('android-app://com.becare.app')) sessionStorage.setItem('becare-app', '1')
+    return sessionStorage.getItem('becare-app') === '1'
+  } catch { return isStandalone() }
+})()
+export const isApp = () => inApp || isStandalone()
 export const isIOS = () => typeof navigator !== 'undefined' && /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream
 export const canPromptInstall = () => !!installEvt
 export async function promptInstall() {
