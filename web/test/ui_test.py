@@ -381,13 +381,19 @@ with sync_playwright() as pw:
     p.screenshot(path=f"{OUT}/08_exports.png")
     # settings
     p.goto(URL + "#/settings"); p.wait_for_selector(".pricing-settings")   # opens on the pricing tab
-    assert p.locator(".settings-tabs button").all_inner_texts() == ["التسعير", "مشترو فريق Noon", "أقسام الفريق", "الإشعارات", "صحة النظام", "المستخدمين"]
-    assert p.locator("h2:has-text('مشترو')").count() == 0 and p.locator("h2:has-text('المستخدمين')").count() == 0, "one section per tab"
+    assert p.locator(".settings-tabs button").all_inner_texts() == ["التسعير", "المشترين", "أقسام الفريق", "الإشعارات", "صحة النظام", "المستخدمين"]
+    assert p.locator("h2:has-text('المشترين')").count() == 0 and p.locator("h2:has-text('المستخدمين')").count() == 0, "one section per tab"
     # users are the employees now: managed from شؤون الموظفين, the tab only points there and keeps the log
     p.click(".settings-tabs button:has-text('المستخدمين')"); p.wait_for_selector("h2:has-text('المستخدمين = الموظفين')")
     assert p.locator(".invite-form").count() == 0 and p.locator(".users-table").count() == 0
-    p.click(".settings-tabs button:has-text('مشترو')"); p.wait_for_selector("input[aria-label='اسم مشتري جديد']")
+    p.click(".settings-tabs button:has-text('المشترين')"); p.wait_for_selector("input[aria-label='اسم مشتري جديد']")
     p.fill("input[aria-label='اسم مشتري جديد']", "مشتري جديد"); p.click("text=إضافة"); p.wait_for_selector("td:has-text('مشتري جديد')")
+    # link an existing Odoo buyer name to an employee: he shows under the Noon team with that name
+    p.select_option("select[aria-label='اربط مشتري جديد بموظف']", label="أحمد (نون)")
+    wait_loc(p, "table[aria-label='موظفين الفريق'] tr:has-text('أحمد')", "مشتري جديد")
+    p.click("table[aria-label='أسماء المشترين'] tr:has-text('مشتري جديد') button:has-text('فك الربط')")
+    p.wait_for_selector("select[aria-label='اربط مشتري جديد بموظف']")
+    p.click(".chips button:has-text('أمازون')"); p.wait_for_selector("td:has-text('سارة')")
     p.screenshot(path=f"{OUT}/09_settings.png", full_page=True)
     # vendor + cost from outside the team (accepted, with a note, not on the review page)
     p.goto(URL + "#/product/N40292817A"); p.wait_for_selector(".vendor-name")

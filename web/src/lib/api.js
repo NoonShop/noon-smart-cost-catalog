@@ -561,6 +561,14 @@ export async function addBuyer(name) {
 export async function updateBuyer(id, patch) {
   check(await sb.from('noon_buyers').update(patch).eq('id', id))
 }
+/** All employees with their team and Odoo name (buyers page). */
+export async function companyPeople() {
+  return check(await sb.rpc('team_people'))
+}
+/** Link an Odoo buyer name to an employee (null = unlink). */
+export async function linkBuyer(buyerId, employeeId) {
+  check(await sb.rpc('link_buyer', { p_buyer: buyerId, p_employee: employeeId }))
+}
 export async function profiles() {
   return check(await sb.from('profiles').select('*').order('created_at'))
 }

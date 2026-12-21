@@ -180,6 +180,44 @@ do $$ begin
   assert not exists (select 1 from public.hr_employees where profile_id = '00000000-0000-0000-0000-0000000000cb'), 'internal login: left for hr-user';
 end $$;
 
+-- ---------- existing buyers are linked to employees (0093) ----------
+insert into public.noon_buyers (display_name_ar, odoo_user_id, active) values ('Old Buyer', 55, true);
+insert into public.hr_employees (id, code, full_name) values ('10000000-0000-0000-0000-000000000004', '3000', 'منى');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c7', false);
+set role authenticated;
+do $$ begin
+  assert (select count(*) from public.team_people()) >= 4, 'team list';
+end $$;
+select public.link_buyer((select id from public.noon_buyers where display_name_ar = 'Old Buyer'), '10000000-0000-0000-0000-000000000004');
+do $$ begin
+  begin
+    perform public.link_buyer((select id from public.noon_buyers where display_name_ar = 'Mohamed N'), '10000000-0000-0000-0000-000000000004');
+    assert false, 'one buyer per employee';
+  exception when raise_exception then null; end;
+end $$;
+reset role;
+do $$ declare b public.noon_buyers; begin
+  select * into b from public.noon_buyers where display_name_ar = 'Old Buyer';
+  assert b.employee_id = '10000000-0000-0000-0000-000000000004' and b.odoo_user_id = 55 and b.active, 'linked, odoo match kept, active';
+  assert (select odoo_name from public.hr_employees where code = '3000') = 'Old Buyer', 'employee got the odoo name';
+  assert (select t.code from public.hr_employees e join public.hr_teams t on t.id = e.team_id where e.code = '3000') = 'noon', 'went to the noon team';
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c7', false);
+select public.link_buyer((select id from public.noon_buyers where display_name_ar = 'Old Buyer'), null);
+do $$ begin
+  assert (select employee_id from public.noon_buyers where display_name_ar = 'Old Buyer') is null, 'unlinked';
+  assert (select odoo_name from public.hr_employees where code = '3000') is null, 'employee lost the odoo name';
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000f1', false);
+set role authenticated;
+do $$ begin
+  begin
+    perform public.link_buyer((select id from public.noon_buyers where display_name_ar = 'Old Buyer'), '10000000-0000-0000-0000-000000000004');
+    assert false, 'a viewer cannot link buyers';
+  exception when raise_exception then null; end;
+end $$;
+reset role;
+
 -- ---------- the admin sees payroll ----------
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
 set role authenticated;

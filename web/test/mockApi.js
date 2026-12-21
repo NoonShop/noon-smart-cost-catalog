@@ -692,6 +692,19 @@ export const searchProducts = (f, { page = 0, pageSize = 50, sort = 'sku' } = {}
 export const exportSearchProducts = (f, sort) => searchProducts(f, { pageSize: 100000, sort }).then((r) => r.rows)
 export const exportCostHistory = () => delay(history)
 
+const peopleList = [
+  { id: 'e1', full_name: 'أحمد', code: '101', team_id: 1, team_name: 'نون', team_code: 'noon', odoo_name: null, active: true },
+  { id: 'e2', full_name: 'سارة', code: '102', team_id: 2, team_name: 'أمازون', team_code: 'amazon', odoo_name: null, active: true },
+]
+export const companyPeople = () => delay(peopleList)
+export const linkBuyer = (buyerId, employeeId) => {
+  const b = buyersList.find((x) => x.id === buyerId)
+  const old = peopleList.find((p) => p.id === b.employee_id); if (old) old.odoo_name = null
+  b.employee_id = employeeId || null
+  const e = peopleList.find((p) => p.id === employeeId)
+  if (e) { e.odoo_name = b.display_name_ar; if (!e.team_id) Object.assign(e, { team_id: 1, team_name: 'نون', team_code: 'noon' }) }
+  return delay()
+}
 export const buyers = () => delay(buyersList)
 export const addBuyer = (name) => { if (role !== 'admin') return fail('new row violates row-level security policy'); buyersList.push({ id: buyersList.length + 1, display_name_ar: name, odoo_user_id: null, active: true }); return delay() }
 export const updateBuyer = (id, patch) => { Object.assign(buyersList.find((b) => b.id === id), patch); return delay() }
