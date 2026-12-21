@@ -151,6 +151,8 @@ function Day({ employeeId, day, access }) {
   const alerts = useLoad(() => (access.alerts ? monitor.alerts('all', employeeId, day, day) : Promise.resolve([])), [employeeId, day])
   const kinds = useLoad(() => monitor.apps(day, day, employeeId), [employeeId, day])
   const cats = useLoad(() => monitor.appCategories(), [])
+  const ot = useLoad(() => monitor.overtime(day, day), [day])
+  const otDay = (ot.data || []).find((o) => o.employee_id === employeeId)
   const [byKind, setByKind] = useState(() => localStorage.getItem('mon.tlKind') === '1')
   const kindOf = useMemo(() => (byKind && cats.data ? kindClassifier(cats.data) : null), [byKind, cats.data])
   const toggleKind = () => { localStorage.setItem('mon.tlKind', byKind ? '0' : '1'); setByKind(!byKind) }
@@ -193,6 +195,7 @@ function Day({ employeeId, day, access }) {
         <Stat label="مقفول" value={dur(s.locked)} />
         {(s.break > 0 || data.periods?.length > 0) && <Stat label="استراحة" value={dur(s.break)} />}
         {s.away > 0 && <Stat label="شغل بعيد عن الجهاز" value={dur(s.away)} />}
+        {otDay && <Stat label={otDay.off_day ? 'شغل في يوم إجازة' : `إضافي (قبل ${dur(otDay.before)} · بعد ${dur(otDay.after)})`} value={dur(otDay.before + otDay.after + otDay.off_day)} />}
       </div>
       <div className="card">
         <div className="mon-card-head">

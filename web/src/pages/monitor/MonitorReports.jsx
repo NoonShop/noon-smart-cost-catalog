@@ -32,7 +32,11 @@ export default function MonitorReports({ employeeId, query }) {
     go(`monitor/reports${v.e ? `/${v.e}` : ''}?from=${v.from}&to=${v.to}${v.g ? `&g=${v.g}` : ''}`)
   }
   const groups = useLoad(() => monitor.groups(), [])
-  const { data, error, loading, reload } = useLoad(() => monitor.report(from, to, group, employeeId || null), [from, to, group, employeeId])
+  const { data: raw, error, loading, reload } = useLoad(() => monitor.report(from, to, group, employeeId || null), [from, to, group, employeeId])
+  // overtime (0108): work outside the shift and on days off; the function takes up to 62 days
+  const otOk = (new Date(to) - new Date(from)) / 86400000 <= 62
+  const ot = useLoad(() => (otOk ? monitor.overtime(from, to, group) : Promise.resolve(null)), [from, to, group])
+  const data = useMemo(() => withOvertime(raw, ot.data), [raw, ot.data])
   return (
     <div className="mon-report">
       <div className="toolbar mon-report-bar">
@@ -59,6 +63,25 @@ export default function MonitorReports({ employeeId, query }) {
   )
 }
 
+/** adds ot (outside the shift on work days) and ot_off (days off) in minutes; null when not known */
+function withOvertime(r, ot) {
+  if (!r) return r
+  if (!ot) return { ...r, employees: r.employees.map((e) => ({ ...e, ot: null, ot_off: null })) }
+  const per = new Map(); const day = new Map()
+  for (const o of ot) {
+    const p = per.get(o.employee_id) || { ot: 0, ot_off: 0 }
+    p.ot += o.before + o.after; p.ot_off += o.off_day
+    per.set(o.employee_id, p); day.set(`${o.employee_id}-${o.day}`, o)
+  }
+  const id = r.employees.length === 1 ? r.employees[0].id : null
+  return {
+    ...r,
+    employees: r.employees.map((e) => ({ ...e, ...(per.get(e.id) || { ot: 0, ot_off: 0 }) })),
+    detail: r.detail && r.detail.map((d) => { const o = day.get(`${id}-${d.day}`); return { ...d, ot: o ? o.before + o.after : 0, ot_off: o ? o.off_day : 0 } }),
+  }
+}
+const otText = (x) => (x.ot === null || x.ot === undefined ? '—' : x.ot + x.ot_off ? `${dur(x.ot)}${x.ot_off ? ` · إجازة ${dur(x.ot_off)}` : ''}` : '—')
+
 function Totals({ rows }) {
   const sum = (k) => rows.reduce((a, r) => a + (r[k] || 0), 0)
   const work = sum('work'); const present = sum('present')
@@ -77,6 +100,7 @@ function Totals({ rows }) {
       <Stat label="أيام غياب" value={sum('absent')} tone={sum('absent') ? 'bad' : undefined} />
       <Stat label="أيام تأخير" value={sum('late_days')} tone={sum('late_days') ? 'warn' : undefined} />
       <Stat label="حركة مشبوهة" value={dur(sum('suspicious'))} tone={sum('suspicious') ? 'bad' : undefined} />
+      {sum('ot') + sum('ot_off') > 0 && <Stat label="إضافي · أيام إجازة" value={`${dur(sum('ot'))} · ${dur(sum('ot_off'))}`} />}
       {sum('break') + sum('away') > 0 && <Stat label="استراحة · شغل بعيد" value={`${dur(sum('break'))} · ${dur(sum('away'))}`} />}
       {hasAlerts && <Stat label="تنبيهات مهمة" value={high} tone={high ? 'bad' : undefined} onClick={() => go('monitor/alerts')} />}
     </div>
@@ -174,6 +198,7 @@ function TeamReport({ r, from, to, onEmployee }) {
         ['وقت منتج %', (x) => n(prodPct(x))], ['غير منتج (ساعة)', (x) => n(x.kinds ? hours(x.kinds.unproductive) : null)], ['خامل (ساعة)', (x) => n(hours(x.idle))],
         ['مقفول (ساعة)', (x) => n(hours(x.locked))], ['مشبوه (دقيقة)', (x) => n(x.suspicious)],
         ['استراحة (دقيقة)', (x) => n(x.break)], ['شغل بعيد عن الجهاز (دقيقة)', (x) => n(x.away)],
+        ['إضافي (ساعة)', (x) => n(x.ot === null ? null : hours(x.ot))], ['شغل في أيام الإجازة (ساعة)', (x) => n(x.ot_off === null ? null : hours(x.ot_off))],
         ['بنود سلّمها', (x) => n(x.output?.submitted)], ['بنود اتأكدت', (x) => n(x.output?.confirmed)], ['بنود رجعتله', (x) => n(x.output?.returned)],
         ['مهام خلصت', (x) => n(x.output?.tasks_done)], ['إنجاز لكل ساعة شغل', (x) => n(perHour(x))],
         ...(hasAlerts ? [['تنبيهات مهمة', (x) => n(x.alerts?.high)], ['تنبيهات متوسطة', (x) => n(x.alerts?.medium)]] : []),
@@ -219,7 +244,7 @@ function TeamReport({ r, from, to, onEmployee }) {
       <div className="table-wrap">
         <table className="table mon-report-table">
           <thead>
-            <tr><th>الموظف</th><th>حضر</th><th>غاب</th><th>تأخير</th><th>وقت الشغل</th><th>متوسط اليوم</th><th>بيبدأ</th><th>بيخلّص</th><th>النشاط</th><th title="من وقت الشغل الفعلي، على برامج ومواقع متصنفة منتجة">منتج</th><th>خامل</th><th>مشبوه</th><th>استراحة · بعيد</th><th title="البنود اللي سلّمها في أقسام الفريق والمهام اللي خلصها في نفس الأيام">الإنجاز</th>{hasAlerts && <th>تنبيهات</th>}<th>أكتر برنامج</th></tr>
+            <tr><th>الموظف</th><th>حضر</th><th>غاب</th><th>تأخير</th><th>وقت الشغل</th><th>متوسط اليوم</th><th>بيبدأ</th><th>بيخلّص</th><th>النشاط</th><th title="من وقت الشغل الفعلي، على برامج ومواقع متصنفة منتجة">منتج</th><th>خامل</th><th>مشبوه</th><th>استراحة · بعيد</th><th title="شغل فعلي على الجهاز برة المواعيد · وفي أيام الإجازة">إضافي</th><th title="البنود اللي سلّمها في أقسام الفريق والمهام اللي خلصها في نفس الأيام">الإنجاز</th>{hasAlerts && <th>تنبيهات</th>}<th>أكتر برنامج</th></tr>
           </thead>
           <tbody>
             {rows.map((x) => (
@@ -237,6 +262,7 @@ function TeamReport({ r, from, to, onEmployee }) {
                 <td>{dur(x.idle)}</td>
                 <td>{x.suspicious ? <span className="badge badge-bad">{dur(x.suspicious)}</span> : '—'}</td>
                 <td><BreakAway x={x} /></td>
+                <td className="nowrap mon-ot">{otText(x)}</td>
                 <td><Output x={x} /></td>
                 {hasAlerts && <td>{x.alerts?.high ? <span className="badge badge-bad">{x.alerts.high} مهم</span> : null} {x.alerts?.medium ? <span className="badge badge-warn">{x.alerts.medium}</span> : null}{!x.alerts?.high && !x.alerts?.medium ? '—' : null}</td>}
                 <td className="mono small">{x.apps?.[0]?.app || '—'}</td>
@@ -274,7 +300,7 @@ function EmployeeReport({ r, from, to, onBack }) {
         ['استراحة (دقيقة)', (x) => n(x.break)], ['شغل بعيد عن الجهاز (دقيقة)', (x) => n(x.away)],
         ['بنود سلّمها', (x) => n(x.output?.submitted)], ['بنود اتأكدت', (x) => n(x.output?.confirmed)], ['بنود رجعتله', (x) => n(x.output?.returned)],
         ['مهام خلصت', (x) => n(x.output?.tasks_done)], ['إنجاز لكل ساعة شغل', (x) => n(perHour(x))],
-        ['تأخير (دقيقة)', (x) => n(x.late)], ['تنبيهات', (x) => n(x.alerts)]],
+        ['تأخير (دقيقة)', (x) => n(x.late)], ['إضافي (دقيقة)', (x) => n(x.ot)], ['شغل في يوم إجازة (دقيقة)', (x) => n(x.ot_off)], ['تنبيهات', (x) => n(x.alerts)]],
     })
   }
   return (
@@ -306,7 +332,7 @@ function EmployeeReport({ r, from, to, onBack }) {
       {ex.error && <ErrorBox error={ex.error} />}
       <div className="table-wrap">
         <table className="table table-compact">
-          <thead><tr><th>اليوم</th><th>الحالة</th><th>أول نشاط</th><th>آخر نشاط</th><th>وقت الشغل</th><th>النشاط</th><th>خامل</th><th>مقفول</th><th>مشبوه</th><th>استراحة · بعيد</th>{e.alerts && <th>تنبيهات</th>}</tr></thead>
+          <thead><tr><th>اليوم</th><th>الحالة</th><th>أول نشاط</th><th>آخر نشاط</th><th>وقت الشغل</th><th>النشاط</th><th>خامل</th><th>مقفول</th><th>مشبوه</th><th>استراحة · بعيد</th><th>إضافي</th>{e.alerts && <th>تنبيهات</th>}</tr></thead>
           <tbody>
             {r.detail.map((d) => {
               const [label, tone] = STATUS(d)
@@ -319,6 +345,7 @@ function EmployeeReport({ r, from, to, onBack }) {
                   <td>{pct(d.activity)}</td><td>{d.first ? dur(d.idle) : '—'}</td><td>{d.first ? dur(d.locked) : '—'}</td>
                   <td>{d.suspicious ? <span className="badge badge-bad">{dur(d.suspicious)}</span> : '—'}</td>
                   <td><BreakAway x={d} /></td>
+                  <td className="nowrap mon-ot">{otText(d)}</td>
                   {e.alerts && <td>{d.alerts ? <span className="badge badge-bad">{d.alerts}</span> : '—'}</td>}
                 </tr>
               )
