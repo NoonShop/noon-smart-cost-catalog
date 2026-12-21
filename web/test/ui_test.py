@@ -390,8 +390,8 @@ with sync_playwright() as pw:
     p.fill("input[aria-label='اسم مشتري جديد']", "مشتري جديد"); p.click("text=إضافة"); p.wait_for_selector("td:has-text('مشتري جديد')")
     # link an existing Odoo buyer name to an employee: he shows under the Noon team with that name
     p.select_option("select[aria-label='اربط مشتري جديد بموظف']", label="أحمد (نون)")
-    wait_loc(p, "table[aria-label='موظفين الفريق'] tr:has-text('أحمد')", "مشتري جديد")
-    p.click("table[aria-label='أسماء المشترين'] tr:has-text('مشتري جديد') button:has-text('فك الربط')")
+    wait_loc(p, "table[aria-label='مشترين نون'] tr:has-text('مشتري جديد')", "أحمد")
+    p.click("table[aria-label='مشترين نون'] tr:has-text('مشتري جديد') button:has-text('فك الربط')")
     p.wait_for_selector("select[aria-label='اربط مشتري جديد بموظف']")
     p.click(".chips button:has-text('أمازون')"); p.wait_for_selector("td:has-text('سارة')")
     p.screenshot(path=f"{OUT}/09_settings.png", full_page=True)

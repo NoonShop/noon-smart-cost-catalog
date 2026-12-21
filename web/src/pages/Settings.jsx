@@ -45,45 +45,27 @@ function Buyers({ isAdmin, canLink }) {
     try { await fn(); reload() } catch (e) { setErr(e) }
   }
   const [list, people] = data || [[], []]
-  const teams = [...new Map(people.filter((p) => p.team_id && p.active).map((p) => [p.team_code || String(p.team_id), p.team_name])).entries()]
-  if (!teams.some(([k]) => k === 'noon')) teams.unshift(['noon', 'نون'])
-  const members = people.filter((p) => p.active && (p.team_code || String(p.team_id)) === team)
-  const buyerOf = (empId) => list.find((b) => b.employee_id === empId)
+  const key = (p) => p.team_code || String(p.team_id)
   const free = people.filter((p) => p.active && !list.some((b) => b.employee_id === p.id))
+  // نون: كل أسماء المشترين (تبع فريق نون زي ما هي) + موظفين نون اللي لسه مالهمش اسم مشتري
+  const noonExtra = free.filter((p) => key(p) === 'noon')
+  const teams = [['noon', 'نون', list.length + noonExtra.length],
+    ...[...new Map(people.filter((p) => p.team_id && p.active && key(p) !== 'noon').map((p) => [key(p), p.team_name])).entries()]
+      .map(([k, n]) => [k, n, people.filter((p) => p.active && key(p) === k).length])]
 
   return (
     <section className="card">
       <h2>المشترين</h2>
-      <p className="muted">المشترين هم موظفين الفريق. أي موظف تضيفه لفريق من <a href="#/hr/employees">شؤون الموظفين ← الموظفين</a> بيظهر هنا تحت فريقه، ولو في فريق نون وليه «اسمه في Odoo» بيبقى مشتري نون: التكلفة بتتحسب من طلبات الشراء اللي باسمه في حقل «Buyers» في Odoo.</p>
+      <p className="muted">كل الأسماء دي تبع فريق نون، والتكلفة بتتحسب من طلبات الشراء اللي باسمهم في حقل «Buyers» في Odoo. اربط كل اسم بالموظف بتاعه من عمود «الموظف»؛ الربط ده مش بيغيّر حاجة في حساب التكلفة. وأي موظف جديد تحطه في فريق من <a href="#/hr/employees">شؤون الموظفين</a> بيظهر هنا تحت فريقه.</p>
       {loading && <Loading />}
       <ErrorBox error={error || err} />
       {data && <>
         <div className="chips" role="tablist">
-          {teams.map(([k, n]) => <button key={k} className={team === k ? 'chip active' : 'chip'} onClick={() => setTeam(k)}>{n} ({people.filter((p) => p.active && (p.team_code || String(p.team_id)) === k).length})</button>)}
+          {teams.map(([k, n, c]) => <button key={k} className={team === k ? 'chip active' : 'chip'} onClick={() => setTeam(k)}>{n} ({c})</button>)}
         </div>
-        <table className="table table-compact" aria-label="موظفين الفريق">
-          <thead><tr><th>الموظف</th><th>اسمه في Odoo</th>{team === 'noon' && <th>مشتري نون</th>}</tr></thead>
-          <tbody>
-            {members.map((p) => {
-              const b = buyerOf(p.id)
-              return (
-                <tr key={p.id}>
-                  <td><a href={`#/hr/employee/${p.id}`}>{p.full_name}</a>{p.code ? <small className="muted"> · {p.code}</small> : null}</td>
-                  <td dir="auto">{p.odoo_name || <span className="muted">لسه — اكتبه من صفحة الموظف أو اربطه بمشتري تحت</span>}</td>
-                  {team === 'noon' && <td>{!b ? <span className="muted">—</span> : b.odoo_user_id ? <span className="badge badge-ok">مربوط بـ Odoo #{b.odoo_user_id}</span> : <span className="badge badge-warn">هيتربط في أول تحديث</span>}</td>}
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-        {members.length === 0 && <p className="muted">مفيش موظفين في الفريق ده لسه.</p>}
-        {team !== 'noon' && <p className="muted small">حساب التكلفة من المشترين لسه لفريق نون بس.</p>}
-
-        {team === 'noon' && <>
-          <h3>أسماء المشترين في Odoo</h3>
-          <p className="muted small">اربط كل اسم بالموظف بتاعه. الربط برقم Odoo بيفضل زي ما هو، والموظف بيتنقل لفريق نون لو مالوش فريق.</p>
-          <table className="table table-compact" aria-label="أسماء المشترين">
-            <thead><tr><th>الاسم في Odoo</th><th>مستخدم Odoo</th><th>الحالة</th><th>الموظف</th>{isAdmin && <th></th>}</tr></thead>
+        {team === 'noon' ? <>
+          <table className="table table-compact" aria-label="مشترين نون">
+            <thead><tr><th>الاسم في Odoo</th><th>مستخدم Odoo</th><th>الموظف</th><th>الحالة</th>{isAdmin && <th></th>}</tr></thead>
             <tbody>
               {list.map((b) => {
                 const emp = people.find((p) => p.id === b.employee_id)
@@ -91,20 +73,30 @@ function Buyers({ isAdmin, canLink }) {
                   <tr key={b.id}>
                     <td>{b.display_name_ar}</td>
                     <td>{b.odoo_user_id ? <>{b.odoo_display_name || '—'} <small className="muted">#{b.odoo_user_id}</small></> : <span className="muted">لم يُربط بعد</span>}</td>
-                    <td>{b.active ? <span className="badge badge-ok">مفعّل</span> : <span className="badge badge-muted">موقوف</span>}{emp && emp.team_code !== 'noon' ? <div className="small warn-text">الموظف مش في فريق نون</div> : null}</td>
                     <td>
-                      {emp ? <>{emp.full_name}{canLink && <button className="btn btn-link btn-sm" onClick={() => act(() => linkBuyer(b.id, null))}>فك الربط</button>}</>
+                      {emp ? <><a href={`#/hr/employee/${emp.id}`}>{emp.full_name}</a>{canLink && <button className="btn btn-link btn-sm" onClick={() => act(() => linkBuyer(b.id, null))}>فك الربط</button>}
+                          {emp.team_code !== 'noon' ? <div className="small warn-text">الموظف ده مش في فريق نون</div> : null}</>
                         : canLink ? (
                           <select aria-label={`اربط ${b.display_name_ar} بموظف`} value="" onChange={(e) => e.target.value && act(() => linkBuyer(b.id, e.target.value))}>
                             <option value="">اربطه بموظف…</option>
                             {free.map((p) => <option key={p.id} value={p.id}>{p.full_name}{p.team_name ? ` (${p.team_name})` : ''}</option>)}
                           </select>
-                        ) : <span className="muted">مش مربوط</span>}
+                        ) : <span className="muted">مش مربوط لسه</span>}
                     </td>
+                    <td>{b.active ? <span className="badge badge-ok">مفعّل</span> : <span className="badge badge-muted">موقوف</span>}</td>
                     {isAdmin && <td>{b.employee_id ? <span className="muted small">من صفحة الموظف</span> : <button className="btn btn-sm btn-ghost" onClick={() => act(() => updateBuyer(b.id, { active: !b.active }))}>{b.active ? 'إيقاف' : 'تفعيل'}</button>}</td>}
                   </tr>
                 )
               })}
+              {noonExtra.map((p) => (
+                <tr key={p.id}>
+                  <td dir="auto">{p.odoo_name || <span className="muted">لسه مالوش اسم في Odoo</span>}</td>
+                  <td><span className="muted">—</span></td>
+                  <td><a href={`#/hr/employee/${p.id}`}>{p.full_name}</a></td>
+                  <td><span className="badge badge-muted">مش مشتري لسه</span></td>
+                  {isAdmin && <td></td>}
+                </tr>
+              ))}
             </tbody>
           </table>
           {isAdmin && (
@@ -113,6 +105,16 @@ function Buyers({ isAdmin, canLink }) {
               <button className="btn">إضافة</button>
             </form>
           )}
+        </> : <>
+          <table className="table table-compact" aria-label="موظفين الفريق">
+            <thead><tr><th>الموظف</th><th>اسمه في Odoo</th></tr></thead>
+            <tbody>
+              {people.filter((p) => p.active && key(p) === team).map((p) => (
+                <tr key={p.id}><td><a href={`#/hr/employee/${p.id}`}>{p.full_name}</a></td><td dir="auto">{p.odoo_name || '—'}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="muted small">حساب التكلفة من المشترين لسه لفريق نون بس.</p>
         </>}
       </>}
     </section>
