@@ -26,7 +26,8 @@ export function ProfileBody({ ctx, emp, data, reload, canCancel, overlap = true 
     if (error) toast(error.message); else { toast('اتلغى الطلب'); reload(); }
   }
   return (
-    <>
+    <div className="emp-body">
+      <div className="emp-main">
       <div className={`card${overlap ? ' overlap' : ''}`} style={{ boxShadow: '0 2px 10px rgba(14,59,48,.08)' }}>
         <div className="between"><h3>بصمة النهارده · {dayLabel(ctx.today)}</h3>{todayRec && <DayStatus d={todayRec} />}</div>
         <div className="grid3" style={{ gridTemplateColumns: 'repeat(3,1fr)', textAlign: 'center' }}>
@@ -58,6 +59,8 @@ export function ProfileBody({ ctx, emp, data, reload, canCancel, overlap = true 
         </div>
       </div>
 
+      </div>
+      <div className="emp-side">
       <div className="between"><h3>الطلبات</h3>{canCancel && <a className="btn yellow" href="#/hr/request">+ طلب جديد</a>}</div>
       <div className="card flat list">
         {reqs.length === 0 && <div className="empty">مفيش طلبات</div>}
@@ -74,7 +77,8 @@ export function ProfileBody({ ctx, emp, data, reload, canCancel, overlap = true 
           </div>
         ))}
       </div>
-    </>
+      </div>
+    </div>
   );
 }
 
@@ -115,7 +119,7 @@ export default function EmpHome({ me, ctx, reload }) {
             <div className="small" style={{ color: '#B9D3CA' }}>{me.code ? `كود ${me.code}` : 'لسه مالكش كود'}{teamName(ctx, me.team_id) ? ` · فريق ${teamName(ctx, me.team_id)}` : ''}{me.department ? ` · ${me.department}` : ''}{me.job_title ? ` · ${me.job_title}` : ''}</div></div>
         </div>
       </div></div>
-      <div className="page narrow" style={{ paddingTop: 0 }}>
+      <div className="page narrow me-page" style={{ paddingTop: 0 }}>
         {incomplete && <CompleteInfo me={me} reload={reload} />}
         <ProfileBody ctx={ctx} emp={me} data={data} reload={reload} canCancel overlap={!incomplete} />
       </div>

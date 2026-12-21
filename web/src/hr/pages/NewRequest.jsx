@@ -56,7 +56,7 @@ export default function NewRequest({ me, ctx, reload, isHr, param }) {
 
   const leaveDays = !isPerm && endDate >= start ? daysBetween(start, endDate) + 1 : 0;
   return (
-    <div className="page narrow">
+    <div className="page narrow form-page">
       <div className="between"><h1>طلب جديد</h1>{emp.id !== me.id && <span className="chip c-blue">لـ {emp.full_name}</span>}</div>
       <div className="card">
         <h3>نوع الطلب</h3>
