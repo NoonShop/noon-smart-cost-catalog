@@ -89,9 +89,8 @@ impl Settings {
         let minute = local.hour() * 60 + local.minute();
         let today = local.weekday().num_days_from_sunday();
         let yesterday = (today + 6) % 7;
-        let on = |days_back: i64, dow: u32| {
-            self.work_days.contains(&dow) && !self.is_off_day(local.date() - chrono::Duration::days(days_back))
-        };
+        let on =
+            |days_back: i64, dow: u32| self.work_days.contains(&dow) && !self.is_off_day(local.date() - chrono::Duration::days(days_back));
         if start == end {
             return on(0, today);
         }
@@ -173,7 +172,13 @@ mod tests {
         assert!(!s.is_work_time(at(2026, 12, 16, 11, 0))); // a Wednesday, but a holiday
         assert!(s.is_work_time(at(2026, 12, 17, 11, 0)));
         // a night shift that started on the day off is off after midnight too
-        let n = Settings { work_start: "22:00".into(), work_end: "06:00".into(), work_days: vec![3, 4], off_days: vec!["2026-12-16".into()], ..Default::default() };
+        let n = Settings {
+            work_start: "22:00".into(),
+            work_end: "06:00".into(),
+            work_days: vec![3, 4],
+            off_days: vec!["2026-12-16".into()],
+            ..Default::default()
+        };
         assert!(!n.is_work_time(at(2026, 12, 16, 23, 0)));
         assert!(!n.is_work_time(at(2026, 12, 17, 5, 0)));
         assert!(n.is_work_time(at(2026, 12, 17, 23, 0)));
