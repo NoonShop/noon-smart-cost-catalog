@@ -47,7 +47,7 @@ select 'E2E-SN', '103', w.day + time '10:30', 'device' from w where w.n = 7;   -
 insert into public.hr_punches (device_sn, device_user_id, punched_at, source)
 select 'E2E-SN', '105', w.day + t.at, 'device' from w, (values (time '08:58'), (time '17:03')) t(at) where w.n = 1;   -- هاني: once
 
--- هاني has a loan whose installment his pay cannot cover: approving the month defers it (0110)
+-- هاني has a loan whose installment his pay cannot cover: approving the month defers it (0112)
 insert into public.hr_loans (employee_id, amount, installment, start_period)
 select e.id, 3000, 1000, to_char(d.prev_to, 'YYYY-MM') from public.hr_employees e, d where e.code = '105';
 

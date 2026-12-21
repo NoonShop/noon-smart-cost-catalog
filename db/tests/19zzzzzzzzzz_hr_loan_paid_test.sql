@@ -1,5 +1,5 @@
 -- =====================================================================
--- Tests for 0110: approving a month records what each loan actually got; reopening removes it.
+-- Tests for 0112: approving a month records what each loan actually got; reopening removes it.
 -- =====================================================================
 \set ON_ERROR_STOP 1
 \pset tuples_only on
