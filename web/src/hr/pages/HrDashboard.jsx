@@ -16,13 +16,14 @@ export default function HrDashboard({ me, ctx, reload }) {
       const p = employeePeriod(ctx, e, period);
       return { e, p, today: p.days.find((d) => d.date === ctx.today), yday: p.days.find((d) => d.date === yesterday) };
     });
-    const c = { present: 0, late: 0, absent: 0, leave: 0, notYet: 0, off: 0 };
+    const c = { present: 0, late: 0, absent: 0, leave: 0, notYet: 0, noPunch: 0, off: 0 };
     for (const r of rows) {
       const s = r.today?.status;
       if (s === 'present' || s === 'mission') { c.present++; if (r.today.lateMin && !r.today.flags.includes('في السماح')) c.late++; }
       else if (s === 'absent') c.absent++;
       else if (['leave', 'sick', 'unpaid'].includes(s)) c.leave++;
       else if (s === 'today') c.notYet++;
+      else if (s === 'no_punch') c.noPunch++;
       else c.off++;
     }
     const alerts = [];
@@ -70,6 +71,7 @@ export default function HrDashboard({ me, ctx, reload }) {
         <div className="stat"><div className="muted">غايب</div><div className="v red">{view.c.absent}</div></div>
         <div className="stat"><div className="muted">لسه ماحضرش</div><div className="v">{view.c.notYet}</div></div>
         <div className="stat"><div className="muted">إجازة</div><div className="v">{view.c.leave}</div></div>
+        {view.c.noPunch > 0 && <div className="stat"><div className="muted">مش على البصمة</div><div className="v">{view.c.noPunch}</div></div>}
         <div className="stat"><div className="muted">طلبات مستنياك</div><div className="v green">{pending.length}</div></div>
       </div>
 

@@ -22,7 +22,7 @@ export function Toaster() {
   return m ? <div className="toast" role="status">{m}</div> : null;
 }
 
-const STATUS_CHIP = { present: 'c-green', absent: 'c-red', leave: 'c-blue', sick: 'c-blue', unpaid: 'c-amber', mission: 'c-purple', off: 'c-gray', holiday: 'c-gray', future: 'c-gray', before_hire: 'c-gray', today: 'c-gray' };
+const STATUS_CHIP = { present: 'c-green', absent: 'c-red', leave: 'c-blue', sick: 'c-blue', unpaid: 'c-amber', mission: 'c-purple', off: 'c-gray', holiday: 'c-gray', future: 'c-gray', before_hire: 'c-gray', today: 'c-gray', no_punch: 'c-gray' };
 export function DayStatus({ d }) {
   let cls = STATUS_CHIP[d.status] || 'c-gray'; let label = STATUS_LABELS[d.status];
   if (d.status === 'present' && d.lateMin && !d.flags.includes('في السماح')) { cls = 'c-amber'; label = `متأخر ${d.lateMin} د`; }

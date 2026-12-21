@@ -189,3 +189,34 @@ test('after the last day nothing is paid', () => {
   const s = summarize(days, emp, settings);
   assert.equal(s.money.absence, 15 * 200);   // 13 → 27 December
 });
+
+test('never punched → «مش على البصمة», no absence, no deduction (like the KPI)', () => {
+  const days = computeDays({ ...base, punches: [], firstPunch: null });
+  const s = summarize(days, emp, settings);
+  const work = days.filter((d) => d.period === '2026-12' && !['off', 'holiday'].includes(d.status));
+  assert.ok(work.length > 20 && work.every((d) => d.status === 'no_punch'));
+  assert.equal(s.totals.absent, 0);
+  assert.equal(s.totals.absenceDeductDays + s.totals.penaltyDays + s.totals.balanceDays, 0);
+  assert.equal(s.money.net, 6000);
+});
+
+test('counted from the first punch: days before it are not absences, days after it are', () => {
+  const punches = full('2026-12-08', per.to, ['2026-12-10']);
+  const days = computeDays({ ...base, punches, firstPunch: '2026-12-08' });
+  const s = summarize(days, emp, settings);
+  assert.equal(days.find((d) => d.date === '2026-12-03').status, 'no_punch');
+  assert.equal(days.find((d) => d.date === '2026-12-10').status, 'absent');
+  assert.equal(s.totals.absent, 1);
+});
+
+test('first punch unknown (old database) → absences as before', () => {
+  const days = computeDays({ ...base, punches: [] });
+  assert.ok(days.some((d) => d.status === 'absent'));
+  assert.ok(!days.some((d) => d.status === 'no_punch'));
+});
+
+test('approved leave before the first punch still counts as leave', () => {
+  const req = { type: 'annual', status: 'approved', start_date: '2026-12-01', end_date: '2026-12-01' };
+  const days = computeDays({ ...base, punches: [], firstPunch: null, requests: [req] });
+  assert.equal(days.find((d) => d.date === '2026-12-01').status, 'leave');
+});
