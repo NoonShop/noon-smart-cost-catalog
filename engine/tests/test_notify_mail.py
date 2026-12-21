@@ -33,7 +33,7 @@ def world(dsn, monkeypatch):  # noqa: F811
         conn.execute("insert into public.noon_daily_sales (sku, day, shipped_units) values ('A1', current_date - 1, 50)")
         conn.execute("insert into public.product_prices (product_id, current_price, margin_now, profit_now) "
                      "select id, 20, -0.2, -4 from public.products where sku = 'A1' "
-                     "on conflict (product_id) do update set profit_now = -4")
+                     "on conflict (product_id) do update set current_price = 20, margin_now = -0.2, profit_now = -4")
     monkeypatch.setenv("DATABASE_URL", dsn)
     FakeSMTP.sent = []
     return dsn
