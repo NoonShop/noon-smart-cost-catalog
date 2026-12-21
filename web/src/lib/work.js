@@ -2,10 +2,17 @@
 import { addWorkHours } from './team.js'
 
 export const ITEM_STATUS = {
-  queue: 'في الطابور', todo: 'جديد', doing: 'شغال عليه', hold: 'انتظار', checking: 'قيد التحقق', review: 'للمراجعة',
+  queue: 'في الطابور', todo: 'جديد', doing: 'شغال عليه', hold: 'انتظار', checking: 'قيد التحقق', waiting: 'فترة انتظار', review: 'للمراجعة',
   confirmed: 'اتأكد', closed: 'اتقفل',
 }
-export const OPEN = ['queue', 'todo', 'doing', 'hold', 'checking', 'review']
+export const OPEN = ['queue', 'todo', 'doing', 'hold', 'checking', 'waiting', 'review']
+export const SUBMITTED = ['checking', 'waiting', 'review']
+
+// how a finished item ended (0097) — counts in the KPI
+export const OUTCOME = {
+  verified: ['اتأكد من نون', 'g'], unreviewed: ['اتقفل بدون مراجعة من نون', 'w'], approved: ['اعتمده المراجع', 'g'],
+  improved: ['اتحسّن', 'g'], not_improved: ['ما اتحسّنش', 'r'], closed: ['اتقفل يدوي', ''],
+}
 export const isOpenItem = (i) => OPEN.includes(i.status)
 export const isMineActive = (i) => ['todo', 'doing', 'hold'].includes(i.status)
 
@@ -18,6 +25,7 @@ export const CHECK_LABEL = {
   restock: 'الموقع بيتأكد إن الكمية وصلت مستودع نون في Odoo',
   liquidation: 'الموقع بيتأكد إن السعر نزل لسعر التصفية أو المخزون اتسحب',
   cost: 'الموقع بيتأكد إن التكلفة اتسجلت والمنتج اتطابق',
+  sales: 'بعد التسليم بيستنى فترة الانتظار ويقارن المبيعات قبل وبعد',
   human: 'حد من الإدارة بيراجعه ويعتمده',
 }
 
@@ -26,6 +34,8 @@ export const EVENT_TEXT = {
   start: 'بدأ', hold: 'انتظار', resume: 'كمّل', submit: 'سلّم', notmine: 'قال مش قسمي', confirmed: 'فحص الليل: اتأكد',
   approve: 'اتعتمد', return: 'رجع', escalated: 'رجع للمرة التالتة — للمشرف', to_review: 'راح للمراجعة البشرية',
   close: 'اتقفل', reopen: 'اتفتح تاني', comment: 'تعليق',
+  bounced: 'رجع: نون ما اتغيّرش', unreviewed: 'اتقفل بدون مراجعة من نون', improved: 'اتحسّن بعد فترة الانتظار',
+  not_improved: 'ما اتحسّنش بعد فترة الانتظار', audit_ok: 'العينة الأسبوعية: سليم', audit_bad: 'العينة الأسبوعية: مش سليم',
 }
 
 // the deadline: the due date, else the section's work hours from when the current attempt started (+ time on hold)

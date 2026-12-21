@@ -28,7 +28,7 @@ declare j jsonb; v_price bigint; v_content bigint; v_ads bigint; r jsonb;
         e1 uuid := '00000000-0000-0000-0000-0000000000e1'; e2 uuid := '00000000-0000-0000-0000-0000000000e2';
 begin
   j := public.team_sections_info();
-  assert jsonb_array_length(j->'sections') = 11, '11 sections';
+  assert jsonb_array_length(j->'sections') = 12, '12 sections (stagnant added in 0097)';
   assert (j->'me'->>'manager')::boolean, 'admin manages';
   assert (j->'opts'->>'grace_days')::int = 2, 'grace 2 days';
   select (x->>'id')::bigint into v_price from jsonb_array_elements(j->'sections') x where x->>'code' = 'price';
@@ -137,7 +137,8 @@ begin
   perform app_private.team_work_check();
   assert (select status from public.team_work_items where id = current_setting('test.q')::bigint) = 'confirmed', 'content confirmed';
   assert exists (select 1 from public.team_work_items i join public.team_sections s on s.id = i.section_id
-                  where s.code = 'images' and i.sku = 'WS5' and i.status = 'queue'), 'images item spawned';
+                  where s.code = 'images' and i.sku = 'WS5' and i.status = 'todo'
+                    and i.assignee = '00000000-0000-0000-0000-0000000000e2'), 'images item spawned, straight to the product''s owner (0097)';
   assert app_private.work_ms('2026-12-05 08:00+02', '2026-12-05 10:00+02') = 3600000, 'work hours from 9 (Saturday)';
   assert app_private.work_ms('2026-12-04 08:00+02', '2026-12-04 18:00+02') = 0, 'Friday off';
 end $$;
@@ -172,7 +173,7 @@ begin
 
   -- reports
   j := public.team_items_report(now() - interval '7 days', now() + interval '1 day');
-  assert jsonb_array_length(j->'sections') = 11 and jsonb_array_length(j->'people') >= 2, 'report: ' || left(j::text, 200);
+  assert jsonb_array_length(j->'sections') = 12 and jsonb_array_length(j->'people') >= 2, 'report: ' || left(j::text, 200);
   assert (select (x->>'confirmed')::int from jsonb_array_elements(j->'sections') x where x->>'code' is null and (x->>'id')::bigint = current_setting('test.price')::bigint) >= 0, 'section row';
 end $$;
 

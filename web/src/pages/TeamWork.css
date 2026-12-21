@@ -114,6 +114,28 @@
 .param-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .4rem; }
 .param-form label { display: flex; flex-direction: column; gap: .15rem; }
 .param-form input { width: 6rem; }
+/* 0097: the waiting period and how an item ended */
+.task-st.st-waiting { background: #eef0fb; color: #3a4aa6; }
+.badge.outcome-g { background: var(--ok-bg); color: var(--ok); }
+.badge.outcome-w { background: #fbefd9; color: #8a5710; }
+.badge.outcome-r { background: #fde8e6; color: #a2281c; }
+.badge.outcome-n { background: var(--mute-bg); color: var(--muted); }
+.bad-text { color: var(--bad); font-weight: 600; }
+/* لوحتي / لوحة المدير */
+.kpi-score { font-family: var(--display); font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.kpi-score small { font-size: .9rem; color: var(--muted); font-weight: 400; }
+.kpi-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .8rem; margin: .6rem 0; }
+.kpi-part { display: flex; flex-direction: column; gap: .25rem; }
+.kpi-part-head { display: flex; justify-content: space-between; gap: .5rem; font-weight: 600; }
+.kpi-bar { height: 8px; border-radius: 4px; background: var(--mute-bg); overflow: hidden; }
+.kpi-fill { display: block; height: 100%; border-radius: 4px; }
+.kpi-ok { background: var(--ok); } .kpi-warn { background: var(--warn); } .kpi-bad { background: var(--bad); } .kpi-none { background: transparent; }
+.kpi-table tr.clickable { cursor: pointer; }
+.kpi-trend { color: var(--accent, #2b59c3); vertical-align: middle; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: .6rem .9rem; }
+.audit-list { display: flex; flex-direction: column; gap: .6rem; }
+.member-cap { display: inline-flex; gap: .3rem; align-items: center; }
+.member-cap input { width: 4.5rem; }
 
 /* Settings → الإجازات الرسمية (0084) */
 .holiday-list { list-style: none; padding: 0; margin: 0 0 .6rem; display: flex; flex-direction: column; gap: .35rem; }

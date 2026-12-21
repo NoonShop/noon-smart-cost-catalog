@@ -7,7 +7,7 @@ import { useLoad, Loading, ErrorBox, Empty, Stat } from '../ui.jsx'
 import { dateTime, errorText } from '../lib/format.js'
 import { HOLD_REASONS, ago } from '../lib/team.js'
 import {
-  ITEM_STATUS, CHECK_LABEL, EVENT_TEXT, itemDeadline, itemLate, isMineActive, msText, pct, spreadEvenly, STAG_LABEL,
+  ITEM_STATUS, CHECK_LABEL, EVENT_TEXT, OUTCOME, SUBMITTED, itemDeadline, itemLate, isMineActive, msText, pct, spreadEvenly, STAG_LABEL,
 } from '../lib/work.js'
 import './TeamWork.css'
 
@@ -38,7 +38,7 @@ const openCount = (items, u) => items.filter((i) => i.assignee === u && isMineAc
 export function Mine({ ctx }) {
   const mine = ctx.items.filter((i) => i.assignee === ctx.me && isMineActive(i))
   const queue = ctx.items.filter((i) => i.status === 'queue' && ctx.worksIn.has(i.section_id))
-  const checking = ctx.items.filter((i) => i.assignee === ctx.me && ['checking', 'review'].includes(i.status))
+  const checking = ctx.items.filter((i) => i.assignee === ctx.me && SUBMITTED.includes(i.status))
   const bySec = groupBy(mine, (i) => i.section_id)
   const secIds = Object.keys(bySec).map(Number).sort((a, b) => (ctx.sec(a)?.sort || 0) - (ctx.sec(b)?.sort || 0))
   const [pick, setPick] = useState(null)
@@ -52,7 +52,7 @@ export function Mine({ ctx }) {
         <Stat label="عندك" value={mine.length} />
         <Stat label="راجعلك" value={returned} tone={returned ? 'warn' : undefined} />
         <Stat label="متأخر" value={late} tone={late ? 'bad' : undefined} />
-        <Stat label="قيد التحقق والمراجعة" value={checking.length} />
+        <Stat label="قيد التحقق والمراجعة والانتظار" value={checking.length} />
       </div>
       {mine.length === 0 ? <Empty>مفيش بنود عندك دلوقتي. أي منتج يتبعتلك هيظهر هنا متقسّم حسب القسم.</Empty> : (
         <>
@@ -167,7 +167,7 @@ function ItemRow({ item: i, ctx, showSection, selectable, checked, onCheck }) {
   const s = ctx.sec(i.section_id)
   const late = itemLate(i, s)
   const tone = i.escalated ? 'tone-late' : i.returned && isMineActive(i) ? 'tone-hold' : late ? 'tone-late' : i.urgent ? 'tone-urgent'
-    : i.status === 'doing' ? 'tone-doing' : ['checking', 'review'].includes(i.status) ? 'tone-review' : i.status === 'confirmed' ? 'tone-done' : ''
+    : i.status === 'doing' ? 'tone-doing' : SUBMITTED.includes(i.status) ? 'tone-review' : i.status === 'confirmed' ? 'tone-done' : ''
   return (
     <article className={`task-card item-card ${tone}`}>
       <div className="item-head">
@@ -181,6 +181,9 @@ function ItemRow({ item: i, ctx, showSection, selectable, checked, onCheck }) {
             {i.returns > 0 && <span className="badge badge-back">رجع {i.returns === 1 ? 'مرة' : `${i.returns} مرات`}</span>}
             {i.escalated && <span className="badge badge-urgent">للمشرف</span>}
             {i.status === 'hold' && <span className="badge badge-hold">{i.hold_reason}</span>}
+            {i.bounces > 0 && isMineActive(i) && <span className="badge badge-back">نون ما اتغيّرش{i.bounces > 1 ? ` ×${i.bounces}` : ''}</span>}
+            {i.outcome && OUTCOME[i.outcome] && <span className={`badge outcome-${OUTCOME[i.outcome][1] || 'n'}`}>{OUTCOME[i.outcome][0]}</span>}
+            {i.audit === 'bad' && <span className="badge badge-urgent">العينة: مش سليم</span>}
           </div>
           {i.returned && isMineActive(i) && i.result && <div className="item-back">رجع: {i.result}</div>}
           {i.reason && <div className="item-reason">{i.reason}</div>}
@@ -192,6 +195,9 @@ function ItemRow({ item: i, ctx, showSection, selectable, checked, onCheck }) {
             {i.attempt > 1 && <span>المحاولة {i.attempt}</span>}
             {isMineActive(i) && <span className={late ? 'bad-text' : ''}>المهلة {dateTime(itemDeadline(i, s))}</span>}
             {i.status === 'checking' && i.result && <span>آخر فحص: {i.result}</span>}
+            {i.status === 'waiting' && i.wait_until && <span>القياس {dateTime(i.wait_until)}{i.sales_before != null ? ` · مبيعات قبل: ${i.sales_before}` : ''}</span>}
+            {i.cover_for && <span className="muted">بدل {ctx.name(i.cover_for)}</span>}
+            {i.owner && i.owner !== i.assignee && <span className="muted">صاحب المنتج: {ctx.name(i.owner)}</span>}
             {i.status === 'confirmed' && <span>اتأكد {ago(i.confirmed_at)}</span>}
             {i.status === 'queue' && <span>من {ago(i.created_at)}</span>}
           </div>
@@ -221,8 +227,13 @@ function ItemDetail({ id, ctx }) {
   return (
     <div className="task-body">
       {i.note && <p className="task-note">{i.note}</p>}
-      <BeforeNow before={i.before} now={i.now} />
+      <BeforeNow before={i.before} after={i.after} now={i.now} />
       <p className="muted small">{CHECK_LABEL[s?.check_kind]}</p>
+      {i.status === 'waiting' && (
+        <p className="task-note">فترة انتظار لحد {dateTime(i.wait_until)} — بعدها الموقع يقارن المبيعات: مبيعات {s?.wait_days || 7} يوم قبل التسليم {i.sales_before ?? '—'} قطعة.
+          النجاح: {Number(i.sales_before) > 0 ? `زيادة ${s?.success?.min_lift_pct ?? 20}% على الأقل` : `بيع ${s?.success?.min_units ?? 1} قطعة على الأقل`}.</p>
+      )}
+      {i.sales_after != null && ['confirmed', 'closed'].includes(i.status) && <p className="muted small">المبيعات: قبل {i.sales_before ?? '—'} ← بعد {i.sales_after}</p>}
       {err && <ErrorBox error={err} />}
       {w && (
         <div className="task-actions">
@@ -234,13 +245,13 @@ function ItemDetail({ id, ctx }) {
           {mine && ['todo', 'doing', 'hold'].includes(i.status) && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setForm('notmine')}>مش قسمي</button>}
           {sup && ['review', 'checking'].includes(i.status) && <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => setForm('approve')}>اعتمد</button>}
           {sup && ['review', 'checking', 'confirmed'].includes(i.status) && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setForm('return')}>رجّعه</button>}
-          {sup && !['confirmed', 'closed', 'checking'].includes(i.status) && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setForm('assign')}>{i.assignee ? 'حوّل لحد تاني' : 'وزّعه'}</button>}
+          {sup && !['confirmed', 'closed', 'checking', 'waiting'].includes(i.status) && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => setForm('assign')}>{i.assignee ? 'حوّل لحد تاني' : 'وزّعه'}</button>}
           {sup && ['todo', 'doing', 'hold', 'review'].includes(i.status) && i.assignee && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => act('unassign')}>رجّعه للطابور</button>}
           {sup && !['confirmed', 'closed'].includes(i.status) && <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => setForm('close')}>اقفله</button>}
           {sup && i.status === 'closed' && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => act('reopen')}>افتحه تاني</button>}
         </div>
       )}
-      {form === 'submit' && <SubmitForm steps={s?.steps || []} busy={busy} onCancel={() => setForm(null)} onSubmit={(note, done) => act('submit', note, null, { steps: done })} human={s?.check_kind === 'human'} />}
+      {form === 'submit' && <SubmitForm steps={s?.steps || []} busy={busy} onCancel={() => setForm(null)} onSubmit={(note, done) => act('submit', note, null, { steps: done })} human={s?.check_kind === 'human'} section={s} />}
       {form === 'hold' && <ReasonForm title="محتاج إيه؟ (العداد هيقف)" options={HOLD_REASONS} busy={busy} onCancel={() => setForm(null)} onSubmit={(r) => act('hold', r)} label="حطه في الانتظار" />}
       {form === 'notmine' && <ReasonForm title="ليه مش قسمك؟" options={['المشكلة في قسم تاني', 'مش من شغلي']} busy={busy} onCancel={() => setForm(null)} onSubmit={(r) => act('notmine', r)} label="رجّعه للطابور" />}
       {form === 'close' && <ReasonForm title="سبب القفل" options={['المنتج اتشال من نون', 'مش محتاج شغل', 'اتبعت بالغلط']} busy={busy} onCancel={() => setForm(null)} onSubmit={(r) => act('close', r)} label="اقفله" />}
@@ -260,17 +271,18 @@ function ItemDetail({ id, ctx }) {
 
 const ROWS = [['price', 'السعر'], ['margin', 'الربح %'], ['live', 'Live'], ['buy_box', 'Buy Box %'], ['stock', 'مخزون نون'], ['cost', 'التكلفة'], ['issues', 'أسباب نون']]
 const show = (k, v) => (v == null || v === '' ? '—' : k === 'live' ? (v ? 'أيوه' : 'لأ') : v)
-function BeforeNow({ before = {}, now = {} }) {
-  const rows = ROWS.filter(([k]) => (before?.[k] ?? now?.[k]) != null)
+function BeforeNow({ before = {}, after = null, now = {} }) {
+  const rows = ROWS.filter(([k]) => (before?.[k] ?? after?.[k] ?? now?.[k]) != null)
   if (!rows.length) return null
+  const cls = (k) => (k === 'issues' ? 'small' : 'num')
   return (
     <div className="table-wrap">
       <table className="table table-compact before-now">
-        <thead><tr><th /><th>وقت الإرسال</th><th>دلوقتي</th></tr></thead>
+        <thead><tr><th /><th>وقت الإرسال</th>{after && <th>وقت التسليم</th>}<th>دلوقتي</th></tr></thead>
         <tbody>
           {rows.map(([k, label]) => {
-            const a = show(k, before?.[k]); const b = show(k, now?.[k]); const changed = String(a) !== String(b)
-            return <tr key={k}><th scope="row">{label}</th><td className={k === 'issues' ? 'small' : 'num'}>{a}</td><td className={`${k === 'issues' ? 'small' : 'num'} ${changed ? 'changed' : ''}`}>{b}</td></tr>
+            const a = show(k, before?.[k]); const m = show(k, after?.[k]); const b = show(k, now?.[k]); const changed = String(a) !== String(b)
+            return <tr key={k}><th scope="row">{label}</th><td className={cls(k)}>{a}</td>{after && <td className={`${cls(k)} ${String(a) !== String(m) ? 'changed' : ''}`}>{m}</td>}<td className={`${cls(k)} ${changed ? 'changed' : ''}`}>{b}</td></tr>
           })}
         </tbody>
       </table>
@@ -285,7 +297,7 @@ function History({ events, ctx }) {
         <li key={e.id} className={e.kind === 'comment' ? 'ev-comment' : `ev-${e.kind}`}>
           <span className="muted small">{dateTime(e.created_at)}</span>
           <b>{ctx.name(e.actor)}</b>
-          <span>{EVENT_TEXT[e.kind] || e.kind}{e.to_user && ['assign', 'auto_assign', 'created', 'take', 'return'].includes(e.kind) ? ` ← ${ctx.name(e.to_user)}` : ''}</span>
+          <span>{EVENT_TEXT[e.kind] || e.kind}{e.to_user && ['assign', 'auto_assign', 'created', 'take', 'return', 'bounced'].includes(e.kind) ? ` ← ${ctx.name(e.to_user)}` : ''}</span>
           {e.attempt > 1 && ['submit', 'return'].includes(e.kind) && <span className="muted small">(المحاولة {e.attempt})</span>}
           {e.data?.ms != null && e.kind === 'submit' && <span className="muted small">{msText(e.data.ms)}</span>}
           {e.data?.quality && <span className="muted small">تقييم {e.data.quality}/5</span>}
@@ -297,7 +309,8 @@ function History({ events, ctx }) {
 }
 
 // ================================================================ small forms
-function SubmitForm({ steps, busy, onCancel, onSubmit, human }) {
+function SubmitForm({ steps, busy, onCancel, onSubmit, human, section }) {
+  const waits = section?.term === 'long' && section?.check_kind === 'sales'
   const [done, setDone] = useState(new Set())
   const [note, setNote] = useState('')
   const all = steps.every((_, k) => done.has(k))
@@ -314,7 +327,9 @@ function SubmitForm({ steps, busy, onCancel, onSubmit, human }) {
       <label className="field">ملاحظة (اختياري)
         <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} placeholder="غيّرت العنوان والخصائص…" />
       </label>
-      <p className="muted small">{human ? 'هيروح لحد من الإدارة يراجعه.' : 'الموقع هيتأكد بالليل بعد مزامنة نون. لو المشكلة لسه موجودة بعد المهلة، هيرجعلك بالسبب.'}</p>
+      <p className="muted small">{human ? 'هيروح لحد من الإدارة يراجعه.'
+        : waits ? `هيدخل فترة انتظار ${section.wait_days || 7} يوم، وبعدها الموقع يقارن المبيعات قبل وبعد. لو اتحسّن يتقفل لصالحك، ولو لأ يتقفل ويتفتح بند جديد بخطة جديدة.`
+        : 'الموقع هيقرا المنتج من نون تاني ويتأكد. لو ما اتغيّرش على نون هيرجعلك، ولو المشكلة لسه موجودة بعد المهلة هيرجعلك بالسبب.'}</p>
       <div className="row-gap">
         <button type="button" className="btn btn-primary btn-sm" disabled={busy || !all} onClick={() => onSubmit(note.trim() || null, [...done])}>تم التسليم</button>
         <button type="button" className="btn btn-sm btn-ghost" onClick={onCancel}>إلغاء</button>
@@ -448,7 +463,7 @@ export function Distribute({ ctx }) {
   const inScope = (i) => ctx.sup(i.section_id) && (sid === 'all' || i.section_id === Number(sid))
   const queue = ctx.items.filter((i) => i.status === 'queue' && inScope(i))
   const review = ctx.items.filter((i) => i.status === 'review' && inScope(i))
-  const checking = ctx.items.filter((i) => i.status === 'checking' && inScope(i))
+  const checking = ctx.items.filter((i) => ['checking', 'waiting'].includes(i.status) && inScope(i))
   const active = ctx.items.filter((i) => isMineActive(i) && inScope(i))
   if (!mySecs.length) return <Empty>مش مشرف على أي قسم. المدير بيحدد المشرفين من الإعدادات ← أقسام الفريق.</Empty>
   const loadSecs = sid === 'all' ? mySecs : mySecs.filter((s) => s.id === Number(sid))
@@ -477,7 +492,7 @@ export function Distribute({ ctx }) {
         <ItemList items={queue} ctx={ctx} showSection bulk={['assign', 'even']} empty="الطابور فاضي." />
       </section>
       <section className="task-section">
-        <h2>قيد التحقق ({checking.length})</h2>
+        <h2>قيد التحقق وفترة الانتظار ({checking.length})</h2>
         <ItemList items={checking} ctx={ctx} showSection empty="مفيش بنود مستنية فحص الليل." />
       </section>
     </>
@@ -492,6 +507,7 @@ export function SectionBoard({ ctx }) {
     return {
       s, queue: list.filter((i) => i.status === 'queue').length, work: list.filter((i) => ['todo', 'doing'].includes(i.status)).length,
       hold: list.filter((i) => i.status === 'hold').length, checking: list.filter((i) => i.status === 'checking').length,
+      waiting: list.filter((i) => i.status === 'waiting').length,
       review: list.filter((i) => i.status === 'review').length, late: list.filter((i) => itemLate(i, s)).length,
       confirmed: list.filter((i) => i.confirmed_at && Date.parse(i.confirmed_at) >= today).length,
     }
@@ -501,13 +517,13 @@ export function SectionBoard({ ctx }) {
     <>
       <div className="table-wrap">
         <table className="table board-table">
-          <thead><tr><th>القسم</th><th>طابور</th><th>شغال</th><th>انتظار</th><th>قيد التحقق</th><th>للمراجعة</th><th>متأخر</th><th>اتأكد النهارده</th></tr></thead>
+          <thead><tr><th>القسم</th><th>طابور</th><th>شغال</th><th>انتظار</th><th>قيد التحقق</th><th>فترة انتظار</th><th>للمراجعة</th><th>متأخر</th><th>اتأكد النهارده</th></tr></thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.s.id}>
                 <th scope="row">{r.s.name}{!r.s.active && <span className="muted small"> (مقفول)</span>}</th>
                 <td className="num">{r.queue || '—'}</td><td className="num">{r.work || '—'}</td><td className="num">{r.hold || '—'}</td>
-                <td className="num">{r.checking || '—'}</td><td className={`num ${r.review ? 'warn-text' : ''}`}>{r.review || '—'}</td>
+                <td className="num">{r.checking || '—'}</td><td className="num">{r.waiting || '—'}</td><td className={`num ${r.review ? 'warn-text' : ''}`}>{r.review || '—'}</td>
                 <td className={`num ${r.late ? 'bad-text strong' : ''}`}>{r.late || '—'}</td><td className="num ok-text">{r.confirmed || '—'}</td>
               </tr>
             ))}

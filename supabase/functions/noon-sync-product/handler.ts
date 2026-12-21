@@ -6,6 +6,8 @@ export interface Deps {
   getProfile(userId: string): Promise<{ role: string; active: boolean; full_name?: string | null; permissions?: string[] | null } | null>;
   /** The product (case-insensitive SKU) with its Partner SKU, or null. */
   findProduct(sku: string): Promise<{ sku: string; partner_sku: string | null } | null>;
+  /** Did this person just submit a content / images task on this product (waiting for Noon to be read again)? (0097) */
+  submittedTask?(userId: string, sku: string): Promise<boolean>;
   /** This product's update running, or asked for in the last few minutes? */
   busy(sku: string): Promise<boolean>;
   dispatch(sku: string): Promise<void>;
@@ -38,8 +40,10 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
 
   const profile = await deps.getProfile(user.id);
   const requester = profile?.full_name || user.email || null;
-  const allowed = profile?.active && (profile.role === "admin" ||
+  let allowed = profile?.active && (profile.role === "admin" ||
     (profile.role === "editor" && (profile.permissions ?? []).includes("sync_product")));
+  // an employee who just pressed «سلّمت» on a content / images task: Noon is read again so the check doesn't wait for the night
+  if (!allowed && profile?.active && deps.submittedTask) allowed = await deps.submittedTask(user.id, asked);
   if (!allowed) {
     await deps.record({ sku: asked, requested_by: user.id, requester, status: "rejected", message: "صلاحية غير كافية" });
     return json(403, { ok: false, message: "تحديث المنتج من نون متاح للمدير، وللمحرر اللي معاه صلاحية مزامنة منتج" });

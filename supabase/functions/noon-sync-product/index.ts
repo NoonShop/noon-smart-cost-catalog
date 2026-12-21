@@ -47,6 +47,15 @@ Deno.serve((req) =>
       const p = data?.[0];
       return p ? { sku: p.sku, partner_sku: (p.partner_sku ?? "").trim() || null } : null;
     },
+    async submittedTask(userId, sku) {
+      const { data: product } = await admin.from("products").select("id")
+        .ilike("sku", sku.replace(/[%_\\]/g, "\\$&")).limit(1);
+      const id = product?.[0]?.id;
+      if (!id) return false;
+      const { data } = await admin.from("team_work_items").select("id").eq("product_id", id).eq("assignee", userId)
+        .eq("status", "checking").gte("submitted_at", ago(60)).limit(1);
+      return Boolean(data?.length);
+    },
     async busy(sku) {
       const [run, request] = await Promise.all([
         admin.from("noon_sync_runs").select("id").eq("trigger", "product").eq("scope_sku", sku)
