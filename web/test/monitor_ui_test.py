@@ -114,6 +114,14 @@ with sync_playwright() as pw:
     check(p.locator(".badge:has-text('إجازة سنوية')").count() >= 1, "a leave shows its kind")
     check(p.locator("th:has-text('البصمة')").count() == 1, "the fingerprint column")
     check(p.locator("td.mono:has-text('08:56 – 17:04')").count() >= 1, "punch in and out")
+    with p.expect_download() as dl:
+        p.click(".export-btns button:has-text('Excel')")
+    check(dl.value.suggested_filename.startswith("monitor-attendance-days-"), "attendance day-by-day export")
+    import openpyxl
+    xp = f"{OUT}/attendance.xlsx"; dl.value.save_as(xp)
+    ws = openpyxl.load_workbook(xp).active
+    cells = [c for row in ws.iter_rows(values_only=True) for c in row if c is not None]
+    check("بصمة الدخول" in cells and "08:56" in cells, "the punch is in the export")
     check(p.locator("td.mono .badge-warn[title*='بعد البصمة']").count() >= 1, "PC an hour after the punch is flagged")
 
     # «جهازي»: my own days, what is collected, my breaks — and nothing about the others
