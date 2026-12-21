@@ -257,21 +257,34 @@ function applyException(day, ex, rest) {
 }
 
 // قسط السلفة في فترة: القسط لحد ما المبلغ يخلص، والشهور المؤجلة مابتتحسبش
+// السلفة شهر بشهر: الشهور المعتمدة باللي اتخصم فعلاً (loan.paid من 0110)، والباقي بالقسط المعتاد.
+// كده القسط اللي المرتب ما شالوش بيتأجل لوحده لآخر السلفة.
+function loanWalk(loan, periodKey) {
+  const skips = loan.skips || []; const paid = loan.paid || {};
+  let left = Number(loan.amount); let due = 0; let taken = 0;
+  for (let k = loan.start_period; k <= periodKey; k = shiftPeriodKey(k, 1)) {
+    due = skips.includes(k) || left <= 0 ? 0 : Math.min(Number(loan.installment), left);
+    taken = paid[k] != null ? Number(paid[k]) : due;
+    if (k < periodKey) left -= taken;
+  }
+  return { leftBefore: Math.max(0, left), due, taken };
+}
+// الشهور المعتمدة اللي اتخصم فيها أقل من القسط (الفرق اتأجل لآخر السلفة)
+export function loanDeferrals(loan) {
+  return Object.keys(loan.paid || {}).sort().map((k) => ({ key: k, ...loanWalk(loan, k) }))
+    .filter((w) => w.taken < w.due).map((w) => ({ key: w.key, due: w.due, taken: w.taken, deferred: w.due - w.taken }));
+}
+// القسط المطلوب في الشهر ده
 export function loanInstallment(loan, periodKey) {
   if (loan.closed || periodKey < loan.start_period) return 0;
-  const skips = loan.skips || [];
-  if (skips.includes(periodKey)) return 0;
-  const [y0, m0] = loan.start_period.split('-').map(Number); const [y1, m1] = periodKey.split('-').map(Number);
-  const months = (y1 - y0) * 12 + (m1 - m0);
-  const paidMonths = months - skips.filter((k) => k >= loan.start_period && k < periodKey).length;
-  const left = Number(loan.amount) - Number(loan.installment) * paidMonths;
-  return left > 0 ? Math.min(Number(loan.installment), left) : 0;
+  return loanWalk(loan, periodKey).due;
 }
+// الباقي بعد الشهر ده (لو الشهر معتمد: بعد اللي اتخصم فعلاً)
 export function loanLeft(loan, periodKey) {
   if (loan.closed) return 0;
-  let paid = 0;
-  for (let k = loan.start_period; k <= periodKey; k = shiftPeriodKey(k, 1)) paid += loanInstallment(loan, k);
-  return Math.max(0, Number(loan.amount) - paid);
+  if (periodKey < loan.start_period) return Number(loan.amount);
+  const w = loanWalk(loan, periodKey);
+  return Math.max(0, w.leftBefore - w.taken);
 }
 
 // ملخص فترة + المرتب. extras: { periodKey, loans }
@@ -344,10 +357,16 @@ export function summarize(days, emp, settings, adjustments = [], extras = {}) {
   for (const l of st.lines) money[`st_${l.id}`] = l.amount;
   money.net -= st.total;
   // أقساط السُلف: بيتخصم اللي المرتب يشيله بس، والباقي (loansShort) بيظهر عشان الـ HR يأجّل القسط
+  // كل سلفة لوحدها (الأقدم الأول)، واللي اتخصم منها بيتسجل لما الشهر يتعتمد (loan_lines)
   const loans = (extras.loans || []).filter((l) => l.employee_id === emp.id);
-  const due = extras.periodKey ? loans.reduce((s, l) => s + loanInstallment(l, extras.periodKey), 0) : 0;
-  money.loans = Math.min(due, Math.max(0, money.net));
-  money.loansShort = due - money.loans;
+  let room = Math.max(0, money.net);
+  const loanLines = extras.periodKey ? loans.map((l) => {
+    const due = loanInstallment(l, extras.periodKey);
+    const taken = Math.round(Math.min(due, room) * 100) / 100; room -= taken;
+    return { id: l.id, due, taken };
+  }).filter((l) => l.due > 0) : [];
+  money.loans = loanLines.reduce((s, l) => s + l.taken, 0);
+  money.loansShort = loanLines.reduce((s, l) => s + l.due - l.taken, 0);
   money.net -= money.loans;
   // الصافي مابيقلش عن صفر: الخصومات اللي أكتر من المرتب مابتتاخدش (cut)، ومابتتنقلش للشهر اللي بعده
   money.cut = money.net < 0 ? -money.net : 0;
@@ -357,6 +376,7 @@ export function summarize(days, emp, settings, adjustments = [], extras = {}) {
     totals: t, money,
     statutoryLines: st.lines.map((l) => ({ ...l, amount: Math.round(l.amount * 100) / 100, employer: Math.round(l.employer * 100) / 100 })),
     allowanceLines: allowances.map((a) => ({ name: a.name, amount: Number(a.amount) })),
+    loanLines,
   };
 }
 

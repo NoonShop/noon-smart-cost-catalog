@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { supabase, audit } from '../lib/supabase.js';
 import { employeePeriod, employeeBalance } from '../lib/data.js';
-import { periodFor, periodByKey, shiftPeriodKey, loanInstallment, loanLeft } from '../lib/engine.js';
+import { periodFor, periodByKey, shiftPeriodKey, loanInstallment, loanLeft, loanDeferrals } from '../lib/engine.js';
 import { money, num, periodLabel, dayLabel } from '../lib/format.js';
 import { Modal, toast } from './ui.jsx';
 
@@ -53,6 +53,9 @@ export function LoansBox({ emp, ctx, me, reload }) {
               <span><b>{money(l.amount)} ج.م</b> · قسط {money(l.installment)} من {periodLabel(l.start_period)}{l.note ? ` · ${l.note}` : ''}</span>
               {l.closed ? <span className="chip c-gray">مقفولة</span> : left > 0 ? <span className="chip c-amber">فاضل {money(left)}</span> : <span className="chip c-green">اتسددت</span>}
             </div>
+            {loanDeferrals(l).map((d) => (
+              <div key={d.key} className="small amber">{periodLabel(d.key)}: المرتب ما شالش القسط، اتخصم {money(d.taken)} من {money(d.due)} واتأجل {money(d.deferred)} لآخر السلفة.</div>
+            ))}
             {!l.closed && left > 0 && (
               <div className="between" style={{ flexWrap: 'wrap', gap: 8 }}>
                 <span className="muted small">الشهر ده ({periodLabel(cur)}): {now ? `بيتخصم ${money(now)}` : 'مفيش قسط'}</span>

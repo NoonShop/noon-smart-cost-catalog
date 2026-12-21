@@ -47,6 +47,10 @@ select 'E2E-SN', '103', w.day + time '10:30', 'device' from w where w.n = 7;   -
 insert into public.hr_punches (device_sn, device_user_id, punched_at, source)
 select 'E2E-SN', '105', w.day + t.at, 'device' from w, (values (time '08:58'), (time '17:03')) t(at) where w.n = 1;   -- هاني: once
 
+-- هاني has a loan whose installment his pay cannot cover: approving the month defers it (0110)
+insert into public.hr_loans (employee_id, amount, installment, start_period)
+select e.id, 3000, 1000, to_char(d.prev_to, 'YYYY-MM') from public.hr_employees e, d where e.code = '105';
+
 -- the dates the browser test reads back (psql, not through the site)
 create schema e2e;
 create table e2e.expect as select d.*, (select day from w where n = 5) as absent1, (select day from w where n = 7) as late_day from d;
