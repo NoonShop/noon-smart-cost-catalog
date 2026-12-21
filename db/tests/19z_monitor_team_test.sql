@@ -67,7 +67,7 @@ begin
   c := (select x->'settings' from jsonb_array_elements(public.monitor_policies()->'levels') x where x->>'scope' = 'company');
   assert c->>'work_start' = '09:00' and c->'work_days' = '[0, 1, 2, 3, 4, 6]', 'company level shows the calendar: ' || c::text;
   perform public.monitor_policy_set('company', null, c || '{"work_start": "10:00", "work_end": "18:00", "work_days": [0, 1, 2, 3, 4]}');
-  v := public.work_hours();
+  v := public.work_hours() - 'holidays';
   assert v = '{"days": [0, 1, 2, 3, 4], "start": "10:00", "end": "18:00"}', 'saved as the company calendar: ' || v::text;
   assert public.monitor_policies(current_setting('t.karim')::bigint)->'effective'->>'work_start' = '10:00', 'monitoring reads it';
 end $$;

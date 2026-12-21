@@ -114,3 +114,10 @@
 .param-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .4rem; }
 .param-form label { display: flex; flex-direction: column; gap: .15rem; }
 .param-form input { width: 6rem; }
+
+/* Settings → الإجازات الرسمية (0084) */
+.holiday-list { list-style: none; padding: 0; margin: 0 0 .6rem; display: flex; flex-direction: column; gap: .35rem; }
+.holiday-list li { display: flex; align-items: center; gap: .8rem; padding: .35rem 0; border-bottom: 1px solid var(--line); }
+.holiday-list li strong { min-width: 13rem; }
+.holiday-list li span { flex: 1; }
+.holidays-card form, .leaves-card .leave-form { margin-top: .6rem; }
