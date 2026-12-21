@@ -155,7 +155,7 @@ function Detail({ me, ctx, reload, emp }) {
             {[['att', 'الحضور'], ['pay', 'المرتب'], ['ex', `الاستثناءات (${exList.length})`]].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
           </div><PeriodPicker value={key} onChange={setKey} startDay={ctx.settings.payroll_start_day} max={cur} /></div>
           {tab === 'att' && <><div className="muted small">دوس على أي يوم تضيف بصمة أو تعمله استثناء.</div><DaysTable days={per.days} onDay={setDay} /></>}
-          {tab === 'pay' && <><PaySlip line={per.money} /><h3>أوفرتايم وعمولات وجزاءات الفترة دي</h3><AdjustmentsBox emp={emp} ctx={ctx} me={me} reload={reload} periodKey={key} /></>}
+          {tab === 'pay' && <><PaySlip line={per.money} st={per.statutoryLines} /><h3>أوفرتايم وعمولات وجزاءات الفترة دي</h3><AdjustmentsBox emp={emp} ctx={ctx} me={me} reload={reload} periodKey={key} /></>}
           {tab === 'ex' && (
             <div className="stack">
               {exList.length === 0 && <div className="muted">مفيش استثناءات. تقدر تعمل واحد من تبويب الحضور.</div>}

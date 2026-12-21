@@ -7,8 +7,8 @@ import { money, periodLabel, dayLabel } from '../lib/format.js';
 import { toast } from '../components/ui.jsx';
 import PeriodPicker from '../components/PeriodPicker.jsx';
 
-const COLS = [['base', 'الأساسي'], ['overtime', 'أوفرتايم'], ['commission', 'عمولات'], ['bonus', 'مكافآت'], ['absence', 'خصم غياب'], ['late', 'خصم تأخير وانصراف'], ['penalties', 'جزاءات'], ['otherDeductions', 'خصومات تانية'], ['net', 'الصافي']];
-const NEG = ['absence', 'late', 'penalties', 'otherDeductions'];
+const BASE_COLS = [['base', 'الأساسي'], ['overtime', 'أوفرتايم'], ['commission', 'عمولات'], ['bonus', 'مكافآت'], ['absence', 'خصم غياب'], ['late', 'خصم تأخير وانصراف'], ['penalties', 'جزاءات'], ['otherDeductions', 'خصومات تانية']];
+const NEG0 = ['absence', 'late', 'penalties', 'otherDeductions'];
 
 export default function Payroll({ me, ctx, reload }) {
   const sd = ctx.settings.payroll_start_day;
@@ -20,9 +20,14 @@ export default function Payroll({ me, ctx, reload }) {
 
   const live = useMemo(() => ctx.employees.filter((e) => e.active || ctx.punches.some((p) => punchBelongs(e, p) && p.punched_at >= period.from)).map((e) => {
     const p = employeePeriod(ctx, e, period);
-    return { employee_id: e.id, name: e.full_name, code: e.code, ...p.money, absent: p.totals.absent, late_count: p.totals.late, penalty_days: p.totals.penaltyDays };
+    return { employee_id: e.id, name: e.full_name, code: e.code, ...p.money, statutory_lines: p.statutoryLines, absent: p.totals.absent, late_count: p.totals.late, penalty_days: p.totals.penaltyDays };
   }), [ctx, key]);
   const lines = run ? run.data.lines : live;
+  // أعمدة الاستقطاعات: من القواعد الشغالة، أو من الشهر المعتمد زي ما اتحفظ
+  const stCols = [];
+  for (const l of lines) for (const x of l.statutory_lines || []) if (!stCols.some(([k]) => k === `st_${x.id}`)) stCols.push([`st_${x.id}`, x.name]);
+  const COLS = stCols.length ? [...BASE_COLS, ['gross', 'المستحق'], ...stCols, ['net', 'الصافي'], ['employerShare', 'حصة الشركة (تأمينات)']] : [...BASE_COLS, ['net', 'الصافي']];
+  const NEG = [...NEG0, ...stCols.map(([k]) => k)];
   const tot = Object.fromEntries(COLS.map(([k]) => [k, lines.reduce((s, l) => s + (l[k] || 0), 0)]));
   const incomplete = period.to > ctx.today;
   const tooOld = period.from < ctx.since;

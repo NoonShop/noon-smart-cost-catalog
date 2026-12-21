@@ -278,8 +278,15 @@ export function summarize(days, emp, settings, adjustments = []) {
     otherDeductions: sum('deduction'),
   };
   money.net = money.base + money.overtime + money.commission + money.bonus - money.absence - money.late - money.penalties - money.otherDeductions;
+  // الاستقطاعات (تأمينات، ضرايب…): بتتحسب على المستحق بعد الخصومات
+  const st = statutory(emp, settings, Math.max(0, money.net));
+  money.gross = money.net;
+  money.statutory = st.total;
+  money.employerShare = st.employer;
+  for (const l of st.lines) money[`st_${l.id}`] = l.amount;
+  money.net -= st.total;
   for (const k of Object.keys(money)) money[k] = Math.round(money[k] * 100) / 100;
-  return { totals: t, money };
+  return { totals: t, money, statutoryLines: st.lines.map((l) => ({ ...l, amount: Math.round(l.amount * 100) / 100, employer: Math.round(l.employer * 100) / 100 })) };
 }
 
 // الرصيد السنوي المتبقي لحد تاريخ معين
@@ -324,3 +331,49 @@ export function requestImpact(input, req) {
 }
 const round2 = (n) => Math.round(n * 100) / 100;
 const fmtHM = (m) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+
+// ---------- الاستقطاعات: تأمينات وضرايب وأي قاعدة تانية ----------
+// قاعدة: { id, name, active, kind: 'percent'|'fixed'|'tax', base: 'insured'|'gross'|'base', rate, employer_rate,
+//   min_base, max_base, amount, pre_tax, brackets: [{ upto, rate }] (سنوي), exemption (سنوي), scope: 'all'|'selected', employees: [] }
+// والموظف: insured_wage (أجر الاشتراك) و deduction_overrides: { [id]: { off } | { amount } | { rate } }
+export function ruleApplies(rule, emp) {
+  if (!rule.active) return false;
+  const o = emp.deduction_overrides?.[rule.id];
+  if (o?.off) return false;
+  if (o?.on) return true;
+  return rule.scope !== 'selected' || (rule.employees || []).includes(emp.id);
+}
+
+export function progressiveTax(annual, brackets) {
+  let tax = 0; let low = 0;
+  for (const b of brackets || []) {
+    const top = b.upto == null || b.upto === '' ? Infinity : Number(b.upto);
+    if (annual > low) tax += (Math.min(annual, top) - low) * Number(b.rate || 0) / 100;
+    if (annual <= top) break;
+    low = top;
+  }
+  return tax;
+}
+
+export function statutory(emp, settings, gross) {
+  const rules = (settings?.deductions || []).filter((r) => ruleApplies(r, emp));
+  const lines = []; let preTax = 0;
+  const clamp = (v, r) => Math.min(r.max_base ? Number(r.max_base) : Infinity, Math.max(r.min_base ? Number(r.min_base) : 0, v));
+  const baseOf = (r) => (r.base === 'insured' ? clamp(Number(emp.insured_wage ?? emp.base_salary ?? 0), r) : r.base === 'base' ? Number(emp.base_salary || 0) : gross);
+  // الأول اللي مش ضريبة (التأمينات بتتخصم من وعاء الضريبة)، وبعدين الضريبة
+  for (const r of rules.filter((x) => x.kind !== 'tax')) {
+    const o = emp.deduction_overrides?.[r.id] || {};
+    const amount = o.amount != null && o.amount !== '' ? Number(o.amount)
+      : r.kind === 'fixed' ? Number(r.amount || 0) : baseOf(r) * Number(o.rate ?? r.rate ?? 0) / 100;
+    const employer = r.kind === 'percent' && r.employer_rate ? baseOf(r) * Number(r.employer_rate) / 100 : 0;
+    if (r.pre_tax) preTax += amount;
+    lines.push({ id: r.id, name: r.name, amount, employer });
+  }
+  for (const r of rules.filter((x) => x.kind === 'tax')) {
+    const o = emp.deduction_overrides?.[r.id] || {};
+    const annual = Math.max(0, (gross - preTax) * 12 - Number(r.exemption || 0));
+    const amount = o.amount != null && o.amount !== '' ? Number(o.amount) : progressiveTax(annual, r.brackets) / 12;
+    lines.push({ id: r.id, name: r.name, amount, employer: 0 });
+  }
+  return { lines, total: lines.reduce((a, l) => a + l.amount, 0), employer: lines.reduce((a, l) => a + l.employer, 0) };
+}

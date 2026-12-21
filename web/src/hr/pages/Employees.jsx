@@ -4,6 +4,7 @@ import { Modal, toast } from '../components/ui.jsx';
 import { money, timeLabel, WEEKDAYS } from '../lib/format.js';
 import { scheduleFor } from '../lib/engine.js';
 import { teamName } from '../lib/data.js';
+import { EmployeeDeductions } from '../components/Deductions.jsx';
 import { listUsers, setUserAccess, inviteUser } from '@api';
 import { ROLE, DEFAULT_EDITOR_PERMISSIONS } from '../../lib/format.js';
 import { PermissionPicker, AccountEditor, ROLE_HINT } from '../../pages/AccountTools.jsx';
@@ -37,6 +38,7 @@ export function EmployeeForm({ emp, ctx, me, onClose, reload, link }) {
       device_user_id: nul(f.device_user_id?.trim()) || f.code.trim(), device_sn: nul(f.device_sn), hire_date: nul(f.hire_date),
       custom_start: nul(f.custom_start), custom_end: nul(f.custom_end), custom_grace: nul(f.custom_grace),
       custom_work_days: f.custom_work_days?.length ? f.custom_work_days : null, active: f.active,
+      ...(ctx.settings.deductions !== undefined ? { insured_wage: nul(f.insured_wage), deduction_overrides: f.deduction_overrides || {} } : {}),
     };
     let id = emp?.id;
     const q = id ? supabase.from('hr_employees').update(row).eq('id', id).select().single() : supabase.from('hr_employees').insert(row).select().single();
@@ -85,6 +87,11 @@ export function EmployeeForm({ emp, ctx, me, onClose, reload, link }) {
       </div>
       <div className="stack" style={{ gap: 6 }}><span className="muted small">أيام شغل خاصة (فاضي = أيام الوردية)</span>
         <DaysPicker value={f.custom_work_days} onChange={(v) => setF({ ...f, custom_work_days: v })} /></div>
+      {ctx.settings.deductions !== undefined && <>
+        <h3>الاستقطاعات</h3>
+        <EmployeeDeductions rules={ctx.settings.deductions} emp={emp} value={f.deduction_overrides} insured={f.insured_wage}
+          onChange={(v) => setF({ ...f, deduction_overrides: v })} onInsured={(v) => setF({ ...f, insured_wage: v })} />
+      </>}
       <h3>حسابه على الموقع</h3>
       {f.profile_id
         ? (me.role === 'admin' ? <AccountAdmin emp={emp} me={me} reload={reload} onDeleted={onClose} /> : <AccountLine emp={emp} link={link} reload={reload} />)

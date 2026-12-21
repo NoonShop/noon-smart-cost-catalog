@@ -103,3 +103,41 @@ test('adjustments add up', () => {
   const s = summarize(days, emp, settings, [{ kind: 'overtime', amount: 300 }, { kind: 'commission', amount: 450 }, { kind: 'penalty', days: 0.5 }]);
   assert.equal(s.money.net, 6650);
 });
+
+// ---------- الاستقطاعات ----------
+import { statutory, progressiveTax } from '../src/hr/lib/engine.js';
+const DED = [
+  { id: 'insurance', name: 'تأمينات', active: true, kind: 'percent', base: 'insured', rate: 11, employer_rate: 18.75, min_base: 2700, max_base: 16700, pre_tax: true, scope: 'all' },
+  { id: 'income_tax', name: 'ضريبة', active: true, kind: 'tax', exemption: 20000, scope: 'all',
+    brackets: [{ upto: 40000, rate: 0 }, { upto: 55000, rate: 10 }, { upto: 70000, rate: 15 }, { upto: 200000, rate: 20 }, { upto: null, rate: 22.5 }] },
+  { id: 'martyrs', name: 'شهداء', active: true, kind: 'percent', base: 'gross', rate: 0.05, scope: 'all' },
+];
+test('progressive tax by brackets', () => {
+  assert.equal(progressiveTax(40000, DED[1].brackets), 0);
+  assert.equal(progressiveTax(60000, DED[1].brackets), 1500 + 750);
+});
+test('insurance, tax and martyrs on a 10,000 salary', () => {
+  const r = statutory({ id: 'e', base_salary: 10000 }, { deductions: DED }, 10000);
+  const by = Object.fromEntries(r.lines.map((l) => [l.id, l.amount]));
+  assert.equal(by.insurance, 1100);
+  // (10000 - 1100) * 12 - 20000 = 86800 → 0 + 1500 + 2250 + 3360 = 7110 / 12
+  assert.ok(Math.abs(by.income_tax - 7110 / 12) < 0.01);
+  assert.equal(by.martyrs, 5);
+  assert.equal(r.employer, 1875);
+});
+test('insured wage is capped and an employee can be taken off a rule', () => {
+  const r = statutory({ id: 'e', base_salary: 30000, deduction_overrides: { income_tax: { off: true } } }, { deductions: DED }, 30000);
+  assert.equal(r.lines.find((l) => l.id === 'insurance').amount, 1837);
+  assert.ok(!r.lines.some((l) => l.id === 'income_tax'));
+  const s = statutory({ id: 'e', base_salary: 5000, insured_wage: 2000 }, { deductions: [DED[0]] }, 5000);
+  assert.equal(s.lines[0].amount, 297);   // raised to the 2,700 minimum
+});
+test('selected employees only, and a fixed amount per employee', () => {
+  const rule = { ...DED[2], scope: 'selected', employees: ['a'] };
+  assert.equal(statutory({ id: 'b' }, { deductions: [rule] }, 1000).lines.length, 0);
+  assert.equal(statutory({ id: 'a' }, { deductions: [rule] }, 1000).lines.length, 1);
+  assert.equal(statutory({ id: 'b', deduction_overrides: { martyrs: { on: true, amount: 7 } } }, { deductions: [rule] }, 1000).total, 7);
+});
+test('rules switched off change nothing', () => {
+  assert.equal(statutory({ id: 'a', base_salary: 9000 }, { deductions: DED.map((d) => ({ ...d, active: false })) }, 9000).total, 0);
+});

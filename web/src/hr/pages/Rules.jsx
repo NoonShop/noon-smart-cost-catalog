@@ -5,6 +5,7 @@ import { engineInput } from '../lib/data.js';
 import { money, num, dayLabel, periodLabel } from '../lib/format.js';
 import { toast } from '../components/ui.jsx';
 import { DaysPicker } from './Employees.jsx';
+import Deductions from '../components/Deductions.jsx';
 
 function N({ label, value, onChange, step = 1, hint }) {
   return <label className="f">{label}<input type="number" step={step} value={value} onChange={(e) => onChange(e.target.value === '' ? '' : +e.target.value)} />{hint && <span className="small">{hint}</span>}</label>;
@@ -102,11 +103,12 @@ export default function Rules({ me, ctx, reload }) {
   const s = ctx.settings;
   const [f, setF] = useState({ company_name: s.company_name, payroll_start_day: s.payroll_start_day, daily_divisor: s.daily_divisor, weekend_days: s.weekend_days, exception_reasons: s.exception_reasons.join('، ') });
   const [r, setR] = useState(mergeRules(s.rules));
+  const [ded, setDed] = useState(s.deductions || []);
   const setRule = (sec, k) => (v) => setR({ ...r, [sec]: { ...r[sec], [k]: v } });
-  const draft = useMemo(() => ({ ...s, ...f, rules: r, exception_reasons: s.exception_reasons }), [s, f, r]);
+  const draft = useMemo(() => ({ ...s, ...f, rules: r, deductions: ded, exception_reasons: s.exception_reasons }), [s, f, r, ded]);
   async function save() {
     const row = { company_name: f.company_name, payroll_start_day: +f.payroll_start_day, daily_divisor: +f.daily_divisor, weekend_days: f.weekend_days,
-      exception_reasons: f.exception_reasons.split(/[،,]/).map((x) => x.trim()).filter(Boolean), rules: r, updated_at: new Date().toISOString() };
+      exception_reasons: f.exception_reasons.split(/[،,]/).map((x) => x.trim()).filter(Boolean), rules: r, ...(s.deductions !== undefined ? { deductions: ded } : {}), updated_at: new Date().toISOString() };
     const { error } = await supabase.from('hr_settings').update(row).eq('id', 1);
     if (error) return toast(error.message);
     await audit(me.id, 'rules_update', row); toast('اتحفظت القواعد'); reload();
@@ -116,6 +118,9 @@ export default function Rules({ me, ctx, reload }) {
       <div className="between"><div className="stack" style={{ gap: 4 }}><h1>القواعد والإعدادات</h1><div className="muted">كل قاعدة بتتطبق لوحدها على الحضور والطلبات وبتطلع في المرتب. الشهور المعتمدة مابتتغيرش.</div></div>
         <button className="btn primary" onClick={save}>احفظ كل التعديلات</button></div>
       <TryRules ctx={ctx} draft={draft} />
+      {s.deductions === undefined
+        ? <div className="card"><h2>الاستقطاعات (تأمينات وضرايب)</h2><div className="amber">شغّل تحديث قاعدة البيانات 0094 الأول.</div></div>
+        : <Deductions value={ded} onChange={setDed} employees={ctx.employees.filter((e) => e.active)} />}
       <div className="grid3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', alignItems: 'start' }}>
         <div className="card">
           <h2>الشهر والمرتب</h2>
