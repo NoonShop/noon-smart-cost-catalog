@@ -1,7 +1,7 @@
 // Supabase Edge Function: run-job — the «شغّل» buttons in Settings → «صحة النظام» (admins only).
 // Starts one of the background workflows on GitHub: the full Noon sync, the Noon sales catch-up, or the
 // notification e-mails. Secrets (shared with sync-odoo / backup-now): GITHUB_TOKEN, GITHUB_REPO.
-// Deployed by .github/workflows/supabase-functions.yml
+// Deployed to our server by .github/workflows/deploy-server.yml
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 // GitHub sometimes drops a kept-alive connection (seen on our server 2026-12-13: "peer closed connection without
