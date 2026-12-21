@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { supabase, audit } from '../lib/supabase.js';
-import { employeePeriod, empPin, punchBelongs } from '../lib/data.js';
+import { employeePeriod, empPin, punchBelongs, teamName } from '../lib/data.js';
 import { periodFor, periodByKey } from '../lib/engine.js';
 import { dayLabel, money, num, timeLabel } from '../lib/format.js';
 import { DaysTable, Modal, toast, dayEffect } from '../components/ui.jsx';
 import PeriodPicker from '../components/PeriodPicker.jsx';
 import { useEmpData, ProfileBody } from './EmpHome.jsx';
-import { EmployeeForm } from './Employees.jsx';
+import { EmployeeForm, useLinks } from './Employees.jsx';
 import { PaySlip } from './MyPay.jsx';
 
 export const ADJ_LABELS = { overtime: 'أوفرتايم', commission: 'عمولة', bonus: 'مكافأة', penalty: 'جزاء', deduction: 'خصم' };
@@ -108,7 +108,26 @@ export default function EmployeeDetail(props) {
   return <Detail key={emp.id} {...props} emp={emp} />;
 }
 
+// كل اللي متربط بالموظف في مكان واحد: فريقه، حسابه، مشتري نون، أقسام المهام، المراقبة
+function LinksCard({ ctx, emp, link }) {
+  const team = ctx.teams?.find((t) => t.id === emp.team_id);
+  const row = (label, value) => <div className="between"><span className="muted">{label}</span><span>{value}</span></div>;
+  return (
+    <div className="card">
+      <h3>ملفه</h3>
+      {row('الفريق', team ? team.name : <span className="amber">من غير فريق</span>)}
+      {row('اسمه في Odoo', emp.odoo_name ? <span dir="auto">{emp.odoo_name}{team?.code === 'noon' ? (link?.buyer_linked ? <span className="chip c-green" style={{ marginInlineStart: 6 }}>مشتري نون</span> : <span className="chip c-amber" style={{ marginInlineStart: 6 }}>هيتربط في أول تحديث من Odoo</span>) : null}</span> : '—')}
+      {row('حسابه على الموقع', !emp.profile_id ? <span className="muted">مالوش حساب</span> : !link ? '…' : link.account_active ? ({ admin: 'مدير', editor: 'محرر', viewer: 'موظف' }[link.role]) : <span className="amber">مستني تفعيل</span>)}
+      {emp.profile_id && row('أقسام المهام', link?.sections?.length ? link.sections.join('، ') : <a href="#/team">مش في أي قسم</a>)}
+      {emp.profile_id && row('متابعة الأجهزة', link?.monitored ? <a href="#/monitor">متابَع</a> : <span className="muted">مش متابَع</span>)}
+      {row('البصمة', emp.device_sn || emp.device_user_id || emp.code ? `رقم ${empPin(emp)}${emp.device_sn ? ` · ${ctx.devices.find((d) => d.serial === emp.device_sn)?.name || emp.device_sn}` : ''}` : '—')}
+    </div>
+  );
+}
+
 function Detail({ me, ctx, reload, emp }) {
+  const [links, reloadLinks] = useLinks(true);
+  const reloadAll = async () => { await reload(); reloadLinks(); };
   const cur = periodFor(ctx.today, ctx.settings.payroll_start_day).key;
   const [key, setKey] = useState(cur);
   const [tab, setTab] = useState('att');
@@ -120,15 +139,16 @@ function Detail({ me, ctx, reload, emp }) {
   return (
     <div className="page">
       <div className="between">
-        <div className="stack" style={{ gap: 2 }}><h1>{emp.full_name}</h1><span className="muted">كود {emp.code}{emp.department ? ` · ${emp.department}` : ''}{emp.job_title ? ` · ${emp.job_title}` : ''}{emp.phone ? ` · ${emp.phone}` : ''}</span></div>
+        <div className="stack" style={{ gap: 2 }}><h1>{emp.full_name}</h1><span className="muted">{emp.code ? `كود ${emp.code}` : 'مالوش كود'}{teamName(ctx, emp.team_id) ? ` · فريق ${teamName(ctx, emp.team_id)}` : ''}{emp.department ? ` · ${emp.department}` : ''}{emp.job_title ? ` · ${emp.job_title}` : ''}{emp.phone ? ` · ${emp.phone}` : ''}</span></div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <a className="btn" href={`#/hr/request/${emp.id}`}>+ طلب باسمه</a>
           <button className="btn primary" onClick={() => setEdit(true)}>تعديل البيانات</button>
         </div>
       </div>
       <div className="row">
-        <div className="grow stack" style={{ gap: 16, paddingTop: 40 }}>
-          <ProfileBody ctx={ctx} emp={emp} data={data} reload={reload} canCancel={false} />
+        <div className="grow stack" style={{ gap: 16 }}>
+          <LinksCard ctx={ctx} emp={emp} link={links[emp.id]} />
+          <ProfileBody ctx={ctx} emp={emp} data={data} reload={reload} canCancel={false} overlap={false} />
         </div>
         <div className="grow2 card">
           <div className="between"><div className="tabs">
@@ -145,7 +165,7 @@ function Detail({ me, ctx, reload, emp }) {
         </div>
       </div>
       {day && <DayModal d={day} emp={emp} ctx={ctx} me={me} reload={reload} onClose={() => setDay(null)} />}
-      {edit && <EmployeeForm emp={emp} ctx={ctx} me={me} reload={reload} onClose={() => setEdit(false)} />}
+      {edit && <EmployeeForm emp={emp} ctx={ctx} me={me} reload={reloadAll} link={links[emp.id]} onClose={() => setEdit(false)} />}
     </div>
   );
 }

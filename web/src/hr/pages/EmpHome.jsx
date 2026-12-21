@@ -1,6 +1,6 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase.js';
-import { employeePeriod, employeeBalance } from '../lib/data.js';
+import { employeePeriod, employeeBalance, teamName } from '../lib/data.js';
 import { periodFor, mergeRules, scheduleFor } from '../lib/engine.js';
 import { dayLabel, timeLabel, money, num, periodLabel } from '../lib/format.js';
 import { DayStatus, ReqStatus, reqTitle, reqWhen, toast } from '../components/ui.jsx';
@@ -18,7 +18,7 @@ export function useEmpData(ctx, emp) {
   }, [ctx, emp]);
 }
 
-export function ProfileBody({ ctx, emp, data, reload, canCancel }) {
+export function ProfileBody({ ctx, emp, data, reload, canCancel, overlap = true }) {
   const { totals, money: m, bal, rules, usedAllowance, reqs, period, todayRec, sch } = data;
   const left = Math.max(0, rules.absence.allowance_per_month - usedAllowance);
   async function cancel(r) {
@@ -27,7 +27,7 @@ export function ProfileBody({ ctx, emp, data, reload, canCancel }) {
   }
   return (
     <>
-      <div className="card overlap" style={{ boxShadow: '0 2px 10px rgba(14,59,48,.08)' }}>
+      <div className={`card${overlap ? ' overlap' : ''}`} style={{ boxShadow: '0 2px 10px rgba(14,59,48,.08)' }}>
         <div className="between"><h3>بصمة النهارده · {dayLabel(ctx.today)}</h3>{todayRec && <DayStatus d={todayRec} />}</div>
         <div className="grid3" style={{ gridTemplateColumns: 'repeat(3,1fr)', textAlign: 'center' }}>
           <div><div className="muted">الحضور</div><div className="bold" style={{ fontSize: 20 }}>{timeLabel(todayRec?.in)}</div></div>
@@ -78,19 +78,46 @@ export function ProfileBody({ ctx, emp, data, reload, canCancel }) {
   );
 }
 
+// حساب جديد: الموظف يكتب اسمه وموبايله، والباقي الـ HR بيكمّله
+function CompleteInfo({ me, reload }) {
+  const [name, setName] = useState(me.full_name.includes('@') ? '' : me.full_name);
+  const [phone, setPhone] = useState(me.phone || '');
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    setBusy(true);
+    const { error } = await supabase.rpc('hr_update_my_info', { p_full_name: name, p_phone: phone });
+    setBusy(false);
+    if (error) return toast(error.message);
+    toast('اتحفظ'); reload();
+  }
+  return (
+    <div className="card overlap" style={{ borderInlineStart: '4px solid #E8B931' }}>
+      <h3>كمّل بياناتك</h3>
+      <div className="muted small">اكتب اسمك بالكامل ورقم موبايلك. الكود والفريق والمواعيد بيكمّلها مسؤول شؤون الموظفين.</div>
+      <div className="grid2">
+        <label className="f">اسمك بالكامل<input value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="f">رقم الموبايل<input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" dir="ltr" /></label>
+      </div>
+      <button className="btn primary" style={{ alignSelf: 'flex-start' }} disabled={busy || name.trim().length < 2} onClick={save}>{busy ? 'بيحفظ…' : 'احفظ'}</button>
+    </div>
+  );
+}
+
 export default function EmpHome({ me, ctx, reload }) {
   const data = useEmpData(ctx, me);
+  const incomplete = !me.phone || me.full_name.includes('@');
   return (
     <>
       <div className="hero"><div className="hero-in">
         <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
           <div className="avatar">{me.full_name.slice(0, 1)}</div>
           <div><div className="bold" style={{ fontSize: 18 }}>أهلاً، {me.full_name}</div>
-            <div className="small" style={{ color: '#B9D3CA' }}>كود {me.code}{me.department ? ` · ${me.department}` : ''}{me.job_title ? ` · ${me.job_title}` : ''}</div></div>
+            <div className="small" style={{ color: '#B9D3CA' }}>{me.code ? `كود ${me.code}` : 'لسه مالكش كود'}{teamName(ctx, me.team_id) ? ` · فريق ${teamName(ctx, me.team_id)}` : ''}{me.department ? ` · ${me.department}` : ''}{me.job_title ? ` · ${me.job_title}` : ''}</div></div>
         </div>
       </div></div>
       <div className="page narrow" style={{ paddingTop: 0 }}>
-        <ProfileBody ctx={ctx} emp={me} data={data} reload={reload} canCancel />
+        {incomplete && <CompleteInfo me={me} reload={reload} />}
+        <ProfileBody ctx={ctx} emp={me} data={data} reload={reload} canCancel overlap={!incomplete} />
       </div>
     </>
   );

@@ -13,10 +13,19 @@ insert into auth.users (id, email) values
 update public.profiles set active = true, role = 'editor', permissions = array['hr_manage'] where email = 'hr@test';
 update public.profiles set active = true, role = 'viewer' where email in ('staff1@test', 'staff2@test');
 
--- two employees with the same number on two devices, each linked to an account
-insert into public.hr_employees (id, code, full_name, phone, device_sn, device_user_id, profile_id, base_salary) values
-  ('10000000-0000-0000-0000-000000000001', '1024', 'محمد', '0100', 'AAA', '2', '00000000-0000-0000-0000-0000000000c8', 6000),
-  ('10000000-0000-0000-0000-000000000002', '1030', 'كريم', '0111', 'BBB', '2', '00000000-0000-0000-0000-0000000000c9', 5000);
+-- every account is already an employee (0092); give the two staff codes, devices and pay
+do $$ begin
+  assert (select needs_review from public.hr_employees where profile_id = '00000000-0000-0000-0000-0000000000c8'), 'new account = new employee to review';
+end $$;
+update public.hr_employees set id = '10000000-0000-0000-0000-000000000001', code = '1024', full_name = 'محمد', phone = '0100',
+  device_sn = 'AAA', device_user_id = '2', base_salary = 6000, needs_review = false
+  where profile_id = '00000000-0000-0000-0000-0000000000c8';
+update public.hr_employees set id = '10000000-0000-0000-0000-000000000002', code = '1030', full_name = 'كريم', phone = '0111',
+  device_sn = 'BBB', device_user_id = '2', base_salary = 5000, needs_review = false
+  where profile_id = '00000000-0000-0000-0000-0000000000c9';
+do $$ begin
+  assert (select full_name from public.profiles where email = 'staff1@test') = 'محمد', 'name goes to the account';
+end $$;
 insert into public.hr_punches (device_sn, device_user_id, punched_at) values
   ('AAA', '2', '2026-12-01 09:00'), ('AAA', '2', '2026-12-01 17:00'),
   ('BBB', '2', '2026-12-01 09:30'), ('BBB', '2', '2026-12-01 17:00');
@@ -78,13 +87,22 @@ do $$ begin
   assert (select status from public.hr_requests limit 1) = 'cancelled', 'cancelled own request';
 end $$;
 
--- ---------- a viewer without an employee record sees nothing ----------
+-- ---------- any other account sees only his own employee record ----------
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000f1', false);
 set role authenticated;
 do $$ begin
-  assert (select count(*) from public.hr_employees) = 0, 'viewer sees no employees';
+  assert (select count(*) from public.hr_employees) = 1, 'viewer sees only himself';
+  assert (select profile_id from public.hr_employees) = auth.uid(), 'his own record';
   assert (select count(*) from public.hr_punches) = 0, 'viewer sees no punches';
-  assert (select count(*) from public.hr_settings) = 0, 'viewer sees no settings';
+  assert (select count(*) from public.hr_employee_links()) = 0, 'viewer sees no links';
+end $$;
+-- he completes his own name and phone, nothing else
+select public.hr_update_my_info('فيروز', '0123');
+do $$ begin
+  begin
+    perform public.hr_update_my_info('فيروز', '0100');
+    assert false, 'phone of someone else refused';
+  exception when others then null; end;
 end $$;
 reset role;
 
@@ -92,7 +110,8 @@ reset role;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c7', false);
 set role authenticated;
 do $$ begin
-  assert (select count(*) from public.hr_employees) = 2, 'hr sees all employees';
+  assert (select count(*) from public.hr_employees) >= 4, 'hr sees all employees';
+  assert (select count(*) from public.hr_employee_links()) >= 4, 'hr sees the links';
   assert (select count(*) from public.hr_punches) = 4, 'hr sees all punches';
   assert (public.hr_access()->>'manage')::boolean, 'hr is manager';
   assert (select count(*) from public.hr_payroll_runs) = 0, 'hr_manage alone: no payroll runs';
@@ -106,6 +125,59 @@ do $$ begin
   assert (select status from public.hr_requests limit 1) = 'approved', 'hr approved';
   assert (select payroll_start_day from public.hr_settings) = 1, 'hr changed settings';
   assert (select token from public.hr_device_config) = 'device-token-123', 'hr set the device token';
+end $$;
+
+do $$ begin
+  assert (select full_name from public.hr_employees where profile_id = '00000000-0000-0000-0000-0000000000f1') = 'فيروز', 'own name saved';
+end $$;
+
+-- ---------- teams and Noon buyers come from the employees ----------
+update public.hr_employees set team_id = (select id from public.hr_teams where code = 'noon'), odoo_name = 'Mohamed Odoo'
+  where code = '1024';
+update public.hr_employees set team_id = (select id from public.hr_teams where code = 'amazon'), odoo_name = 'Karim Odoo'
+  where code = '1030';
+do $$ begin
+  assert (select active from public.noon_buyers where display_name_ar = 'Mohamed Odoo'), 'noon employee is a noon buyer';
+  assert not exists (select 1 from public.noon_buyers where display_name_ar = 'Karim Odoo' and active), 'amazon employee is not';
+  begin
+    update public.hr_employees set odoo_name = 'Mohamed Odoo' where code = '1030';
+    assert false, 'same odoo name twice refused';
+  exception when unique_violation then null; end;
+end $$;
+update public.noon_buyers set odoo_user_id = 77 where display_name_ar = 'Mohamed Odoo';
+update public.hr_employees set odoo_name = 'Mohamed N' where code = '1024';
+do $$ begin
+  assert (select odoo_user_id from public.noon_buyers where employee_id = '10000000-0000-0000-0000-000000000001') is null, 'new odoo name: matched again';
+  assert (select display_name_ar from public.noon_buyers where employee_id = '10000000-0000-0000-0000-000000000001') = 'Mohamed N', 'renamed';
+end $$;
+update public.hr_employees set active = false where code = '1024';
+do $$ begin
+  assert not (select active from public.noon_buyers where employee_id = '10000000-0000-0000-0000-000000000001'), 'left: no longer a buyer';
+end $$;
+update public.hr_employees set active = true where code = '1024';
+
+-- HR switches a plain account on or off from the employee page, never an admin's
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c7', false);
+set role authenticated;
+select public.hr_set_account_active((select id from public.hr_employees where profile_id = '00000000-0000-0000-0000-0000000000f1'), false);
+do $$ begin
+  begin
+    perform public.hr_set_account_active((select id from public.hr_employees where profile_id = '00000000-0000-0000-0000-0000000000a1'), false);
+    assert false, 'hr cannot switch off an admin';
+  exception when raise_exception then null; end;
+end $$;
+reset role;
+do $$ begin
+  assert not (select active from public.profiles where id = '00000000-0000-0000-0000-0000000000f1'), 'viewer switched off by hr';
+end $$;
+update public.profiles set active = true where id = '00000000-0000-0000-0000-0000000000f1';
+
+-- an account made by the HR for an employee is linked, not doubled
+insert into public.hr_employees (id, code, full_name, email) values ('10000000-0000-0000-0000-000000000003', '2000', 'سامي', 'sami@test');
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000ca', 'sami@test'), ('00000000-0000-0000-0000-0000000000cb', '2001@staff.hr.local');
+do $$ begin
+  assert (select profile_id from public.hr_employees where code = '2000') = '00000000-0000-0000-0000-0000000000ca', 'same e-mail: linked';
+  assert not exists (select 1 from public.hr_employees where profile_id = '00000000-0000-0000-0000-0000000000cb'), 'internal login: left for hr-user';
 end $$;
 
 -- ---------- the admin sees payroll ----------

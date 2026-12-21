@@ -19,6 +19,10 @@ Deno.serve((req) =>
       const { data } = await admin.from("profiles").select("role, active, permissions").eq("id", id).maybeSingle();
       return !!data?.active && (data.role === "admin" || (data.role === "editor" && (data.permissions || []).includes("hr_manage")));
     },
+    async roleOf(id) {
+      const { data } = await admin.from("profiles").select("role").eq("id", id).maybeSingle();
+      return data?.role ?? null;
+    },
     async getEmployee(id) {
       const { data } = await admin.from("hr_employees").select("id, code, full_name, email, profile_id").eq("id", id).maybeSingle();
       return data;

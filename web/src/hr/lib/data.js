@@ -5,11 +5,12 @@ import { periodFor, cairoToday, computeDays, summarize, annualBalance } from './
 export async function loadContext(since) {
   const today = cairoToday();
   const access = await must(supabase.rpc('hr_access'));
-  const [settings, shifts, holidays, employees] = await Promise.all([
+  const [settings, shifts, holidays, employees, teams] = await Promise.all([
     must(supabase.from('hr_settings').select('*').eq('id', 1).single()),
     must(supabase.from('hr_shifts').select('*').order('name')),
     must(supabase.from('hr_holidays').select('*').order('day')),
     fetchAll(() => supabase.from('hr_employees').select('*').order('full_name')),
+    supabase.from('hr_teams').select('*').order('sort').then((r) => r.data || []),
   ]);
   const start = since || `${periodFor(today, settings.payroll_start_day).from.slice(0, 4)}-01-01`;
   const [devices, deviceUsers] = await Promise.all([
@@ -22,11 +23,12 @@ export async function loadContext(since) {
     fetchAll(() => supabase.from('hr_exceptions').select('*').gte('day', start)),
     fetchAll(() => supabase.from('hr_adjustments').select('*').order('created_at')),
   ]);
-  return { today, since: start, access, settings, shifts, holidays, employees, punches, requests, exceptions, adjustments, devices, deviceUsers };
+  return { today, since: start, access, settings, shifts, holidays, employees, teams, punches, requests, exceptions, adjustments, devices, deviceUsers };
 }
 
 // رقم الموظف على جهاز البصمة، والجهاز اللي متسجل عليه (نفس الرقم ممكن يتكرر على جهازين)
-export const empPin = (e) => e.device_user_id || e.code;
+export const empPin = (e) => e.device_user_id || e.code || '';
+export const teamName = (ctx, id) => ctx.teams?.find((t) => t.id === id)?.name || '';
 export const punchBelongs = (e, p) => p.device_user_id === empPin(e) && (!e.device_sn || p.device_sn === e.device_sn);
 export function findEmployee(ctx, sn, pin) {
   const same = ctx.employees.filter((e) => empPin(e) === pin);

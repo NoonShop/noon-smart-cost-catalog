@@ -47,6 +47,7 @@ function Buyers({ isAdmin }) {
   return (
     <section className="card">
       <h2>مشترو فريق Noon</h2>
+      <p className="muted"><b>المشترين بييجوا من الموظفين:</b> أي موظف في فريق «نون» وليه «اسمه في Odoo» في <a href="#/hr/employees">شؤون الموظفين ← الموظفين</a> بيبقى مشتري هنا لوحده. الأسماء القديمة اللي مش مربوطة بموظف لسه شغالة لحد ما تكتبها عند الموظف.</p>
       <p className="muted">التكلفة بتتاخد بس من طلبات الشراء اللي فيها واحد من الأسماء دي في حقل «Buyers» في Odoo. الربط بيتم برقم المستخدم في Odoo؛ والاسم الجديد بيترط لوحده في أول تحديث لو له مستخدم في Odoo بنفس الاسم بالظبط.</p>
       {loading && <Loading />}
       <ErrorBox error={error || err} />
@@ -56,11 +57,11 @@ function Buyers({ isAdmin }) {
           <tbody>
             {data.map((b) => (
               <tr key={b.id}>
-                <td>{b.display_name_ar}</td>
+                <td>{b.display_name_ar}{b.employee_id ? <span className="badge badge-ok" style={{ marginInlineStart: 6 }}>موظف</span> : null}</td>
                 <td>{b.odoo_user_id ? <>{b.odoo_display_name || '—'} <small className="muted">#{b.odoo_user_id}</small></> : <span className="muted">لم يُربط بعد</span>}</td>
                 <td>{b.active ? <span className="badge badge-ok">مفعّل</span> : <span className="badge badge-muted">موقوف</span>}</td>
                 {isAdmin && (
-                  <td><button className="btn btn-sm btn-ghost" onClick={() => act(() => updateBuyer(b.id, { active: !b.active }))}>{b.active ? 'إيقاف' : 'تفعيل'}</button></td>
+                  <td>{b.employee_id ? <span className="muted small">من صفحة الموظف</span> : <button className="btn btn-sm btn-ghost" onClick={() => act(() => updateBuyer(b.id, { active: !b.active }))}>{b.active ? 'إيقاف' : 'تفعيل'}</button>}</td>
                 )}
               </tr>
             ))}
@@ -212,6 +213,7 @@ function Users({ me }) {
   return (
     <section className="card">
       <h2>المستخدمون والصلاحيات</h2>
+      <p className="muted"><b>كل مستخدم هنا هو موظف</b> في <a href="#/hr/employees">شؤون الموظفين</a>: أول ما يتعمله حساب (دعوة أو عمل حساب لنفسه) بيظهر هناك «جديد» عشان تكمّل بياناته (الكود والفريق والبصمة والمواعيد). والصلاحيات بتتظبط من هنا.</p>
       <p className="muted">ادعي أي حد بإيميله، والدعوة بتوصله على الإيميل يدخل منها ويختار كلمة المرور. المدير: كل حاجة. المحرر: الصلاحيات اللي تختارها له. المشاهد: عرض وتصدير بس.</p>
       <InviteForm onInvited={refresh} />
 
