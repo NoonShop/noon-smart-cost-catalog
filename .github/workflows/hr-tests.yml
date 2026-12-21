@@ -1,0 +1,48 @@
+name: HR tests
+
+# شؤون الموظفين: حسابات الحضور والمرتب (node)، وشاشاتها في متصفح على قاعدة بيانات حقيقية
+on:
+  push:
+    paths: ["web/src/hr/**", "web/src/lib/**", "web/src/App.jsx", "web/test/e2e/**", "web/test/hr_engine.test.mjs", "db/**", ".github/workflows/hr-tests.yml"]
+  pull_request:
+    paths: ["web/src/hr/**", "web/src/lib/**", "web/src/App.jsx", "web/test/e2e/**", "web/test/hr_engine.test.mjs", "db/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q postgresql-client
+          (cd web && npm ci)
+          pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Attendance and payroll rules
+        working-directory: web
+        run: node --test test/hr_engine.test.mjs
+      - name: HR screens (browser, real database)
+        run: bash web/test/e2e/run_hr.sh
