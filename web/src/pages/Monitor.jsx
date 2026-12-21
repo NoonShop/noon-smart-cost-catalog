@@ -138,11 +138,14 @@ function Live({ access }) {
 function Day({ employeeId, day, access }) {
   const { data, error, reload } = useLoad(() => monitor.day(employeeId, day), [employeeId, day])
   const alerts = useLoad(() => (access.alerts ? monitor.alerts('all', employeeId, day, day) : Promise.resolve([])), [employeeId, day])
+  const kinds = useLoad(() => monitor.apps(day, day, employeeId), [employeeId, day])
   const today = cairoToday()
   const nav = (d) => go(`monitor/day/${employeeId}?d=${d}`)
   if (error) return <ErrorBox error={error} onRetry={reload} />
   if (!data) return <Loading />
   const s = data.summary || {}
+  const kTotal = (kinds.data || []).reduce((a, r) => a + r.minutes, 0)
+  const prod = kTotal ? Math.round((100 * kinds.data.reduce((a, r) => a + r.productive, 0)) / kTotal) : null
   return (
     <>
       <div className="mon-day-head">
@@ -168,6 +171,7 @@ function Day({ employeeId, day, access }) {
       <div className="stats">
         <Stat label="وقت الشغل" value={dur(s.work)} tone="ok" />
         <Stat label="نسبة النشاط" value={pct(s.activity)} />
+        {prod !== null && <Stat label="وقت منتج" value={pct(prod)} tone="ok" />}
         <Stat label="أول / آخر نشاط" value={<span dir="ltr">{clock(s.first)} – {clock(s.last)}</span>} />
         <Stat label="خامل" value={dur(s.idle)} tone={s.idle ? 'warn' : undefined} />
         <Stat label="حركة مشبوهة" value={dur(s.suspicious)} tone={s.suspicious ? 'bad' : undefined} />
@@ -183,7 +187,7 @@ function Day({ employeeId, day, access }) {
       <div className="grid-2">
         <div className="card">
           <h2>أكتر البرامج (وقت شغل)</h2>
-          <AppBars rows={data.apps} />
+          <AppBars rows={kinds.data?.length ? kinds.data.slice(0, 15) : data.apps} />
         </div>
         <div className="card">
           <h2>أحداث الجهاز</h2>
@@ -297,7 +301,7 @@ function AppBars({ rows }) {
         {rows.map((r) => (
           <tr key={r.app}>
             <td className="mono">{r.app}</td>
-            <td className="mon-bar-cell"><span className="mon-bar" style={{ width: `${(r.minutes / max) * 100}%` }} /></td>
+            <td className="mon-bar-cell">{r.productive !== undefined ? <KindBar r={r} max={max} /> : <span className="mon-bar" style={{ width: `${(r.minutes / max) * 100}%` }} />}</td>
             <td className="num">{dur(r.minutes)}</td>
           </tr>
         ))}

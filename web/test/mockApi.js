@@ -1790,6 +1790,7 @@ export const monitor = {
         locked: sum(rs, 'locked'), suspicious: sum(rs, 'suspicious'), break: sum(rs, 'break'), away: sum(rs, 'away'), activity: act(rs), avg_day: present.length ? Math.round(sum(rs, 'work') / present.length) : null,
         avg_start: present.length ? ['08:58', '09:04', '09:34', '09:01'][i % 4] : null, avg_end: present.length ? ['17:05', '16:52', '17:40', '17:10'][i % 4] : null,
         apps: present.length ? [{ app: 'EXCEL.EXE', minutes: Math.round(sum(rs, 'work') * 0.45) }, { app: 'chrome.exe', minutes: Math.round(sum(rs, 'work') * 0.3) }, { app: 'WhatsApp.exe', minutes: Math.round(sum(rs, 'work') * 0.05) }] : [],
+        kinds: (() => { const w = sum(rs, 'work'); const pr = Math.round(w * [0.78, 0.6, 0.45, 0.7][i % 4]); const un = Math.round(w * [0.05, 0.15, 0.3, 0.1][i % 4]); return { productive: pr, unproductive: un, neutral: w - pr - un } })(),
         alerts: { high: e.id === 4 ? 2 : 0, medium: e.id === 3 ? 3 : e.id === 5 ? 1 : 0, low: 0, dismissed: e.id === 3 ? 1 : 0 },
         output: { submitted: present.length * [6, 4, 2, 5, 0, 0, 1][i % 7], confirmed: present.length * [5, 3, 1, 4, 0, 0, 1][i % 7], returned: [0, 1, 2, 0, 0, 0, 0][i % 7], tasks_done: [3, 1, 0, 2, 0, 0, 0][i % 7] } }
     })

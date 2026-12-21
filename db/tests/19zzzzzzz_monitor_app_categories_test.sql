@@ -39,6 +39,11 @@ begin
   assert (a->>'minutes')::int = 30 and (a->>'productive')::int = 20 and (a->>'unproductive')::int = 10
      and (a->>'employees')::int = 1 and a->>'app_kind' is null, 'chrome split: ' || coalesce(a::text, 'null');
 
+  -- 0102: the same split in the report
+  p := public.monitor_report('2026-01-20', '2026-01-20', null, k)->'employees'->0->'kinds';
+  assert p = '{"productive": 50, "unproductive": 10, "neutral": 5}', 'report kinds: ' || coalesce(p::text, 'null');
+  assert public.monitor_report('2026-01-20', '2026-01-20')->'employees'->0 ? 'kinds', 'team report too';
+
   perform public.monitor_app_category_set('app', '  NOTEPAD.EXE ', 'productive');
   assert (public.monitor_productivity('2026-01-20', '2026-01-20', k)->0->>'productive')::int = 55, 'notepad now counts';
   assert exists (select 1 from jsonb_array_elements(public.monitor_app_categories()) x
