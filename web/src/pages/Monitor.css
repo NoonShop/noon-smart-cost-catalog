@@ -183,9 +183,9 @@
 /* 0101: work / not work / neutral */
 .mon-kind-bar { display: flex; height: 10px; border-radius: 4px; overflow: hidden; background: transparent; }
 .mon-kind-bar > span { display: block; height: 100%; }
-.k-productive { --k: #2e9d63; }
-.k-unproductive { --k: #d24c4c; }
-.k-neutral { --k: #a7adba; }
+.k-productive { --k: #22875a; }
+.k-unproductive { --k: #e2682b; }
+.k-neutral { --k: #9fd3b0; }
 .mon-kind-bar > span { background: var(--k); }
 .mon-kind { color: var(--k); font-weight: 600; }
 .mon-productivity, .mon-title-words { margin-block: 1rem; }
@@ -193,3 +193,4 @@
 .mon-word-list li { border: 1px solid var(--k); border-radius: 999px; padding: .15rem .3rem .15rem .7rem; display: inline-flex; align-items: center; gap: .3rem; }
 .mon-word-form { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
 .mon-word-form .input { width: auto; }
+.mon-tl-m.mon-tl-kind, .mon-dot.mon-tl-kind { background: var(--k); }

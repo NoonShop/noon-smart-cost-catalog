@@ -225,6 +225,9 @@ with sync_playwright() as pw:
     # narrow screen
     p4 = page_with(b, w=820, h=1000); p4.goto(URL + "#/monitor/day/4"); p4.wait_for_selector(".mon-tl-m")
     p4.wait_for_selector(".mon-kind-bar")
+    p4.click("button:has-text('لوّن حسب التصنيف')"); p4.wait_for_selector(".mon-tl-m.mon-tl-kind")
+    check(p4.locator(".mon-legend:has-text('شغل منتج')").count() == 1, "timeline colored by kind")
+    check(p4.locator(".mon-tl-m.k-productive").count() > 0, "productive minutes in the timeline")
     check(p4.locator(".stat:has-text('وقت منتج')").count() == 1, "productive share of the day")
     p4.screenshot(path=f"{OUT}/m09_day_narrow.png", full_page=True)
     b.close()
