@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import PasteBox from '../lib/PasteBox.jsx'
 import { isLosing } from '../lib/pricing.js'
 import { campaignCheck, campaignRule, setCampaignRule, productProfit, returnsReport, costAlerts } from '@api'
 import { useLoad, Loading, ErrorBox, Empty, Stat, go, can } from '../ui.jsx'
@@ -94,7 +95,7 @@ function Campaign({ profile }) {
   const [err, setErr] = useState(null)
   const [f, setF] = useState('all')
   const ex = useExport()
-  const lines = parseItems(text).map((x) => ({ sku: x.sku, price: x.qty }))   // "SKU | price" (2nd column)
+  const lines = useMemo(() => parseItems(text).map((x) => ({ sku: x.sku, price: x.qty })), [text])   // "SKU | price" (2nd column)
   async function run(rows = lines) {
     setBusy(true); setErr(null)
     const r = { min_margin: Number(rule.min_margin) || 0, max_discount: rule.max_discount === '' || rule.max_discount == null ? null : Number(rule.max_discount) }
@@ -126,7 +127,7 @@ function Campaign({ profile }) {
       <p className="muted small">الزق SKU وسعر الحملة اللي نون طالبه (سعر العميل)، كل منتج في سطر: <span dir="ltr">SKU | السعر</span>، أو ارفع ملف الحملة. هيطلعلك هتكسب كام في كل قطعة، وكل سعر ماشي مع القاعدة ولا لأ، وأقل سعر مسموح بيها.</p>
       <RuleBox rule={rule} setRule={setRule} saved={saved} isAdmin={isAdmin} onSaved={(r) => { setSaved(r); setRule(r) }} />
       <div className="card campaign-input">
-        <textarea rows={6} dir="ltr" value={text} onChange={(e) => setText(e.target.value)} placeholder={'N40292817A | 49.95\nN50011223A | 35'} aria-label="SKU والسعر" />
+        <PasteBox rows={6} value={text} onChange={setText} placeholder={'N40292817A | 49.95\nN50011223A | 35'} aria-label="SKU والسعر" />
         <div className="row-gap">
           <button type="button" className="btn btn-primary" disabled={busy || !lines.length} onClick={() => run()}>{busy ? 'بحسب…' : `افحص ${lines.length || ''} منتج`}</button>
           <label className="btn file-btn">ارفع ملف الحملة…<input type="file" accept=".csv,.xlsx" hidden onChange={(e) => { fromFile(e.target.files?.[0]); e.target.value = '' }} /></label>

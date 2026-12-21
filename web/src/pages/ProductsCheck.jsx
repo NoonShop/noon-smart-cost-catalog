@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { isLosing } from '../lib/pricing.js'
+import PasteBox from '../lib/PasteBox.jsx'
 import { productsCheck, productsCheckAll } from '@api'
 import { scrollBack } from '../lib/scrollBack.js'
 import { ErrorBox, Loading, go } from '../ui.jsx'
@@ -217,8 +218,7 @@ export default function ProductsCheck() {
         <div className="pc-input">
           <label className="pc-paste">
             <span>الصق الأكواد</span>
-            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} dir="ltr"
-              placeholder={'Z1A2B3C4D5E6F7G8H9Z\nPSKU-123\n6291234567890'} />
+            <PasteBox value={text} onChange={setText} placeholder={'Z1A2B3C4D5E6F7G8H9Z\nPSKU-123\n6291234567890'} />
             <small>SKU نون أو Partner SKU أو باركود. كل كود في سطر، أو بينهم مسافة أو فاصلة.</small>
           </label>
           <div className="pc-or" aria-hidden="true">أو</div>
