@@ -119,6 +119,11 @@ with sync_playwright() as pw:
     # «فحص المنتجات»: paste codes (SKU, partner SKU, barcode, one unknown) → worst first, filters, not found, export
     p.goto(URL + "#/check"); p.wait_for_selector(".pc-decs .pc-dec")   # opens on the whole catalog
     p.screenshot(path=f"{OUT}/54_products_check_all.png", full_page=True)
+    pf = page_with(b, {}); pf.goto(URL + "#/catalog"); pf.wait_for_selector("table tbody tr input[type=checkbox]")
+    pf.locator("table tbody tr input[type=checkbox]").nth(0).check()
+    pf.click(".cat-bulk button:has-text('ابعت للفريق')"); pf.wait_for_selector("[role=dialog]")
+    bb = pf.locator("[role=dialog]").bounding_box(); assert bb["y"] < 900, f"send window off screen: {bb}"
+    pf.close()
     # down the list, open a product, come back: same place on the page
     p.evaluate("window.scrollTo(0, 1500)"); p.wait_for_timeout(300)
     p.locator(".pc-table tbody tr .pc-prod button").nth(15).click(); p.wait_for_function("location.hash.includes('product')"); p.wait_for_timeout(600)

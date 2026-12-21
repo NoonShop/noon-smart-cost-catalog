@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { teamSectionsInfo, teamItemsSend } from '@api'
 import { ErrorBox, Loading, go } from '../ui.jsx'
 import { SOURCE_SECTION } from '../lib/work.js'
+import './TeamTasks.css'   // the send window's look lives there; that page may not have been opened yet
 
 // «ابعت لمهام الفريق»: from any list, the ticked products go to one work section — to a person or the section's queue.
 // rows: [{product_id?, sku, name?, reason?, target?, section?}]; a row's «section» (a code) overrides the suggestion.
