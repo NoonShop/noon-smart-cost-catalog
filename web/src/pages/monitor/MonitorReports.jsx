@@ -66,11 +66,14 @@ function Totals({ rows }) {
   const actAvg = act.length ? Math.round(act.reduce((a, r) => a + r.activity * r.work, 0) / Math.max(1, act.reduce((a, r) => a + r.work, 0))) : null
   const high = rows.reduce((a, r) => a + (r.alerts?.high || 0), 0)
   const hasAlerts = rows.some((r) => r.alerts)
+  const prodSum = rows.reduce((a, r) => a + (r.kinds?.productive || 0), 0)
+  const prodAll = rows.reduce((a, r) => a + kindSum(r.kinds), 0)
   return (
     <div className="stats">
       <Stat label="وقت الشغل" value={dur(work)} tone="ok" />
       <Stat label="متوسط اليوم" value={dur(present ? work / present : 0)} />
       <Stat label="نسبة النشاط" value={pct(actAvg)} />
+      {prodAll > 0 && <Stat label="وقت منتج" value={pct(Math.round((100 * prodSum) / prodAll))} tone="ok" />}
       <Stat label="أيام غياب" value={sum('absent')} tone={sum('absent') ? 'bad' : undefined} />
       <Stat label="أيام تأخير" value={sum('late_days')} tone={sum('late_days') ? 'warn' : undefined} />
       <Stat label="حركة مشبوهة" value={dur(sum('suspicious'))} tone={sum('suspicious') ? 'bad' : undefined} />
@@ -126,7 +129,12 @@ function DayChart({ days, perPerson = 1 }) {
   )
 }
 
+/** share of active minutes in productive programs / sites (database 0101 / 0102) */
+const kindSum = (k) => (k ? k.productive + k.unproductive + k.neutral : 0)
+const prodPct = (x) => (kindSum(x.kinds) ? Math.round((100 * x.kinds.productive) / kindSum(x.kinds)) : null)
+
 const SORTS = {
+  productive: (a, b) => (prodPct(b) ?? -1) - (prodPct(a) ?? -1),
   name: (a, b) => a.name.localeCompare(b.name, 'ar'),
   work: (a, b) => b.work - a.work,
   activity: (a, b) => (b.activity ?? -1) - (a.activity ?? -1),
@@ -162,7 +170,8 @@ function TeamReport({ r, from, to, onEmployee }) {
       columns: [['الموظف', (x) => t(x.name)], ['القسم', (x) => t(x.group)], ['أيام الشغل', (x) => n(x.work_days)], ['حضر', (x) => n(x.present)],
         ['غاب', (x) => n(x.absent)], ['إجازة', (x) => n(x.off_days || 0)], ['أيام تأخير', (x) => n(x.late_days)], ['دقايق التأخير', (x) => n(x.late_minutes)],
         ['ساعات الشغل', (x) => n(hours(x.work))], ['متوسط اليوم (ساعة)', (x) => n(hours(x.avg_day))], ['متوسط البداية', (x) => t(x.avg_start)],
-        ['متوسط النهاية', (x) => t(x.avg_end)], ['النشاط %', (x) => n(x.activity)], ['خامل (ساعة)', (x) => n(hours(x.idle))],
+        ['متوسط النهاية', (x) => t(x.avg_end)], ['النشاط %', (x) => n(x.activity)],
+        ['وقت منتج %', (x) => n(prodPct(x))], ['غير منتج (ساعة)', (x) => n(x.kinds ? hours(x.kinds.unproductive) : null)], ['خامل (ساعة)', (x) => n(hours(x.idle))],
         ['مقفول (ساعة)', (x) => n(hours(x.locked))], ['مشبوه (دقيقة)', (x) => n(x.suspicious)],
         ['استراحة (دقيقة)', (x) => n(x.break)], ['شغل بعيد عن الجهاز (دقيقة)', (x) => n(x.away)],
         ['بنود سلّمها', (x) => n(x.output?.submitted)], ['بنود اتأكدت', (x) => n(x.output?.confirmed)], ['بنود رجعتله', (x) => n(x.output?.returned)],
@@ -197,7 +206,7 @@ function TeamReport({ r, from, to, onEmployee }) {
       )}
       <div className="toolbar mon-report-bar">
         <span className="chips">
-          {[['work', 'الأكتر شغل'], ['output', 'الإنجاز'], ['activity', 'النشاط'], ['absent', 'الغياب والتأخير'], ['suspicious', 'المشبوه'], ['name', 'الاسم']].map(([k, l]) => (
+          {[['work', 'الأكتر شغل'], ['output', 'الإنجاز'], ['activity', 'النشاط'], ['productive', 'الوقت المنتج'], ['absent', 'الغياب والتأخير'], ['suspicious', 'المشبوه'], ['name', 'الاسم']].map(([k, l]) => (
             <button key={k} className={sort === k ? 'chip active' : 'chip'} onClick={() => setSort(k)}>{l}</button>
           ))}
         </span>
@@ -210,7 +219,7 @@ function TeamReport({ r, from, to, onEmployee }) {
       <div className="table-wrap">
         <table className="table mon-report-table">
           <thead>
-            <tr><th>الموظف</th><th>حضر</th><th>غاب</th><th>تأخير</th><th>وقت الشغل</th><th>متوسط اليوم</th><th>بيبدأ</th><th>بيخلّص</th><th>النشاط</th><th>خامل</th><th>مشبوه</th><th>استراحة · بعيد</th><th title="البنود اللي سلّمها في أقسام الفريق والمهام اللي خلصها في نفس الأيام">الإنجاز</th>{hasAlerts && <th>تنبيهات</th>}<th>أكتر برنامج</th></tr>
+            <tr><th>الموظف</th><th>حضر</th><th>غاب</th><th>تأخير</th><th>وقت الشغل</th><th>متوسط اليوم</th><th>بيبدأ</th><th>بيخلّص</th><th>النشاط</th><th title="من وقت الشغل الفعلي، على برامج ومواقع متصنفة منتجة">منتج</th><th>خامل</th><th>مشبوه</th><th>استراحة · بعيد</th><th title="البنود اللي سلّمها في أقسام الفريق والمهام اللي خلصها في نفس الأيام">الإنجاز</th>{hasAlerts && <th>تنبيهات</th>}<th>أكتر برنامج</th></tr>
           </thead>
           <tbody>
             {rows.map((x) => (
@@ -224,6 +233,7 @@ function TeamReport({ r, from, to, onEmployee }) {
                 <td className="mono">{x.avg_start || '—'}</td>
                 <td className="mono">{x.avg_end || '—'}</td>
                 <td><Meter v={x.activity} /></td>
+                <td title={x.kinds ? `منتج ${dur(x.kinds.productive)} · غير منتج ${dur(x.kinds.unproductive)} · محايد ${dur(x.kinds.neutral)}` : undefined}><Meter v={prodPct(x)} /></td>
                 <td>{dur(x.idle)}</td>
                 <td>{x.suspicious ? <span className="badge badge-bad">{dur(x.suspicious)}</span> : '—'}</td>
                 <td><BreakAway x={x} /></td>

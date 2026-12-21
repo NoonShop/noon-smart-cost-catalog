@@ -185,6 +185,10 @@ with sync_playwright() as pw:
     check(off in (2, 3), f"Fridays (and the mock holiday when it falls in the range) faded: {off}")
     p.locator(".mon-chart-col").nth(3).hover()
     check("شغل" in p.inner_text(".mon-chart .mon-tl-hover"), "chart hover readout")
+    check(p.locator(".mon-report-table th:has-text('منتج')").count() == 1, "productive share column")
+    p.click(".chip:has-text('الوقت المنتج')")
+    check("78%" in p.locator(".mon-report-table tbody tr").first.inner_text(), "most productive first")
+    check(p.locator(".stat:has-text('وقت منتج')").count() == 1, "productive share in the totals")
     check(p.locator("td:has-text('المخزن')").count() >= 1, "groups table")
     check(p.locator(".mon-chart .mon-break").count() > 0 and "استراحة · بعيد" in p.inner_text(".mon-report-table thead"), "break and away in the report")
     with p.expect_download() as dl:
@@ -219,6 +223,8 @@ with sync_playwright() as pw:
     check(p3.locator(".nav-item", has_text="متابعة الأجهزة").count() == 0, "no link without permission")
     # narrow screen
     p4 = page_with(b, w=820, h=1000); p4.goto(URL + "#/monitor/day/4"); p4.wait_for_selector(".mon-tl-m")
+    p4.wait_for_selector(".mon-kind-bar")
+    check(p4.locator(".stat:has-text('وقت منتج')").count() == 1, "productive share of the day")
     p4.screenshot(path=f"{OUT}/m09_day_narrow.png", full_page=True)
     b.close()
 
