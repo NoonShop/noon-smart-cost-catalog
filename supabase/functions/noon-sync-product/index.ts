@@ -1,6 +1,6 @@
 // Supabase Edge Function: noon-sync-product
 // Secrets (Supabase → Edge Functions → Secrets), shared with sync-odoo / backup-now: GITHUB_TOKEN, GITHUB_REPO
-// Deployed by .github/workflows/supabase-functions.yml
+// Deployed to our server by .github/workflows/deploy-server.yml
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { handle } from "./handler.ts";
 

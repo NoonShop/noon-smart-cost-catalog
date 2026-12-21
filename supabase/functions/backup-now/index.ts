@@ -2,7 +2,7 @@
 // Secrets (Supabase → Edge Functions → Secrets), shared with sync-odoo:
 //   GITHUB_TOKEN  fine-grained token, only this repo, permission "Actions: Read and write"
 //   GITHUB_REPO   owner/repo of the code, e.g. NoonShop/noon-smart-cost-catalog
-// Deployed by .github/workflows/supabase-functions.yml
+// Deployed to our server by .github/workflows/deploy-server.yml
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { handle } from "./handler.ts";
 
