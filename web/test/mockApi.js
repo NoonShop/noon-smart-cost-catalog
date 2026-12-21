@@ -996,16 +996,21 @@ export const managerOverview = () => delay({
 const SECTION_SEED = [
   ['rejection', 'رفض نون ومش Live', 'listing', 8], ['content', 'تعديل المحتوى', 'content', 16], ['images', 'تعديل الصور', 'images', 16],
   ['price', 'تعديل السعر', 'price', 8], ['buybox', 'الـ Buy Box', 'buybox', 8], ['restock', 'التوريد والتخزين', 'restock', 24],
-  ['liquidation', 'التصفية', 'liquidation', 16], ['cost', 'التكلفة والبيانات', 'cost', 16], ['listing', 'منتج جديد وإعادة إضافة', 'listing', 16],
-  ['ads', 'الإعلانات', 'human', 24], ['conversion', 'مراجعة التحويل', 'human', 16],
+  ['liquidation', 'التصفية', 'sales', 24], ['cost', 'التكلفة والبيانات', 'cost', 16], ['listing', 'منتج جديد وإعادة إضافة', 'listing', 16],
+  ['ads', 'الإعلانات', 'human', 24], ['conversion', 'مراجعة التحويل', 'human', 24], ['stagnant', 'المنتجات الراكدة', 'sales', 24],
 ]
-const AUTO_CODES = ['rejection', 'content', 'images', 'price', 'buybox', 'cost']
+const AUTO_CODES = ['rejection', 'content', 'images', 'price', 'buybox', 'cost', 'stagnant']
+const LONG = ['liquidation', 'ads', 'conversion', 'stagnant']
 const sections = SECTION_SEED.map(([code, name, check_kind, sla_hours], i) => ({
   id: i + 1, code, name, check_kind, sla_hours, active: true, auto_create: false, sort: i + 1,
+  term: LONG.includes(code) ? 'long' : 'short', review_days: null, wait_days: 7, success: { min_units: 1, min_lift_pct: 20 }, fill_mode: 'order', distribute: false,
   steps: code === 'price' ? ['السعر الجديد مش أقل من سعر التعادل', 'غيّرت السعر على نون'] : ['صلّحت المطلوب', 'رفعت التعديل على نون'],
   reasons: code === 'price' ? ['السعر أقل من سعر التعادل', 'السعر ماتغيرش على نون'] : ['المشكلة لسه موجودة على نون', 'التعديل مش كامل'],
 }))
-const sectionMembers = [{ section_id: 4, user_id: 't-abd', role: 'supervisor' }]
+const sectionMembers = [{ section_id: 4, user_id: 't-abd', role: 'supervisor', sort: 0, daily_cap: null }]
+const owners = {}   // product_id → user (0096)
+let kpiOpts = { weights: { achievement: 25, quality: 25, on_time: 15, impact: 25, attendance: 10 }, absence_penalty: 10, late_penalty: 3, sample_pct: 10, absence_alert: 2, late_alert: 3, rank_for_all: false }
+const samples = []
 let teamOpts = { grace_days: 2, self_take: true, buybox_days: 3 }
 const awayOf = {}
 const workItems = []; const workEvents = []; const workBatches = []
@@ -1031,7 +1036,9 @@ function addWork(sid, sku, o = {}) {
     reason: o.reason ?? null, target: o.target || {}, before: { price: p.noon_price, margin: -3.2, live: true, stock: 12, value: 480 + p.id * 10, at },
     status: o.to ? 'todo' : 'queue', assignee: o.to || null, rule_id: null, urgent: !!o.urgent, due_at: o.due || null, attempt: 1, returns: 0, returned: false,
     escalated: false, result: null, hold_reason: null, hold_at: null, held_ms: 0, cycle_start: o.to ? at : null, assigned_at: o.to ? at : null, started_at: null,
-    submitted_at: null, checked_at: null, confirmed_at: null, closed_at: null, quality: null, created_by: o.by === undefined ? 'u-1' : o.by, created_at: at, note: o.note || null, ...o.extra }
+    submitted_at: null, checked_at: null, confirmed_at: null, closed_at: null, quality: null, created_by: o.by === undefined ? 'u-1' : o.by, created_at: at, note: o.note || null,
+    outcome: null, after: null, on_time: null, bounces: 0, cover_for: null, wait_until: null, sales_before: null, sales_after: null, audit: null, ...o.extra }
+  if (w.assignee && !owners[p.id]) owners[p.id] = w.assignee
   workItems.push(w); wEvent(w, w.created_by, 'created', w.reason, w.assignee, null, at)
   return { item: w }
 }
@@ -1045,6 +1052,8 @@ function addWork(sid, sku, o = {}) {
   [3, 'N81001X', { reason: 'صورة 1: LOW_RESOLUTION' }],
   [7, 'N81002X', { reason: 'راكد 90 يوم — 1,240 ريال محبوسة', target: { price: '39.95' } }],
   [10, 'N81003X', { to: 't-abd', reason: 'منتج جديد واقف 21 يوم' }],
+  [12, 'N81004X', { to: 'u-1', reason: 'ركود عالي — مباعش من 75 يوم، والمخزون على نون 30' }],
+  [2, 'N81005X', { to: 'u-1', reason: 'خانة ناقصة: color' }],
 ].forEach(([sid, sku, o]) => addWork(sid, sku, o))
 {
   const back = workItems.find((w) => w.sku === 'N50011223A')
@@ -1052,6 +1061,12 @@ function addWork(sid, sku, o = {}) {
   wEvent(back, 'u-1', 'submit', 'غيّرت السعر', null, { ms: 1800e3 }, hoursAgo(50)); wEvent(back, null, 'return', back.result, 'u-1', null, hoursAgo(3))
   const rev = workItems.find((w) => w.sku === 'N81003X')
   Object.assign(rev, { status: 'review', submitted_at: hoursAgo(2) }); wEvent(rev, 't-abd', 'submit', 'الحملة شغالة', null, { ms: 3600e3 }, hoursAgo(2))
+  const wait = workItems.find((w) => w.sku === 'N81004X')
+  Object.assign(wait, { status: 'waiting', submitted_at: hoursAgo(30), wait_until: new Date(Date.now() + 5.5 * 864e5).toISOString(), sales_before: 0, on_time: true })
+  wEvent(wait, 'u-1', 'submit', 'نزّلت السعر وعملت عرض', null, { ms: 3000e3 }, hoursAgo(30))
+  const bounced = workItems.find((w) => w.sku === 'N81005X')
+  Object.assign(bounced, { status: 'doing', started_at: hoursAgo(26), bounces: 1, returned: true, result: 'المنتج ما اتغيّرش على نون من ساعة ما اتبعتلك — اتأكد إنك عدّلته وحفظته على نون وسلّم تاني' })
+  wEvent(bounced, 'u-1', 'submit', null, null, { ms: 600e3 }, hoursAgo(25)); wEvent(bounced, null, 'bounced', bounced.result, 'u-1', null, hoursAgo(4))
   const chk = workItems.find((w) => w.sku === 'N60000009A')
   Object.assign(chk, { status: 'checking', submitted_at: hoursAgo(10), result: 'INVALID_BRAND' }); wEvent(chk, 't-hus', 'submit', null, null, { ms: 2400e3 }, hoursAgo(10))
 }
@@ -1062,8 +1077,11 @@ for (let i = 0; i < 18; i++) {
   const w = r.item; const sub = hoursAgo(28 + i * 24)
   wEvent(w, w.assignee, 'submit', null, null, { ms: (1 + (i % 4)) * 1800e3 }, sub)
   if (i % 5 === 0) { w.returns = 1; w.attempt = 2; wEvent(w, null, 'return', 'المشكلة لسه موجودة على نون', w.assignee, null, hoursAgo(26 + i * 24)) }
-  Object.assign(w, { status: 'confirmed', submitted_at: sub, confirmed_at: hoursAgo(20 + i * 24), result: 'اتأكد', quality: w.section_id === 10 ? 4 : null })
-  wEvent(w, null, 'confirmed', 'اتأكد', null, null, w.confirmed_at)
+  const unrev = i % 7 === 3
+  Object.assign(w, { status: 'confirmed', submitted_at: sub, confirmed_at: hoursAgo(20 + i * 24), result: unrev ? 'اتقفلت بدون مراجعة: نون مارجّعش نتيجة في 2 يوم' : 'اتأكد',
+    quality: w.section_id === 10 ? 4 : null, outcome: w.section_id === 10 ? 'approved' : unrev ? 'unreviewed' : 'verified', on_time: i % 4 !== 1 })
+  wEvent(w, null, unrev ? 'unreviewed' : 'confirmed', w.result, null, null, w.confirmed_at)
+  if (i < 6) samples.push({ id: samples.length + 1, week: hoursAgo(24 * 3).slice(0, 10), item_id: w.id, verdict: null, note: null, reviewed_at: null, reviewed_by: null })
 }
 const rules = [{ id: 1, name: 'الرواكد لعبدالله', section_id: 7, trigger: 'instant', filters: { stag: ['high', 'medium'] }, mode: 'single',
   targets: [{ user: 't-abd', share: 1 }], threshold: null, over_targets: [], daily_cap: 40, open_cap: null, sort: 1, active: true }]
@@ -1096,21 +1114,23 @@ function applyRules(ids, trigger, dry = false, only = null) {
 }
 
 export const teamSectionsInfo = () => delay({
-  sections: sections.map((s) => ({ ...s, members: sectionMembers.filter((m) => m.section_id === s.id).map((m) => ({ user: m.user_id, role: m.role })),
+  sections: sections.map((s) => ({ ...s, members: sectionMembers.filter((m) => m.section_id === s.id).map((m) => ({ user: m.user_id, role: m.role, sort: m.sort || 0, daily_cap: m.daily_cap ?? null })),
     open: workItems.filter((w) => w.section_id === s.id && !['confirmed', 'closed'].includes(w.status)).length, queue: workItems.filter((w) => w.section_id === s.id && w.status === 'queue').length })),
-  team: teamPeople.filter((p) => p.role !== 'viewer').map((p) => ({ id: p.id, name: p.name, away: !!awayOf[p.id], capacity: p.capacity, can_work: p.can_work, manager: p.id === 'u-1' ? isManager() : p.can_manage })),
-  opts: teamOpts,
+  team: teamPeople.filter((p) => p.role !== 'viewer').map((p) => ({ id: p.id, name: p.name, away: !!awayOf[p.id], off: !!awayOf[p.id], capacity: p.capacity, can_work: p.can_work,
+    manager: p.id === 'u-1' ? isManager() : p.can_manage, owns: Object.values(owners).filter((u) => u === p.id).length })),
+  opts: teamOpts, kpi: kpiOpts,
   me: { manager: isManager(), viewer: role === 'viewer', send: myTeam('team_send'), supervises: sections.filter((s) => supervises('u-1', s.id)).map((s) => s.id), works_in: sections.filter((s) => s.active && worksIn('u-1', s.id)).map((s) => s.id) },
 })
+const withOwner = (w) => ({ ...w, owner: owners[w.product_id] || null })
 export const teamItems = () => {
   const all = isManager() || role === 'viewer'
-  return delay(workItems.filter((w) => (!['confirmed', 'closed'].includes(w.status) || Date.parse(w.confirmed_at || w.closed_at) > Date.now() - 14 * 864e5)
+  return delay(workItems.map(withOwner).filter((w) => (!['confirmed', 'closed'].includes(w.status) || Date.parse(w.confirmed_at || w.closed_at) > Date.now() - 14 * 864e5)
     && (all || w.assignee === 'u-1' || supervises('u-1', w.section_id) || (w.status === 'queue' && worksIn('u-1', w.section_id))))
     .sort((a, b) => (b.urgent - a.urgent) || b.created_at.localeCompare(a.created_at)))
 }
 export const teamItemDetail = (id) => {
   const w = workItems.find((x) => x.id === id)
-  return delay({ ...w, now: { ...w.before, price: w.status === 'confirmed' ? (w.before.price || 0) + 5 : w.before.price, at: now() }, events: workEvents.filter((e) => e.item_id === id) })
+  return delay({ ...withOwner(w), now: { ...w.before, price: w.status === 'confirmed' ? (w.before.price || 0) + 5 : w.before.price, at: now() }, events: workEvents.filter((e) => e.item_id === id) })
 }
 export const teamItemsForSku = (sku) => delay(workItems.filter((w) => w.sku.toUpperCase() === sku.toUpperCase()).map((w) => ({ ...w, section_name: secOf(w.section_id).name, events: workEvents.filter((e) => e.item_id === w.id).length })))
 export const teamItemsSend = ({ section, rows, to = null, urgent = false, due = null, note = null }) => {
@@ -1162,11 +1182,15 @@ export const teamItemAction = (ids, action, body = null, to = null, data = null)
     if (action === 'start') Object.assign(w, { status: 'doing', started_at: w.started_at || now() })
     if (action === 'hold') Object.assign(w, { hold_prev: w.status, status: 'hold', hold_at: now(), hold_reason: b })
     if (action === 'resume') Object.assign(w, { status: w.hold_prev || 'todo', held_ms: w.held_ms + (Date.now() - Date.parse(w.hold_at)), hold_at: null, hold_reason: null })
-    if (action === 'submit') Object.assign(w, { status: human ? 'review' : 'checking', submitted_at: now() })
-    if (action === 'approve') Object.assign(w, { status: 'confirmed', confirmed_at: now(), quality: b ? Number(b) : w.quality, result: 'اعتمده Osama', escalated: false })
-    if (action === 'return') Object.assign(w, { status: (to || w.assignee) ? 'todo' : 'queue', assignee: to || w.assignee, returned: true, returns: w.returns + 1, attempt: w.attempt + 1, result: b, escalated: false, confirmed_at: null, cycle_start: now() })
-    if (action === 'close') Object.assign(w, { status: 'closed', closed_at: now(), result: b })
-    if (action === 'reopen') Object.assign(w, { status: w.assignee ? 'todo' : 'queue', closed_at: null })
+    if (action === 'submit') {
+      const s = secOf(w.section_id); const waiting = s.term === 'long' && s.check_kind === 'sales'
+      Object.assign(w, { status: human ? 'review' : waiting ? 'waiting' : 'checking', submitted_at: now(), on_time: true, after: { ...w.before, at: now() },
+        ...(waiting ? { wait_until: new Date(Date.now() + s.wait_days * 864e5).toISOString(), sales_before: 0 } : {}) })
+    }
+    if (action === 'approve') Object.assign(w, { status: 'confirmed', confirmed_at: now(), quality: b ? Number(b) : w.quality, result: 'اعتمده Osama', escalated: false, outcome: 'approved' })
+    if (action === 'return') Object.assign(w, { outcome: null, status: (to || w.assignee) ? 'todo' : 'queue', assignee: to || w.assignee, returned: true, returns: w.returns + 1, attempt: w.attempt + 1, result: b, escalated: false, confirmed_at: null, cycle_start: now() })
+    if (action === 'close') Object.assign(w, { status: 'closed', closed_at: now(), result: b, outcome: 'closed' })
+    if (action === 'reopen') Object.assign(w, { status: w.assignee ? 'todo' : 'queue', closed_at: null, outcome: null })
     wEvent(w, 'u-1', action, b, action === 'assign' ? to : null, action === 'submit' ? { ms: 1200e3, ...(data?.steps ? { steps: data.steps } : {}) } : null)
   }
   if (!n) return fail('الإجراء ده مش متاح على البنود اللي اخترتها')
@@ -1176,7 +1200,7 @@ const needManager = () => (isManager() ? null : fail('مش معاك صلاحية
 export const teamSectionSave = ({ id, name, sla, active, auto, steps, reasons }) => {
   const e = needManager(); if (e) return e
   if (!name || name.trim().length < 2) return fail('اكتب اسم القسم')
-  if (!id) { const s = { id: sections.length + 1, code: null, name: name.trim(), check_kind: 'human', sla_hours: sla || 16, active: active ?? true, auto_create: false, sort: sections.length + 1, steps: steps || [], reasons: reasons || [] }; sections.push(s); return delay(s.id) }
+  if (!id) { const s = { id: sections.length + 1, code: null, name: name.trim(), check_kind: 'human', sla_hours: sla || 16, active: active ?? true, auto_create: false, sort: sections.length + 1, steps: steps || [], reasons: reasons || [], term: 'short', review_days: null, wait_days: 7, success: { min_units: 1, min_lift_pct: 20 }, fill_mode: 'order', distribute: false }; sections.push(s); return delay(s.id) }
   const s = secOf(id); Object.assign(s, { name: name.trim(), sla_hours: sla ?? s.sla_hours, active: active ?? s.active, auto_create: AUTO_CODES.includes(s.code) ? (auto ?? s.auto_create) : false })
   if (steps) s.steps = steps.filter((x) => x.trim()); if (reasons) s.reasons = reasons.filter((x) => x.trim())
   return delay(id)
@@ -1185,7 +1209,7 @@ export const teamSectionMember = (section, user, r) => {
   const e = needManager(); if (e) return e
   const i = sectionMembers.findIndex((m) => m.section_id === section && m.user_id === user)
   if (i >= 0) sectionMembers.splice(i, 1)
-  if (r) sectionMembers.push({ section_id: section, user_id: user, role: r })
+  if (r) sectionMembers.push({ section_id: section, user_id: user, role: r, sort: 0, daily_cap: null })
   return delay()
 }
 export const teamSetAway = (user, away, release = false) => {
@@ -1226,6 +1250,118 @@ export const teamRulesDryRun = (rule = null) => delay(applyRules(null, 'daily', 
   const w = workItems.find((x) => x.id === o.item_id); return { item_id: o.item_id, user: o.user, rule_id: o.rule_id, sku: w.sku, section_id: w.section_id, reason: w.reason }
 }))
 export const teamRulesRun = () => { const e = needManager(); if (e) return e; return delay(applyRules(null, 'daily').length) }
+// ------------------------------------------------------------------ the cycle, the weekly sample, KPI (mirrors 0096)
+export const teamSectionCycleSave = (id, c) => {
+  const e = needManager(); if (e) return e
+  const s = secOf(id); if (!s) return fail('القسم مش موجود')
+  if (c.review_days !== undefined && c.review_days !== null && c.review_days !== '' && !(Number(c.review_days) >= 1 && Number(c.review_days) <= 30)) return fail('مدة مراجعة نون من 1 لـ 30 يوم')
+  if (c.wait_days !== undefined && !(Number(c.wait_days) >= 1 && Number(c.wait_days) <= 90)) return fail('فترة الانتظار من 1 لـ 90 يوم')
+  if (c.term) s.term = c.term
+  if ('review_days' in c) s.review_days = c.review_days === '' || c.review_days == null ? null : Number(c.review_days)
+  if (c.wait_days !== undefined) s.wait_days = Number(c.wait_days)
+  s.success = { ...s.success, ...(c.min_units !== undefined ? { min_units: Math.max(1, Number(c.min_units)) } : {}), ...(c.min_lift_pct !== undefined ? { min_lift_pct: Number(c.min_lift_pct) } : {}) }
+  if (c.fill_mode) s.fill_mode = c.fill_mode
+  if (typeof c.distribute === 'boolean') s.distribute = c.distribute
+  return delay()
+}
+export const teamSectionMemberCap = (section, user, sort, cap) => {
+  const e = needManager(); if (e) return e
+  if (cap != null && !(cap >= 1 && cap <= 10000)) return fail('السعة اليومية من 1 لـ 10000')
+  const m = sectionMembers.find((x) => x.section_id === section && x.user_id === user)
+  if (!m) return fail('الشخص ده مش في القسم — ضيفه الأول')
+  if (sort != null) m.sort = sort
+  m.daily_cap = cap ?? null
+  return delay()
+}
+export const teamOwnerSet = (skus, user) => {
+  const e = needManager(); if (e) return e
+  let n = 0
+  for (const sku of skus) { const p = products.find((x) => x.sku.toUpperCase() === String(sku).trim().toUpperCase()); if (!p) continue; if (user) owners[p.id] = user; else delete owners[p.id]; n++ }
+  return delay(n)
+}
+export const teamAuditList = () => {
+  const e = needManager(); if (e) return e
+  return delay(samples.map((a) => ({ ...withOwner(workItems.find((w) => w.id === a.item_id)), sample_id: a.id, week: a.week, verdict: a.verdict, sample_note: a.note, reviewed_at: a.reviewed_at, reviewed_by: a.reviewed_by }))
+    .sort((x, y) => (x.verdict === null ? 0 : 1) - (y.verdict === null ? 0 : 1)))
+}
+export const teamAuditDecide = (id, ok, note = null) => {
+  const e = needManager(); if (e) return e
+  const a = samples.find((x) => x.id === id); if (!a) return fail('العينة مش موجودة')
+  if (!ok && !note?.trim()) return fail('اكتب إيه اللي مش مظبوط')
+  Object.assign(a, { verdict: ok ? 'ok' : 'bad', note: note?.trim() || null, reviewed_at: now(), reviewed_by: 'u-1' })
+  const w = workItems.find((x) => x.id === a.item_id); w.audit = a.verdict
+  wEvent(w, 'u-1', ok ? 'audit_ok' : 'audit_bad', note?.trim() || null)
+  if (!ok) { Object.assign(w, { status: 'todo', outcome: null, confirmed_at: null, returned: true, returns: w.returns + 1, attempt: w.attempt + 1, result: `مراجعة العينة: ${note.trim()}`, cycle_start: now() }); wEvent(w, 'u-1', 'return', w.result, w.assignee) }
+  return delay()
+}
+function kpiOf(u, from, to) {
+  const inR = (v) => v && v >= from && v < to
+  const done = workItems.filter((w) => w.assignee === u && ['verified', 'unreviewed', 'approved', 'improved', 'not_improved'].includes(w.outcome) && inR(w.confirmed_at || w.closed_at))
+  const success = done.filter((w) => w.outcome !== 'not_improved').length
+  const judged = done.filter((w) => w.outcome !== 'unreviewed')
+  const first = judged.filter((w) => !w.returns && !w.bounces && w.audit !== 'bad').length
+  const sub = workItems.filter((w) => w.assignee === u && inR(w.submitted_at) && w.on_time != null)
+  const better = done.filter((w) => w.outcome === 'improved').length; const worse = done.filter((w) => w.outcome === 'not_improved').length
+  const days = Math.max(1, Math.round((Math.min(Date.parse(to), Date.now()) - Date.parse(from)) / 864e5 * 6 / 7))
+  const cap = sectionMembers.filter((m) => m.user_id === u && m.daily_cap).reduce((a, m) => a + m.daily_cap, 0) || teamPeople.find((p) => p.id === u)?.capacity || 8
+  const r1 = (x) => Math.round(x * 10) / 10
+  const ach = r1(Math.min(100, (success * 100) / (cap * days)))
+  const q = judged.length ? r1((first * 100) / judged.length) : null
+  const t = sub.length ? r1((sub.filter((w) => w.on_time).length * 100) / sub.length) : null
+  const imp = better + worse ? r1((better * 100) / (better + worse)) : null
+  const att = { 'u-1': { work_days: 14, absent: 0, late: 1, score: 97 }, 't-abd': { work_days: 14, absent: 2, late: 3, score: 71 }, 't-hus': { work_days: 14, absent: 0, late: 0, score: 100 } }[u] || null
+  const parts = [['achievement', ach], ['quality', q], ['on_time', t], ['impact', imp], ['attendance', att?.score ?? null]].filter(([, v]) => v != null)
+  const wsum = parts.reduce((a, [k]) => a + kpiOpts.weights[k], 0)
+  return { from: from.slice(0, 10), to: to.slice(0, 10), capacity: cap, work_days: days, achievement: ach, quality: q, on_time: t, impact: imp, attendance: att?.score ?? null,
+    score: wsum ? r1(parts.reduce((a, [k, v]) => a + v * kpiOpts.weights[k], 0) / wsum) : null,
+    counts: { success, unreviewed: done.filter((w) => w.outcome === 'unreviewed').length, first_ok: first, judged: judged.length, submitted: sub.length, on_time: sub.filter((w) => w.on_time).length,
+      improved: better, not_improved: worse, bounced: workEvents.filter((e) => e.kind === 'bounced' && workItems.find((w) => w.id === e.item_id)?.assignee === u).length,
+      returned: workEvents.filter((e) => ['return', 'escalated'].includes(e.kind) && inR(e.created_at) && workItems.find((w) => w.id === e.item_id)?.assignee === u).length, audit_bad: done.filter((w) => w.audit === 'bad').length },
+    hr: att }
+}
+const monthStart = (d = new Date()) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1)).toISOString()
+function todayOf(u) {
+  const t0 = new Date(); t0.setHours(0, 0, 0, 0); const a = t0.toISOString()
+  return { closed: workItems.filter((w) => w.assignee === u && w.confirmed_at >= a && w.outcome !== 'not_improved').length, submitted: workItems.filter((w) => w.assignee === u && w.submitted_at >= a).length,
+    returned: workEvents.filter((e) => ['return', 'escalated', 'bounced'].includes(e.kind) && e.created_at >= a && workItems.find((w) => w.id === e.item_id)?.assignee === u).length,
+    open: workItems.filter((w) => w.assignee === u && ['todo', 'doing', 'hold'].includes(w.status)).length,
+    waiting: workItems.filter((w) => w.assignee === u && ['checking', 'waiting', 'review'].includes(w.status)).length, late: 0,
+    capacity: sectionMembers.filter((m) => m.user_id === u && m.daily_cap).reduce((x, m) => x + m.daily_cap, 0) || teamPeople.find((p) => p.id === u)?.capacity || 8 }
+}
+const pastMonths = (u) => [1, 2, 3].map((k) => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - k); return { month: d.toISOString().slice(0, 10), score: { 'u-1': [78, 72, 69], 't-abd': [64, 70, 61], 't-hus': [85, 81, 88] }[u]?.[k - 1] ?? 70 } })
+export const teamKpiMe = () => delay({ today: todayOf('u-1'), month: kpiOf('u-1', monthStart(), new Date(Date.now() + 864e5).toISOString()),
+  months: pastMonths('u-1').map((m) => ({ ...m, data: { score: m.score } })), weights: kpiOpts.weights, rank: kpiOpts.rank_for_all ? 2 : null })
+export const teamKpiTeam = (month = null) => {
+  const e = needManager(); if (e) return e
+  const from = month ? new Date(month).toISOString() : monthStart()
+  const to = (() => { const d = new Date(from); d.setUTCMonth(d.getUTCMonth() + 1); return d.toISOString() })()
+  const people = teamPeople.filter((p) => p.can_work).map((p) => ({ user: p.id, name: p.name, today: todayOf(p.id), ...kpiOf(p.id, from, to), trend: pastMonths(p.id).reverse() }))
+    .sort((a, b) => (b.score ?? -1) - (a.score ?? -1))
+  return delay({ month: from.slice(0, 10), live: !month || from === monthStart(), weights: kpiOpts.weights, people })
+}
+export const teamKpiSettingsSave = (o) => {
+  const e = needManager(); if (e) return e
+  if (o.weights) {
+    const w = { ...kpiOpts.weights, ...Object.fromEntries(Object.entries(o.weights).map(([k, v]) => [k, Number(v)])) }
+    const sum = Object.values(w).reduce((a, b) => a + b, 0)
+    if (sum !== 100) return fail(`مجموع الأوزان لازم يكون 100 (دلوقتي ${sum})`)
+    kpiOpts = { ...kpiOpts, weights: w }
+  }
+  for (const k of ['absence_penalty', 'late_penalty', 'sample_pct', 'absence_alert', 'late_alert']) if (o[k] !== undefined && o[k] !== '') kpiOpts[k] = Number(o[k])
+  if (typeof o.rank_for_all === 'boolean') kpiOpts.rank_for_all = o.rank_for_all
+  return delay(kpiOpts)
+}
+export const teamManagerBoard = () => {
+  const e = needManager(); if (e) return e
+  return delay({
+    sections: sections.filter((s) => s.active).map((s) => { const l = workItems.filter((w) => w.section_id === s.id)
+      return { id: s.id, name: s.name, term: s.term, distribute: s.distribute, queue: l.filter((w) => w.status === 'queue').length, open: l.filter((w) => ['todo', 'doing', 'hold'].includes(w.status)).length,
+        checking: l.filter((w) => w.status === 'checking').length, waiting: l.filter((w) => w.status === 'waiting').length, review: l.filter((w) => w.status === 'review').length,
+        escalated: l.filter((w) => w.escalated).length, late: s.id === 4 ? 1 : 0, closed_30: l.filter((w) => w.outcome && w.outcome !== 'closed' && w.outcome !== 'not_improved').length } }),
+    audit_pending: samples.filter((a) => !a.verdict).length,
+    attendance: teamPeople.filter((p) => p.can_work).map((p) => { const a = kpiOf(p.id, monthStart(), now()).hr; return a && { user: p.id, name: p.name, ...a, alert: a.absent >= kpiOpts.absence_alert || a.late >= kpiOpts.late_alert } }).filter(Boolean),
+    hr_pending: role === 'admin' ? 3 : null, owners: Object.keys(owners).length })
+}
 export const teamItemsReport = (from, to) => {
   const inR = (v) => v && v >= from && v < to
   const ev = workEvents.filter((e) => inR(e.created_at))

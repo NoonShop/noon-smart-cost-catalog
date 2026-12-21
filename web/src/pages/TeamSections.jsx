@@ -1,12 +1,12 @@
 import { useState } from 'react'
-import { teamSectionsInfo, teamSectionSave, teamSectionMember, teamSetAway, getWorkHours, setWorkHours } from '@api'
+import { teamSectionsInfo, teamSectionSave, teamSectionMember, teamSetAway, getWorkHours, setWorkHours, teamSectionCycleSave, teamSectionMemberCap } from '@api'
 import { setWorkCalendar } from '../lib/team.js'
 import { useLoad, Loading, ErrorBox, Notice } from '../ui.jsx'
 import { errorText } from '../lib/format.js'
 import { CHECK_LABEL } from '../lib/work.js'
 import './TeamWork.css'
 
-const AUTO_OK = ['rejection', 'content', 'images', 'price', 'buybox', 'cost']
+const AUTO_OK = ['rejection', 'content', 'images', 'price', 'buybox', 'cost', 'stagnant']
 const ROLE_TEXT = { '': 'مش في القسم', employee: 'موظف', supervisor: 'مشرف' }
 
 // Settings → «أقسام الفريق»: sections, who works in / supervises each, who is away (managers edit, others read)
@@ -43,7 +43,7 @@ export default function TeamSections() {
             </label>
           ))}
         </div>
-        <p className="muted small">اللي في إجازة قواعد التوزيع الآلي بتتخطاه.</p>
+        <p className="muted small">اللي في إجازة (أو عنده إجازة أو مأمورية معتمدة في شؤون الموظفين) التوزيع الآلي بيتخطاه، وبنود المنتجات اللي هو صاحبها تروح لزميله في القسم مؤقتًا.</p>
       </section>
 
       {d.sections.map((s) => (
@@ -81,7 +81,7 @@ function SectionCard({ s, team, manager, open, onToggle, onDone, onFail }) {
         <strong>{s.name}</strong>
         {!s.active && <span className="badge">مقفول</span>}
         {s.auto_create && <span className="badge badge-ok">بيعمل بنوده لوحده</span>}
-        <span className="muted small">{s.check_kind === 'human' ? 'مراجعة بشرية' : 'مراجعة أوتوماتيك'} · المهلة {s.sla_hours / 8 >= 1 ? `${+(s.sla_hours / 8).toFixed(1)} يوم شغل` : `${s.sla_hours} ساعة`}</span>
+        <span className="muted small">{s.term === 'long' ? 'مهمة طويلة' : 'مهمة قصيرة'}{s.distribute ? ' · توزيع آلي' : ''} · {s.check_kind === 'human' ? 'مراجعة بشرية' : s.check_kind === 'sales' ? 'بتتقاس بالمبيعات' : 'مراجعة أوتوماتيك'} · المهلة {s.sla_hours / 8 >= 1 ? `${+(s.sla_hours / 8).toFixed(1)} يوم شغل` : `${s.sla_hours} ساعة`}</span>
         <span className="muted small">{sup ? `${sup} مشرف` : 'من غير مشرف'} · {emp ? `${emp} موظف` : 'مفتوح لكل الفريق'}</span>
         <span className="muted small">مفتوح {s.open}{s.queue ? ` · في الطابور ${s.queue}` : ''}</span>
       </button>
@@ -100,6 +100,7 @@ function SectionCard({ s, team, manager, open, onToggle, onDone, onFail }) {
               </label>
             ))}
           </div>
+          <Cycle s={s} team={team} manager={manager} onDone={onDone} onFail={onFail} />
           {manager && (
             <>
               <div className="field-row">
@@ -124,6 +125,94 @@ function SectionCard({ s, team, manager, open, onToggle, onDone, onFail }) {
         </div>
       )}
     </section>
+  )
+}
+
+// ---------------------------------------------------------------- the cycle (0096): short/long, Noon review days, waiting period, filling
+function Cycle({ s, team, manager, onDone, onFail }) {
+  const init = { term: s.term || 'short', review_days: s.review_days ?? '', wait_days: s.wait_days ?? 7, min_units: s.success?.min_units ?? 1,
+    min_lift_pct: s.success?.min_lift_pct ?? 20, distribute: !!s.distribute, fill_mode: s.fill_mode || 'order' }
+  const [c, setC] = useState(null)
+  const v = c || init
+  const set = (k, x) => setC({ ...v, [k]: x })
+  const emps = s.members.filter((m) => m.role === 'employee').sort((a, b) => (a.sort || 0) - (b.sort || 0))
+  const name = (u) => team.find((p) => p.id === u)?.name || 'عضو'
+  const save = async () => {
+    try {
+      await teamSectionCycleSave(s.id, { ...v, review_days: v.review_days === '' ? null : Number(v.review_days), wait_days: Number(v.wait_days),
+        min_units: Number(v.min_units), min_lift_pct: Number(v.min_lift_pct) })
+      setC(null); onDone(`دورة «${s.name}» اتحفظت`)
+    } catch (e) { onFail(e) }
+  }
+  const cap = async (m, sort, daily) => {
+    try { await teamSectionMemberCap(s.id, m.user, sort, daily === '' || daily == null ? null : Number(daily)); onDone(`${name(m.user)} في «${s.name}» اتحفظ`) } catch (e) { onFail(e) }
+  }
+  const sales = s.check_kind === 'sales'
+  return (
+    <fieldset className="steps" disabled={!manager}>
+      <legend>دورة المهمة والتوزيع</legend>
+      <div className="form-grid">
+        <label className="field">نوع المهمة
+          <select value={v.term} onChange={(e) => set('term', e.target.value)}>
+            <option value="short">قصيرة — تتقفل لما نون يأكد</option>
+            <option value="long">طويلة — فترة انتظار وقياس للمبيعات</option>
+          </select>
+        </label>
+        {!sales && <label className="field">أيام مراجعة نون (فاضي = الافتراضي 2)<input type="number" min="1" max="30" value={v.review_days} onChange={(e) => set('review_days', e.target.value)} /></label>}
+        {sales && v.term === 'long' && (
+          <>
+            <label className="field">فترة الانتظار (أيام)<input type="number" min="1" max="90" value={v.wait_days} onChange={(e) => set('wait_days', e.target.value)} /></label>
+            <label className="field">لو ما كانش بيبيع: النجاح = يبيع (قطع)<input type="number" min="1" value={v.min_units} onChange={(e) => set('min_units', e.target.value)} /></label>
+            <label className="field">لو كان بيبيع: النجاح = زيادة %<input type="number" min="0" max="1000" value={v.min_lift_pct} onChange={(e) => set('min_lift_pct', e.target.value)} /></label>
+          </>
+        )}
+      </div>
+      <label className="check-inline"><input type="checkbox" checked={v.distribute} onChange={(e) => set('distribute', e.target.checked)} />
+        وزّع بنود القسم على الموظفين لوحده (بعد صاحب المنتج)</label>
+      {v.distribute && (
+        <label className="field">طريقة التوزيع
+          <select value={v.fill_mode} onChange={(e) => set('fill_mode', e.target.value)}>
+            <option value="order">بالترتيب — املا الأول لحد سعته وبعدين اللي بعده</option>
+            <option value="even">بالتساوي — كل واحد بنسبة سعته</option>
+          </select>
+        </label>
+      )}
+      {manager && c && (
+        <div className="row-gap">
+          <button type="button" className="btn btn-primary btn-sm" onClick={save}>احفظ الدورة</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setC(null)}>تراجع</button>
+        </div>
+      )}
+      {(s.distribute || v.distribute) && (
+        emps.length === 0 ? <p className="muted small">حدد موظفين للقسم فوق عشان التوزيع الآلي يشتغل.</p> : (
+          <table className="table table-compact">
+            <thead><tr><th>الموظف</th><th>الترتيب</th><th>السعة اليومية في القسم</th></tr></thead>
+            <tbody>
+              {emps.map((m, k) => (
+                <MemberCap key={m.user} m={m} k={k} name={name(m.user)} onSave={cap} />
+              ))}
+            </tbody>
+          </table>
+        )
+      )}
+      {(s.distribute || v.distribute) && <p className="muted small">اللي مالوش سعة في القسم ما بيتوزّعش عليه. اللي يزيد عن سعة الكل بيفضل في الطابور.</p>}
+    </fieldset>
+  )
+}
+
+function MemberCap({ m, k, name, onSave }) {
+  const [sort, setSort] = useState(m.sort ?? k)
+  const [daily, setDaily] = useState(m.daily_cap ?? '')
+  const changed = Number(sort) !== Number(m.sort ?? k) || String(daily) !== String(m.daily_cap ?? '')
+  return (
+    <tr>
+      <th scope="row">{name}</th>
+      <td><input type="number" min="0" max="99" value={sort} onChange={(e) => setSort(e.target.value)} aria-label={`ترتيب ${name}`} style={{ width: '4.5rem' }} /></td>
+      <td className="member-cap">
+        <input type="number" min="1" max="10000" value={daily} onChange={(e) => setDaily(e.target.value)} aria-label={`سعة ${name}`} placeholder="—" />
+        {changed && <button type="button" className="btn btn-sm" onClick={() => onSave(m, Number(sort), daily)}>احفظ</button>}
+      </td>
+    </tr>
   )
 }
 

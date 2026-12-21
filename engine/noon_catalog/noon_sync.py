@@ -12,6 +12,7 @@ Run: python -m noon_catalog.noon_sync   (GitHub Actions, daily)
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -299,6 +300,39 @@ def content_unavailable(exc: Exception) -> bool:
     return " 400" in str(exc) and "INVALID_ARGUMENT" in str(exc)
 
 
+TITLE_KEYS = ("product_title", "title", "name", "product_name", "title_en")
+
+
+def content_print(c: Any) -> dict[str, Any] | None:
+    """A fingerprint of the product's content on Noon (0096): the attributes (title, description, every value) and the
+    pictures (url, order, hidden or not). Noon's review status, QC and errors are left out, so the print changes only
+    when somebody edits the product. A submitted content / images task whose print didn't change goes back."""
+    if not isinstance(c, dict) or not (c.get("attributes") or c.get("images")):
+        return None
+    pics = sorted(((str(i.get("url") or ""), int(i.get("sort") or 0), str(i.get("visibility") or ""))
+                   for i in c.get("images") or [] if isinstance(i, dict)), key=lambda x: (x[1], x[0]))
+    body = json.dumps({"attributes": c.get("attributes"), "images": pics}, sort_keys=True, ensure_ascii=False, default=str)
+    attrs = c.get("attributes")
+    title = None
+    if isinstance(attrs, dict):
+        for k in TITLE_KEYS:
+            v = attrs.get(k)
+            if isinstance(v, dict):
+                vals = v.get("values")
+                v = vals[0].get("value") if isinstance(vals, list) and vals and isinstance(vals[0], dict) else v.get("value")
+            if isinstance(v, str) and v.strip():
+                title = v.strip()
+                break
+    elif isinstance(attrs, list):
+        for a in attrs:
+            if isinstance(a, dict) and a.get("code") in TITLE_KEYS and isinstance(a.get("value"), str) and a["value"].strip():
+                title = a["value"].strip()
+                break
+    visible = [p for p in pics if p[0] and p[2] != "VISIBILITY_STATUS_HIDDEN"]
+    return {"print": hashlib.sha256(body.encode("utf-8")).hexdigest(), "title": title[:300] if title else None,
+            "image_count": len(visible), "attr_count": len(attrs) if isinstance(attrs, (dict, list)) else 0}
+
+
 def size_info_rows(records: list[dict]) -> list[dict]:
     """Shipment size Noon uses for FBN fees (FBN detail report), one line per SKU."""
     out: dict[str, dict] = {}
@@ -343,6 +377,8 @@ def check_listings(client, store: "NoonStore", run: int, day: dt.date, sleep: Ca
     Results are saved every SAVE_EVERY products; if the time runs out, the next run starts with what was left.
     Partner SKUs with "/" (Noon's Offer API answers 404 to them in any form): active or not from Noon's Pricing API
     and stock from the FBN report, i.e. Noon's two reasons "Inactive SKU" / "Stock Issues"."""
+    # submitted content / images tasks waiting for Noon's content to be read again (0096): first, content read even if live
+    wanted = store.print_wanted()
     pairs = store.conn.execute("""
         with site as (
           select p.sku, btrim(p.partner_sku) psku from public.products p where coalesce(btrim(p.partner_sku), '') <> ''
@@ -354,8 +390,8 @@ def check_listings(client, store: "NoonStore", run: int, day: dt.date, sleep: Ca
           from site s
           left join public.noon_listing_status l on upper(l.partner_sku) = upper(s.psku)
          where (not %s or l.partner_sku is null) and (%s::text is null or upper(s.sku) = upper(%s::text))
-         order by (l.error is not null or l.live is not true) desc, (l.partner_sku is null) desc,
-                  l.checked_at nulls first, 2""", (only_new, only_sku, only_sku)).fetchall()
+         order by (upper(s.psku) = any (%s)) desc, (l.error is not null or l.live is not true) desc, (l.partner_sku is null) desc,
+                  l.checked_at nulls first, 2""", (only_new, only_sku, only_sku, sorted(wanted))).fetchall()
     without = store.call("select count(*) from public.products where coalesce(btrim(partner_sku), '') = ''")
     typed = {r[0].upper() for r in store.conn.execute(
         "select sku from public.noon_product_info where product_type is not null").fetchall()}
@@ -367,6 +403,7 @@ def check_listings(client, store: "NoonStore", run: int, day: dt.date, sleep: Ca
     checked = {r[0].upper() for r in store.conn.execute(
         "select partner_sku from public.noon_content_checks where checked_at > now() - interval '7 days'").fetchall()}
     checks: list[dict] = []
+    prints: list[dict] = []
     check_reads = 0
     slash: list[tuple[str | None, str]] = []
     stop_at = clock() + max_minutes * 60
@@ -376,7 +413,7 @@ def check_listings(client, store: "NoonStore", run: int, day: dt.date, sleep: Ca
     type_reads = 0
     ok = denied = 0
     total: dict[str, Any] = {"rows": 0, "new": 0, "live": 0, "not_live": 0, "errors": 0}
-    extra = {"slash_direct": 0, "slash_from_pricing": 0, "content_not_ours": 0, "left_for_next_run": 0}
+    extra = {"slash_direct": 0, "slash_from_pricing": 0, "content_not_ours": 0, "left_for_next_run": 0, "content_prints": 0}
 
     def ask(fn, *args):
         for attempt in range(4):
@@ -403,6 +440,9 @@ def check_listings(client, store: "NoonStore", run: int, day: dt.date, sleep: Ca
         if checks:
             store.call("select public.apply_noon_content_checks(%s::jsonb)", store.j(checks))
             checks.clear()
+        if prints:
+            store.call("select public.apply_noon_content_prints(%s::jsonb)", store.j(prints))
+            prints.clear()
         store.conn.commit()
 
     def offers_of(psku: str) -> dict:
@@ -453,9 +493,14 @@ def check_listings(client, store: "NoonStore", run: int, day: dt.date, sleep: Ca
         want_type = (bool(sku) and (sku.upper() not in typed or sku.upper() not in pictured)
                      and type_reads < TYPE_READS_PER_RUN)
         want_check = (not not_live and psku.upper() not in checked and check_reads < CONTENT_CHECKS_PER_RUN)
-        if rec.get("noon_sku") and (not_live or want_type or want_check):
+        want_print = psku.upper() in wanted
+        if rec.get("noon_sku") and (not_live or want_type or want_check or want_print):
             try:
                 content = ask(client.product_content, content_parent(rec["noon_sku"])) or {}
+                fp = content_print(content) if sku else None
+                if fp:
+                    prints.append({**fp, "sku": sku, "partner_sku": psku})
+                    extra["content_prints"] += 1
                 if want_check or (not not_live and want_type):   # live: Noon's content check kept on its own
                     check_reads += 1 if want_check else 0
                     checks.append({"partner_sku": psku, "sku": sku, "summary": content_summary(content)})
@@ -544,6 +589,10 @@ def check_listings(client, store: "NoonStore", run: int, day: dt.date, sleep: Ca
             continue
         images.append({"sku": sku, "url": content_image(content)})
         pictured.add(sku.upper())
+        fp = content_print(content)
+        if fp:
+            prints.append({**fp, "sku": sku})
+            extra["content_prints"] += 1
         t = content_type(content)
         if t:
             info.append({**t, "sku": sku, "brand": t.get("brand")})
@@ -612,6 +661,15 @@ class NoonStore:
     def call(self, sql: str, *args) -> Any:
         row = self.conn.execute(sql, args).fetchone()
         return row[0] if row else None
+
+    def print_wanted(self) -> set[str]:
+        """Partner SKUs whose content must be read this run (submitted content / images tasks, 0096)."""
+        try:
+            with self.conn.transaction():
+                rows = self.conn.execute("select partner_sku from public.team_print_wanted()").fetchall()
+        except Exception:  # an older database without 0096: nothing extra to read
+            return set()
+        return {str(r[0]).strip().upper() for r in rows if r[0]}
 
     def known_skus(self) -> set[str]:
         return {r[0].upper() for r in self.conn.execute("select sku from public.products").fetchall()}

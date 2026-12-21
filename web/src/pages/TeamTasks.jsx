@@ -10,10 +10,11 @@ import {
 import { TeamReports, TeamLog } from './TeamReports.jsx'
 import NoonStockImport from './NoonStockImport.jsx'
 import { workCtx, Mine, Distribute, SectionBoard, Rules, WorkReports } from './TeamWork.jsx'
+import { MyBoard, ManagerBoard } from './TeamDash.jsx'
 import './TeamTasks.css'
 
 // [key, label, who sees it]
-const ALL_TABS = [['mine', 'شغلي'], ['tasks', 'مهام عامة'], ['distribute', 'التوزيع والمراجعة', 'sup'], ['monitor', 'المتابعة', 'follow'],
+const ALL_TABS = [['mine', 'شغلي'], ['me', 'لوحتي', 'worker'], ['tasks', 'مهام عامة'], ['boss', 'لوحة المدير', 'boss'], ['distribute', 'التوزيع والمراجعة', 'sup'], ['monitor', 'المتابعة', 'follow'],
   ['rules', 'التوزيع الآلي', 'follow'], ['reports', 'التقارير', 'follow'], ['log', 'سجل النشاط', 'follow']]
 const OLD_TABS = { all: 'tasks', sent: 'tasks', work: 'tasks', today: 'mine', manage: 'monitor' }   // links from before the sections
 const REPORT_DAYS = [['7', '7 أيام'], ['30', '30 يوم'], ['90', '90 يوم']]
@@ -26,7 +27,9 @@ export default function TeamTasks({ tab, query, profile }) {
   const items = useLoad(() => teamItems(14), [])
   const supervisor = (info.data?.me?.supervises || []).length > 0
   const follows = manage || profile.role === 'viewer' || supervisor   // the board, rules, reports and the log
-  const TABS = ALL_TABS.filter(([, , m]) => !m || (m === 'sup' ? supervisor : follows))
+  const worker = !!(info.data?.me?.works_in || []).length || (info.data?.team || []).some((p) => p.id === profile.id && p.can_work)
+  const boss = !!info.data?.me?.manager
+  const TABS = ALL_TABS.filter(([, , m]) => !m || (m === 'sup' ? supervisor : m === 'worker' ? worker : m === 'boss' ? boss : follows))
   const wanted = OLD_TABS[tab] || tab
   const active = TABS.some(([k]) => k === wanted) ? wanted : 'mine'
   const params = new URLSearchParams(query || '')
@@ -100,6 +103,8 @@ export default function TeamTasks({ tab, query, profile }) {
             </>
           )}
           {active === 'distribute' && <Distribute ctx={wctx} />}
+          {active === 'me' && <MyBoard />}
+          {active === 'boss' && <ManagerBoard ctx={wctx} />}
           {active === 'monitor' && (
             <>
               <SectionBoard ctx={wctx} />

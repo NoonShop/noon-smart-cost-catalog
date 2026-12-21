@@ -326,6 +326,38 @@ export async function teamRulesRun() {
 export async function teamItemsReport(from, to) {
   return check(await sb.rpc('team_items_report', { p_from: from, p_to: to }))
 }
+// ------------------------------------------------------------------ the task cycle, the weekly sample, KPI (0096)
+/** a section's cycle: {term, review_days, wait_days, min_units, min_lift_pct, fill_mode, distribute} */
+export async function teamSectionCycleSave(id, cycle) {
+  return check(await sb.rpc('team_section_cycle_save', { p_id: id, p: cycle }))
+}
+/** an employee's place in the section's order and daily cap there (null = not handed out by the section) */
+export async function teamSectionMemberCap(section, user, sort, dailyCap) {
+  return check(await sb.rpc('team_section_member_cap', { p_section: section, p_user: user, p_sort: sort, p_daily_cap: dailyCap }))
+}
+export async function teamOwnerSet(skus, user) {
+  return check(await sb.rpc('team_owner_set', { p_skus: skus, p_user: user }))
+}
+export async function teamAuditList(weeks = 4) {
+  return check(await sb.rpc('team_audit_list', { p_weeks: weeks }))
+}
+export async function teamAuditDecide(id, ok, note = null) {
+  return check(await sb.rpc('team_audit_decide', { p_sample: id, p_ok: ok, p_note: note }))
+}
+/** mine: today's numbers, this month's KPI, the frozen months */
+export async function teamKpiMe() {
+  return check(await sb.rpc('team_kpi_me'))
+}
+/** managers: everyone's KPI for a month (first day, 'YYYY-MM-01'; null = this month) */
+export async function teamKpiTeam(month = null) {
+  return check(await sb.rpc('team_kpi_team', { p_month: month }))
+}
+export async function teamKpiSettingsSave(opts) {
+  return check(await sb.rpc('team_kpi_settings_save', { p: opts }))
+}
+export async function teamManagerBoard() {
+  return check(await sb.rpc('team_manager_board'))
+}
 export async function teamTaskItemDone(itemId, done) {
   return check(await sb.rpc('team_task_item_done', { p_item_id: itemId, p_done: done }))
 }

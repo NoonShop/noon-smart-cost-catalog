@@ -351,3 +351,37 @@ def test_content_image_picks_visible_lowest_sort():
     assert content_image(c) == "https://f.nooncdn.com/p/2.jpg"
     assert content_image({}) is None and content_image(None) is None
     assert content_image({"images": [{"url": "http://x", "sort": 0}]}) is None
+
+
+def test_content_print_changes_only_with_the_content():
+    """0096: the fingerprint follows the title, attributes and pictures, not Noon's review status."""
+    from noon_catalog.noon_sync import content_print
+    base = {"attributes": {"product_title": {"values": [{"value": "Hair dryer 2000W"}]}, "brand": {"values": [{"value": "x"}]}},
+            "images": [{"url": "https://f.nooncdn.com/p/1.jpg", "sort": 1}, {"url": "https://f.nooncdn.com/p/2.jpg", "sort": 2,
+                                                                          "visibility": "VISIBILITY_STATUS_HIDDEN"}],
+            "statuses": [{"qc": {"status": "QC_STATUS_PENDING"}}]}
+    a = content_print(base)
+    assert a["title"] == "Hair dryer 2000W" and a["image_count"] == 1 and a["attr_count"] == 2
+    assert content_print({**base, "statuses": [{"qc": {"status": "QC_STATUS_APPROVED"}}]})["print"] == a["print"]
+    edited = {**base, "attributes": {**base["attributes"], "product_title": {"values": [{"value": "Hair dryer 2200W"}]}}}
+    assert content_print(edited)["print"] != a["print"]
+    more = {**base, "images": base["images"] + [{"url": "https://f.nooncdn.com/p/3.jpg", "sort": 3}]}
+    assert content_print(more)["print"] != a["print"] and content_print(more)["image_count"] == 2
+    assert content_print({}) is None and content_print(None) is None
+
+
+def test_listing_writes_content_prints(dsn):
+    """Content read during the check is fingerprinted (0096); the same content read again stays one row."""
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        conn.execute("select public.import_noon_catalog('excel', 'p.xlsx', null, '{}', %s::jsonb)",
+                     (json.dumps([{"sku": "NEW1", "partner_sku": "P-NEW"}]),))
+    for _ in range(2):
+        with psycopg.connect(dsn) as conn:
+            run = conn.execute("select public.start_noon_sync('manual')").fetchone()[0]
+            r = ns.check_listings(FakeClient(), ns.NoonStore(conn), run, TODAY, sleep=lambda s: None, only_sku="NEW1")
+            conn.execute("select public.finish_noon_sync(%s, 'completed'::public.run_status, '{}'::jsonb, '[]'::jsonb, null)", (run,))
+            conn.commit()
+        assert r["content_prints"] == 1, r
+    assert one(dsn, "select count(*) from noon_content_prints where sku = 'NEW1'") == 1
+    with psycopg.connect(dsn) as conn:
+        assert ns.NoonStore(conn).print_wanted() == set()

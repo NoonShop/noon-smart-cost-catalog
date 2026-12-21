@@ -755,7 +755,39 @@ with sync_playwright() as pw:
     p.click(".task-form button:has-text('وزّع')"); wait_text(p, "main", "اتوزّع")
     # the board
     p.click(".page-tabs button:has-text('المتابعة')"); p.wait_for_selector(".board-table tbody tr")
-    assert p.locator(".board-table tbody tr").count() == 11
+    assert p.locator(".board-table tbody tr").count() == 12
+    wait_text(p, ".board-table thead", "فترة انتظار")
+    # 0096: a long task waits for the sales, a bounced one says Noon did not change
+    p.click(".page-tabs button:has-text('شغلي')"); p.wait_for_selector(".sec-tile")
+    p.click(".sec-tile:has-text('تعديل المحتوى')")
+    p.locator(".item-card:has-text('N81005X') .badge:has-text('نون ما اتغيّرش')").wait_for()
+    wt = p.locator(".task-section:has-text('سلّمتها ومستنية التأكيد') .item-card:has-text('N81004X')"); wt.wait_for()
+    assert "فترة انتظار" in wt.inner_text() and "القياس" in wt.inner_text()
+    wt.locator(".task-head").click(); wt.locator(".task-body:has-text('بيع 1 قطعة على الأقل')").wait_for()
+    # لوحتي: today, the month's KPI by part, past months
+    p.click(".page-tabs button:has-text('لوحتي')"); p.wait_for_selector(".kpi-parts")
+    assert p.locator(".kpi-part").count() == 5 and "مش مربوط بالمرتب" in p.inner_text("main")
+    assert p.locator("table:has-text('الشهور اللي فاتت'), .task-section:has-text('الشهور اللي فاتت') tbody tr").count() >= 1
+    p.screenshot(path=f"{OUT}/48b_my_board.png", full_page=True)
+    # لوحة المدير: ranking, the weekly sample, owners, KPI settings
+    p.click(".page-tabs button:has-text('لوحة المدير')"); p.wait_for_selector(".kpi-table tbody tr")
+    assert p.locator(".kpi-table tbody tr.clickable").count() >= 3
+    p.locator(".kpi-table tbody tr.clickable").first.click(); wait_text(p, ".kpi-table", "اتقفل بنجاح")
+    p.screenshot(path=f"{OUT}/48c_manager_board.png", full_page=True)
+    p.click(".chips button:has-text('الأقسام')"); wait_text(p, ".board-table", "المنتجات الراكدة")
+    p.click(".chips button:has-text('العينة الأسبوعية')"); p.wait_for_selector(".audit-list .item-card")
+    n0 = p.locator(".audit-list .item-card").count()
+    p.locator(".audit-list .item-card").first.locator("button:has-text('سليم')").first.click()
+    p.wait_for_function(f"document.querySelectorAll('.audit-list .item-card').length === {n0 - 1}")
+    card = p.locator(".audit-list .item-card").first; card.locator("button:has-text('مش سليم')").click()
+    assert card.locator("button:has-text('رجّعه للموظف')").is_disabled(), "a reason is required"
+    card.locator(".task-form input").fill("الصور لسه بخلفية مش بيضا"); card.locator("button:has-text('رجّعه للموظف')").click()
+    wait_text(p, "main", "مش سليم: الصور لسه بخلفية مش بيضا")
+    p.click(".chips button:has-text('أصحاب المنتجات')"); p.fill("textarea", "N81010X N81011X")
+    p.select_option("section.card select", "t-hus"); p.click("button:has-text('خليه صاحبهم')"); wait_text(p, "main", "اتحدّث 2 منتج")
+    p.click(".chips button:has-text('إعدادات المؤشر')"); p.fill("label:has-text('الأثر') input", "30")
+    wait_text(p, "main", "المجموع 105"); assert p.locator("button:has-text('احفظ')").is_disabled()
+    p.fill("label:has-text('الجودة') input", "20"); p.click("button:has-text('احفظ')"); wait_text(p, "main", "اتحفظ")
     # rules: a threshold rule, try it, it shows as a sentence
     p.click(".page-tabs button:has-text('التوزيع الآلي')"); p.wait_for_selector(".rule-card")
     p.click("button:has-text('+ قاعدة جديدة')"); p.wait_for_selector(".rule-form")
@@ -782,7 +814,13 @@ with sync_playwright() as pw:
     p.screenshot(path=f"{OUT}/51_work_reports.png", full_page=True)
     # settings → sections: supervisor, steps, auto-create
     p.goto(URL + "#/settings/team"); p.wait_for_selector(".section-card")
-    assert p.locator(".section-card").count() == 11
+    assert p.locator(".section-card").count() == 12
+    st = p.locator(".section-card:has-text('المنتجات الراكدة')"); st.locator(".section-card-head").click()
+    st.locator("label:has-text('وزّع بنود القسم') input").check(); st.locator("label:has-text('طريقة التوزيع') select").select_option("even")
+    st.locator("label:has-text('فترة الانتظار') input").fill("10"); st.locator("button:has-text('احفظ الدورة')").click(); wait_text(p, ".alert-ok", "اتحفظت")
+    st.locator(".member-grid label:has-text('حسين شوقي') select").select_option("employee"); wait_text(p, ".alert-ok", "موظف")
+    st.locator("input[aria-label='سعة حسين شوقي']").fill("15"); st.locator(".member-cap button:has-text('احفظ')").click(); wait_text(p, ".alert-ok", "حسين شوقي في")
+    st.locator(".section-card-head").click()
     sc = p.locator(".section-card:has-text('رفض نون ومش Live')"); sc.locator(".section-card-head").click()
     sc.locator(".member-grid label:has-text('حسين شوقي') select").select_option("supervisor"); wait_text(p, ".alert-ok", "مشرف")
     sc.locator("label:has-text('يعمل بنوده لوحده') input").check(); sc.locator("button:has-text('احفظ القسم')").click()
