@@ -287,6 +287,57 @@ function Meter({ v }) {
   return <span className="mon-meter"><span className="mon-meter-track"><span className={`mon-meter-bar mon-meter-${tone}`} style={{ width: `${Math.min(100, v)}%` }} /></span><b>{v}%</b></span>
 }
 
+const kSum = (k) => (k ? k.productive + k.unproductive + k.neutral : 0)
+const prodOf = (w) => (kSum(w.kinds) ? Math.round((100 * w.kinds.productive) / kSum(w.kinds)) : null)
+const weekLabel = (d) => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`
+
+/** the last 8 weeks (database 0109): PC work split by category, with activity and productive share on hover */
+function WeekTrend({ employeeId }) {
+  const { data, error } = useLoad(() => monitor.trend(employeeId, 8), [employeeId])
+  const [hover, setHover] = useState(null)
+  if (error) return <ErrorBox error={error} />
+  if (!data) return <Loading />
+  const max = Math.max(60, ...data.map((w) => Math.max(w.work, kSum(w.kinds))))
+  const top = Math.ceil(max / 60)
+  const ticks = []
+  for (let h = 0; h <= top; h += Math.max(1, Math.ceil(top / 4))) ticks.push(h)
+  const seg = (v) => `${(v / (top * 60)) * 100}%`
+  // the last full week against the one before it
+  const [a, b] = [data[data.length - 3], data[data.length - 2]]
+  const diff = a && b && (a.work || b.work) ? { h: Math.round((b.work - a.work) / 6) / 10, p: prodOf(a) !== null && prodOf(b) !== null ? prodOf(b) - prodOf(a) : null } : null
+  const sign = (v) => (v > 0 ? `+${v}` : `${v}`)
+  return (
+    <div className="mon-chart mon-trend">
+      <div className="mon-chart-plot">
+        <div className="mon-chart-grid">{ticks.map((h) => <span key={h} style={{ bottom: `${(h / top) * 100}%` }}><i>{h}س</i></span>)}</div>
+        <div className="mon-chart-bars">
+          {data.map((w, i) => (
+            <div key={w.week} className={`mon-chart-col ${i === data.length - 1 ? 'mon-trend-now' : ''} ${hover === w ? 'on' : ''}`} onMouseEnter={() => setHover(w)} onMouseLeave={() => setHover(null)}>
+              <div className="mon-chart-stack">
+                {w.kinds.unproductive > 0 && <span className="k-unproductive" style={{ height: seg(w.kinds.unproductive), background: 'var(--k)' }} />}
+                {w.kinds.neutral > 0 && <span className="k-neutral" style={{ height: seg(w.kinds.neutral), background: 'var(--k)' }} />}
+                {w.kinds.productive > 0 && <span className="k-productive" style={{ height: seg(w.kinds.productive), background: 'var(--k)' }} />}
+              </div>
+              <span className="mon-chart-x">{weekLabel(w.week)}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="mon-tl-foot">
+        <span className="mon-legend">
+          <span><i className="mon-dot mon-tl-kind k-productive" />منتج</span><span><i className="mon-dot mon-tl-kind k-neutral" />محايد</span><span><i className="mon-dot mon-tl-kind k-unproductive" />غير منتج</span>
+          <span className="muted">آخر عمود = الأسبوع ده لحد دلوقتي</span>
+        </span>
+        <span className="mon-tl-hover" aria-live="polite">
+          {hover ? <><b>أسبوع {weekLabel(hover.week)}</b> · شغل {dur(hover.work)} · حضر {hover.present} من {hover.work_days}{hover.absent ? ` · غاب ${hover.absent}` : ''}{hover.late_days ? ` · اتأخر ${hover.late_days}` : ''} · نشاط {pct(hover.activity)} · منتج {pct(prodOf(hover))}</>
+            : diff ? <span className="mon-trend-diff">الأسبوع اللي فات مقارنة باللي قبله: ساعات الشغل <b><bdi dir="ltr">{sign(diff.h)}</bdi></b>{diff.p !== null && <> · الوقت المنتج <b><bdi dir="ltr">{sign(diff.p)}</bdi></b> نقطة</>}</span>
+            : <span className="muted">مرّر على أي أسبوع</span>}
+        </span>
+      </div>
+    </div>
+  )
+}
+
 function EmployeeReport({ r, from, to, onBack }) {
   const e = r.employees[0]
   const ex = useExport()
@@ -314,6 +365,10 @@ function EmployeeReport({ r, from, to, onBack }) {
         </span>
       </div>
       <Totals rows={[e]} />
+      <div className="card">
+        <h2>آخر 8 أسابيع</h2>
+        <WeekTrend employeeId={e.id} />
+      </div>
       <div className="grid-2 mon-report-grid">
         <div className="card">
           <h2>كل يوم</h2>

@@ -223,10 +223,16 @@ with sync_playwright() as pw:
     p.locator(".mon-report-table tbody tr", has_text="سارة يوسف").click()
     p.wait_for_url("**/monitor/reports/4?**"); p.wait_for_selector(".mon-report-back")
     check(p.locator(".table-compact tbody tr").count() >= 16, "employee per-day rows")
+    p.wait_for_selector(".mon-trend .mon-chart-col")
+    check(p.locator(".mon-trend .mon-chart-col").count() == 8, "eight weeks")
+    check("الأسبوع اللي فات مقارنة" in p.inner_text(".mon-trend"), "last week against the one before")
+    p.locator(".mon-trend .mon-chart-col").nth(5).hover()
+    check("منتج" in p.inner_text(".mon-trend .mon-tl-hover") and "حضر" in p.inner_text(".mon-trend .mon-tl-hover"), "week hover readout")
+    p.screenshot(path=f"{OUT}/m17_trend.png", full_page=True)
     p.screenshot(path=f"{OUT}/m14_report_employee.png", full_page=True)
     p.locator(".chip", has_text="الشهر اللي فات").click(); _lm_end = datetime.date.today().replace(day=1) - datetime.timedelta(days=1)
     p.wait_for_url(f"**from={_lm_end.replace(day=1)}&to={_lm_end}**"); p.wait_for_timeout(300)
-    check(p.locator(".mon-chart-col").count() == _lm_end.day, "last month preset")
+    check(p.locator(".mon-chart:not(.mon-trend) .mon-chart-col").count() == _lm_end.day, "last month preset")
     p.locator("button:has-text('كل الموظفين')").click(); p.wait_for_selector(".mon-report-table")
 
     # التحديثات والسجل
