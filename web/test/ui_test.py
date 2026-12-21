@@ -381,61 +381,14 @@ with sync_playwright() as pw:
     p.screenshot(path=f"{OUT}/08_exports.png")
     # settings
     p.goto(URL + "#/settings"); p.wait_for_selector(".pricing-settings")   # opens on the pricing tab
-    assert p.locator(".settings-tabs button").all_inner_texts() == ["التسعير", "مشترو فريق Noon", "أقسام الفريق", "الإشعارات", "صحة النظام", "المستخدمون والصلاحيات"]
-    assert p.locator("h2:has-text('مشترو')").count() == 0 and p.locator("h2:has-text('المستخدمون')").count() == 0, "one section per tab"
-    p.click(".settings-tabs button:has-text('المستخدمون')"); p.wait_for_selector("h2:has-text('المستخدمون والصلاحيات')")
-    p.click("tr:has-text('new.member') button:has-text('تفعيل')"); p.wait_for_selector("text=تم تحديث")
+    assert p.locator(".settings-tabs button").all_inner_texts() == ["التسعير", "مشترو فريق Noon", "أقسام الفريق", "الإشعارات", "صحة النظام", "المستخدمين"]
+    assert p.locator("h2:has-text('مشترو')").count() == 0 and p.locator("h2:has-text('المستخدمين')").count() == 0, "one section per tab"
+    # users are the employees now: managed from شؤون الموظفين, the tab only points there and keeps the log
+    p.click(".settings-tabs button:has-text('المستخدمين')"); p.wait_for_selector("h2:has-text('المستخدمين = الموظفين')")
+    assert p.locator(".invite-form").count() == 0 and p.locator(".users-table").count() == 0
     p.click(".settings-tabs button:has-text('مشترو')"); p.wait_for_selector("input[aria-label='اسم مشتري جديد']")
     p.fill("input[aria-label='اسم مشتري جديد']", "مشتري جديد"); p.click("text=إضافة"); p.wait_for_selector("td:has-text('مشتري جديد')")
     p.screenshot(path=f"{OUT}/09_settings.png", full_page=True)
-    # invite an editor with chosen permissions (email sent)
-    p.click(".settings-tabs button:has-text('المستخدمون')"); p.wait_for_selector(".invite-form")
-    p.fill(".invite-form input[type=email]", "Ali@Example.com"); p.fill(".invite-form label:has-text('الاسم') input", "علي")
-    p.select_option("select[aria-label='صلاحية المدعو']", "editor")
-    assert p.locator(".invite-form .perm-item").count() == 15
-    assert p.locator(".invite-form .perm-group").all_inner_texts() == ["الكتالوج", "مهام الفريق", "متابعة الأجهزة"]
-    assert p.locator(".invite-form .perm-item input:checked").count() == 10, 'monitoring is never on by default'
-    p.click(".invite-form button:has-text('إلغاء الكل')")
-    assert p.locator(".invite-form button:has-text('إرسال الدعوة')").is_disabled(), "editor needs a permission"
-    p.click(".invite-form .perm-item:has-text('تعديل عدد القطع والخصم')"); p.click(".invite-form .perm-item:has-text('تعديل سعر Noon')")
-    p.screenshot(path=f"{OUT}/09a_invite_form.png", full_page=False)
-    p.click(".invite-form button:has-text('إرسال الدعوة')"); p.wait_for_selector("text=اتبعتت دعوة لـ ali@example.com")
-    row = "tr:has-text('ali@example.com')"
-    p.wait_for_selector(row); wait_loc(p, row, "دعوة لم تُقبل بعد"); wait_loc(p, row, "تعديل عدد القطع والخصم، تعديل سعر Noon")
-    # same email again → re-sent; a viewer invite whose email cannot be delivered → copyable link
-    p.click(f"{row} button:has-text('إعادة إرسال الدعوة')"); p.wait_for_selector("text=اتبعتت الدعوة تاني")
-    p.fill(".invite-form input[type=email]", "far@outside.com"); p.select_option("select[aria-label='صلاحية المدعو']", "viewer")
-    assert p.locator(".invite-form .perm-item").count() == 0, "no permission list for viewers"
-    p.click(".invite-form button:has-text('إرسال الدعوة')"); p.wait_for_selector(".invite-link")
-    assert "type=invite" in p.input_value("input[aria-label='لينك الدعوة']")
-    # change an editor's permissions later
-    p.click("button[aria-label='تعديل صلاحيات ali@example.com']")
-    p.click("tr.details-row .perm-item:has-text('مزامنة منتج واحد')"); p.click("tr.details-row button:has-text('حفظ الصلاحيات')")
-    p.wait_for_selector("text=تم تحديث علي"); wait_loc(p, row, "مزامنة منتج واحد")
-    # viewer → editor asks for permissions first
-    p.select_option("select[aria-label='صلاحية far@outside.com']", "editor"); p.wait_for_selector("tr.details-row")
-    p.click("tr.details-row button:has-text('حفظ الصلاحيات')"); p.wait_for_selector("text=تم تحديث")
-    wait_loc(p, "tr:has-text('far@outside.com')", "كل صلاحيات المحرر")
-    p.click("text=سجل تغييرات المستخدمين"); wait_text(p, ".access-log", "إضافة: مزامنة منتج واحد")
-    p.screenshot(path=f"{OUT}/09b_users.png", full_page=True)
-    # admin edits an account: name/email, a new password; deletes only a switched-off account
-    p.click("button[aria-label='تعديل حساب ali@example.com']"); p.wait_for_selector(".acct-edit")
-    assert p.locator(".acct-edit button:has-text('مسح الحساب')").count() == 0, "an active account can't be deleted"
-    p.fill("input[aria-label='اسم المستخدم']", "علي الزناري"); p.fill("input[aria-label='بريد المستخدم']", "ali.z@example.com")
-    p.click(".acct-edit button:has-text('حفظ البيانات')"); p.wait_for_selector("text=اتحفظت بيانات علي الزناري")
-    p.wait_for_selector("tr:has-text('ali.z@example.com')")
-    p.click("button[aria-label='تعديل حساب ali.z@example.com']") if p.locator(".acct-edit").count() == 0 else None
-    assert p.locator(".acct-edit button:has-text('غيّر كلمة المرور')").is_disabled()
-    p.click(".acct-edit button:has-text('اقترح واحدة')")
-    assert len(p.input_value("input[aria-label='كلمة مرور جديدة']")) == 10
-    p.click(".acct-edit button:has-text('غيّر كلمة المرور')"); p.wait_for_selector("text=اتغيرت كلمة المرور")
-    p.screenshot(path=f"{OUT}/09c_account_edit.png", full_page=False)
-    p.click("button[aria-label='تعديل حساب new.member@example.com']"); p.wait_for_selector(".acct-edit:has-text('أوقفه الأول')")
-    p.click("tr:has-text('new.member') button:has-text('إيقاف')"); p.wait_for_selector(".acct-edit button:has-text('مسح الحساب')")
-    p.click(".acct-edit button:has-text('مسح الحساب')"); p.click(".acct-edit button:has-text('أيوه امسحه')")
-    p.wait_for_selector("text=اتمسح الحساب new.member@example.com")
-    p.wait_for_function("!document.querySelector('.users-table').innerText.includes('new.member@example.com')")
-    wait_text(p, ".access-log", "كلمة مرور جديدة من المدير")
     # vendor + cost from outside the team (accepted, with a note, not on the review page)
     p.goto(URL + "#/product/N40292817A"); p.wait_for_selector(".vendor-name")
     assert "مؤسسة الأرجان للتجارة" in p.inner_text(".vendor-name")

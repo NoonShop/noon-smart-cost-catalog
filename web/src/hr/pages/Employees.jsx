@@ -4,6 +4,9 @@ import { Modal, toast } from '../components/ui.jsx';
 import { money, timeLabel, WEEKDAYS } from '../lib/format.js';
 import { scheduleFor } from '../lib/engine.js';
 import { teamName } from '../lib/data.js';
+import { listUsers, setUserAccess, inviteUser } from '@api';
+import { ROLE, DEFAULT_EDITOR_PERMISSIONS } from '../../lib/format.js';
+import { PermissionPicker, AccountEditor, ROLE_HINT } from '../../pages/AccountTools.jsx';
 
 const blank = { code: '', full_name: '', phone: '', email: '', team_id: '', odoo_name: '', department: '', job_title: '', profile_id: '', shift_id: '', base_salary: 0,
   annual_leave_days: '', opening_leave_used: 0, device_user_id: '', device_sn: '', hire_date: '', custom_start: '', custom_end: '', custom_grace: '', custom_work_days: null, active: true };
@@ -56,7 +59,7 @@ export function EmployeeForm({ emp, ctx, me, onClose, reload, link }) {
         <label className="f">الإيميل<input value={f.email || ''} onChange={set('email')} type="email" /></label>
         <label className="f">الفريق<select value={f.team_id || ''} onChange={set('team_id')}>
           <option value="">من غير فريق</option>{(ctx.teams || []).filter((t) => t.active || t.id === f.team_id).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-        </select></label>
+        </select>{!ctx.teams?.length && <span className="amber small">الفرق لسه ما اتعملتش: شغّل تحديث قاعدة البيانات 0092</span>}</label>
         <label className="f">اسمه في Odoo<input value={f.odoo_name || ''} onChange={set('odoo_name')} placeholder="زي ما هو في Odoo بالظبط" dir="auto" />
           {ctx.teams?.find((t) => t.id === +f.team_id)?.code === 'noon' && <span className="muted small">موظف نون: طلبات الشراء اللي باسمه بتتحسب في تكلفة منتجات نون</span>}</label>
         <label className="f">القسم<input value={f.department || ''} onChange={set('department')} /></label>
@@ -83,7 +86,12 @@ export function EmployeeForm({ emp, ctx, me, onClose, reload, link }) {
       <div className="stack" style={{ gap: 6 }}><span className="muted small">أيام شغل خاصة (فاضي = أيام الوردية)</span>
         <DaysPicker value={f.custom_work_days} onChange={(v) => setF({ ...f, custom_work_days: v })} /></div>
       <h3>حسابه على الموقع</h3>
-      {f.profile_id ? <AccountLine emp={emp} link={link} reload={reload} /> : <div className="muted small">لسه مالوش حساب. اكتب كلمة سر تحت ويتعمله حساب يدخل بيه بالكود أو الموبايل.</div>}
+      {f.profile_id
+        ? (me.role === 'admin' ? <AccountAdmin emp={emp} me={me} reload={reload} onDeleted={onClose} /> : <AccountLine emp={emp} link={link} reload={reload} />)
+        : <>
+            <div className="muted small">لسه مالوش حساب. يا إما تكتبله كلمة سر تحت (يدخل بالكود أو الموبايل)، يا إما تبعتله دعوة على إيميله يختار منها كلمة السر.</div>
+            {me.role === 'admin' && emp?.id && <InviteBox emp={emp} reload={reload} />}
+          </>}
       <label className="f">{f.profile_id ? 'كلمة سر جديدة لحسابه (سيبها فاضية لو مش هتغيرها)' : 'اعمله حساب بكلمة السر دي (يدخل بالكود أو الموبايل)'}<input value={pw} onChange={(e) => setPw(e.target.value)} placeholder="6 حروف أو أكتر" /></label>
       <label className="check"><input type="checkbox" checked={f.active} onChange={set('active')} /> شغال (لو اتشال، مش هيظهر ومش هيقدر يدخل)</label>
       <button className="btn primary" disabled={busy} onClick={save}>{busy ? 'بيحفظ…' : 'احفظ'}</button>
@@ -113,6 +121,64 @@ function AccountLine({ emp, link, reload }) {
         {link.role === 'viewer' && <button type="button" className="btn sm" disabled={busy} onClick={toggle}>{link.account_active ? 'وقّف الحساب' : 'فعّل الحساب'}</button>}
         <a className="btn sm" href="#/settings/users">الصلاحيات</a>
       </span>
+    </div>
+  );
+}
+
+// المدير: صلاحية الموظف على الموقع (مدير / محرر وصلاحياته / موظف)، والتفعيل، والإيميل وكلمة السر والمسح
+function AccountAdmin({ emp, me, reload, onDeleted }) {
+  const [u, setU] = useState(null);
+  const [role, setRole] = useState('viewer'); const [perms, setPerms] = useState([]); const [busy, setBusy] = useState(false);
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    listUsers().then((list) => {
+      const x = (list || []).find((y) => y.id === emp.profile_id) || null;
+      setU(x); if (x) { setRole(x.role); setPerms(x.permissions || []); }
+    }).catch((e) => toast(e.message));
+  }, [emp.profile_id, n]);
+  if (!u) return <div className="muted small">بيحمّل الحساب…</div>;
+  const self = u.id === me.id;
+  const changed = role !== u.role || (role === 'editor' && JSON.stringify([...perms].sort()) !== JSON.stringify([...(u.permissions || [])].sort()));
+  async function save(active = u.active) {
+    setBusy(true);
+    try { await setUserAccess(u.id, role, active, role === 'editor' ? perms : null); toast('اتحفظت الصلاحية'); setN((x) => x + 1); reload(); }
+    catch (e) { toast(e.message); } finally { setBusy(false); }
+  }
+  return (
+    <div className="stack" style={{ gap: 8 }}>
+      <div className="between" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <span>{u.active ? <span className="chip c-green">مفعّل</span> : <span className="chip c-amber">مستني تفعيل</span>}
+          <span className="muted small" dir="ltr"> {u.email}</span></span>
+        {!self && <button type="button" className="btn sm" disabled={busy} onClick={() => save(!u.active)}>{u.active ? 'وقّف الحساب' : 'فعّل الحساب'}</button>}
+      </div>
+      <label className="f">بيشوف إيه على الموقع
+        <select value={role} disabled={self} onChange={(e) => { setRole(e.target.value); if (e.target.value === 'editor' && !perms.length) setPerms([...DEFAULT_EDITOR_PERMISSIONS]); }}>
+          {Object.entries(ROLE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+        <span className="muted small">{role === 'viewer' ? 'صفحته في شؤون الموظفين، وعرض وتصدير بس' : ROLE_HINT[role]}</span>
+      </label>
+      {role === 'editor' && <PermissionPicker value={perms} onChange={setPerms} disabled={self} />}
+      {changed && <button type="button" className="btn primary" style={{ alignSelf: 'flex-start' }} disabled={busy || (role === 'editor' && !perms.length)} onClick={() => save()}>احفظ الصلاحية</button>}
+      <details><summary className="small">الإيميل وكلمة السر ومسح الحساب</summary>
+        <AccountEditor u={u} self={self} onDone={(m) => { toast(m); setN((x) => x + 1); reload(); }} onDeleted={(m) => { toast(m); reload(); onDeleted(); }} onError={(e) => toast(e.message)} />
+      </details>
+    </div>
+  );
+}
+
+// المدير يبعت دعوة على إيميل الموظف؛ أول ما يقبلها حسابه بيتربط بالموظف ده لوحده (نفس الإيميل)
+function InviteBox({ emp, reload }) {
+  const [busy, setBusy] = useState(false); const [res, setRes] = useState(null);
+  if (!emp.email) return <div className="muted small">عشان تبعتله دعوة اكتب إيميله فوق واحفظ.</div>;
+  async function send() {
+    setBusy(true);
+    try { const r = await inviteUser({ email: emp.email, fullName: emp.full_name, role: 'viewer', permissions: [] }); setRes(r); reload(); }
+    catch (e) { toast(e.message); } finally { setBusy(false); }
+  }
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <button type="button" className="btn" style={{ alignSelf: 'flex-start' }} disabled={busy} onClick={send}>{busy ? 'بيبعت…' : `ابعت دعوة على ${emp.email}`}</button>
+      {res && <div className="small">{res.message}{res.link ? <input readOnly dir="ltr" className="in" value={res.link} onFocus={(e) => e.target.select()} /> : null}</div>}
     </div>
   );
 }

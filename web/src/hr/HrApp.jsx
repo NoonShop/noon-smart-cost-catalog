@@ -43,7 +43,7 @@ export default function HrApp({ param = '', query = '', profile }) {
   const myEmp = ctx.employees.find((e) => e.id === ctx.access.employee_id) || null;
   const [route, sub] = (param || (isHr ? '' : 'me')).split('/');
   const q = new URLSearchParams(query || '');
-  const actor = { id: profile.id, full_name: profile.full_name };   // اللي بيعمل الحاجة (للسجل والموافقات)
+  const actor = { id: profile.id, full_name: profile.full_name, role: profile.role };   // اللي بيعمل الحاجة (للسجل والموافقات)
   const base = { ctx, reload, isHr, query: q, param: sub || null };
 
   let page = null;
