@@ -20,6 +20,7 @@ const Monitor = lazy(() => import('./pages/Monitor.jsx'))
 const MyPc = lazy(() => import('./pages/MyPc.jsx'))   // «جهازي»
 const NotificationBell = lazy(() => import('./pages/NotificationBell.jsx'))
 const HrApp = lazy(() => import('./hr/HrApp.jsx'))   // شؤون الموظفين
+const EmployeeShell = lazy(() => import('./pages/EmployeeShell.jsx'))   // واجهة الموظف (BeCare)
 
 // grouped like the redesign: the number beside a link comes from nav_counts (red = money is being lost)
 const NAV = [
@@ -73,7 +74,7 @@ export default function App() {
   const [profileError, setProfileError] = useState(null)
   const route = useHashRoute()
   const counts = useNavCounts(!!profile?.active)
-  const [hr, setHr] = useState(null)   // {manage, payroll, employee_id}: هل يشوف شؤون الموظفين وصفحته
+  const [hr, setHr] = useState(undefined)   // {manage, payroll, employee_id} (undefined = لسه بيحمّل): هل يشوف شؤون الموظفين وصفحته
   useEffect(() => { if (profile?.active) hrAccess().then(setHr).catch(() => setHr(null)) }, [profile])
 
   useEffect(() => {
@@ -109,6 +110,15 @@ export default function App() {
   const [path, query = ''] = route.split('?')
   const [section, ...rest] = path.split('/')
   const param = decodeURIComponent(rest.join('/'))
+
+  // الموظف العادي (من غير شغل على الكتالوج ولا إدارة): واجهة BeCare بصفحته بس
+  if (profile.role === 'viewer' && hr === undefined) return <div className="center-page"><Loading /></div>
+  if (profile.role === 'viewer' && hr?.employee_id && !hr?.manage) {
+    const self = section === 'hr' && /^(me|my-attendance|my-pay|request|app)(\/|$)/.test(param || 'me')
+    const epage = section === 'team' ? <TeamTasks key={query} tab={param || 'mine'} query={query} profile={profile} />
+      : <HrApp param={self ? param || 'me' : 'me'} query={self ? query : ''} profile={profile} />
+    return <Suspense fallback={<div className="center-page"><Loading /></div>}><EmployeeShell profile={profile} route={self || section === 'team' ? path : 'hr/me'}>{epage}</EmployeeShell></Suspense>
+  }
   let page
   switch (section) {
     case 'catalog': page = <Catalog key={query} initialFilter={query} />; break

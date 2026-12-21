@@ -1,17 +1,30 @@
 {
-  "name": "شوب — سيستم الشركة",
-  "short_name": "شوب",
-  "description": "حضورك وطلباتك ومرتبك ومهامك",
+  "name": "BeCare",
+  "short_name": "BeCare",
+  "description": "BeCare — حضورك وطلباتك ومرتبك ومهامك",
   "lang": "ar",
   "dir": "rtl",
-  "start_url": "/?app=1",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#0b3d2e",
   "icons": [
-    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }

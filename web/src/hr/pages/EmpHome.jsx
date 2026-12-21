@@ -20,7 +20,7 @@ export function useEmpData(ctx, emp) {
   }, [ctx, emp]);
 }
 
-export function ProfileBody({ ctx, emp, data, reload, canCancel, overlap = true }) {
+export function ProfileBody({ ctx, emp, data, reload, canCancel, overlap = true, afterToday = null }) {
   const { totals, money: m, bal, rules, usedAllowance, reqs, period, todayRec, sch } = data;
   const left = Math.max(0, rules.absence.allowance_per_month - usedAllowance);
   async function cancel(r) {
@@ -40,6 +40,7 @@ export function ProfileBody({ ctx, emp, data, reload, canCancel, overlap = true 
         <div className="muted small">الحضور بيتسجل من جهاز البصمة بس. مواعيدك: {timeLabel(sch.start)} لـ {timeLabel(sch.end)} · سماح {sch.grace} دقيقة</div>
       </div>
 
+      {afterToday}
       <div className="grid2">
         <div className="stat"><div className="muted">رصيد الإجازات السنوي</div><div className="v green">{num(bal.remaining)} <small>من {num(bal.entitlement)} يوم</small></div>
           <div className="bar"><div style={{ width: `${Math.min(100, (bal.remaining / (bal.entitlement || 1)) * 100)}%` }} /></div></div>
@@ -123,8 +124,7 @@ export default function EmpHome({ me, ctx, reload }) {
       </div></div>
       <div className="page narrow me-page" style={{ paddingTop: 0 }}>
         {incomplete && <CompleteInfo me={me} reload={reload} />}
-        <ProfileBody ctx={ctx} emp={me} data={data} reload={reload} canCancel overlap={!incomplete} />
-        <MyWork />
+        <ProfileBody ctx={ctx} emp={me} data={data} reload={reload} canCancel overlap={!incomplete} afterToday={<MyWork />} />
         <AppSetup compact />
       </div>
     </>

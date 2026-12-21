@@ -56,7 +56,14 @@
 }
 
 @media (max-width: 820px) {
-  .sidebar { overflow: visible; width: 100%; }
+  .sidebar { overflow: visible; width: 100%; position: relative; padding-top: max(.6rem, env(safe-area-inset-top)); }
+  .sidebar .brand { margin-bottom: .5rem; padding-inline-end: 52px; }
+  .sidebar .brand-sub { display: none; }
+  .sidebar .bell { margin: 0; position: absolute; top: max(.55rem, env(safe-area-inset-top)); inset-inline-end: .8rem; }
+  .sidebar .bell-btn { width: 40px; height: 40px; padding: 0; justify-content: center; border-radius: 50%; }
+  .sidebar .bell-btn::after { content: none; }
+  .sidebar .bell-n { top: -4px; inset-inline-end: -4px; transform: none; min-width: 18px; height: 18px; font-size: 11px; }
+  .sidebar .bell-panel { position: fixed; inset-inline: 8px; top: 64px; width: auto; }
   .nav-group { display: none; }
   .nav-wrap { flex: none; }
   .topbar { padding: 0 1rem; gap: .5rem; }
