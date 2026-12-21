@@ -80,6 +80,14 @@ function withOvertime(r, ot) {
     detail: r.detail && r.detail.map((d) => { const o = day.get(`${id}-${d.day}`); return { ...d, ot: o ? o.before + o.after : 0, ot_off: o ? o.off_day : 0 } }),
   }
 }
+/** a section's productive share and overtime, from its people's rows (the same section text and id) */
+function groupExtra(rows, g) {
+  const es = rows.filter((e) => (e.group_id ?? null) === (g.group_id ?? null) && (e.group || null) === (g.group || null))
+  const k = es.reduce((a, e) => (e.kinds ? { p: a.p + e.kinds.productive, all: a.all + e.kinds.productive + e.kinds.unproductive + e.kinds.neutral } : a), { p: 0, all: 0 })
+  const known = es.some((e) => e.ot !== null && e.ot !== undefined)
+  return { prod: k.all ? Math.round((100 * k.p) / k.all) : null,
+    ot: known ? es.reduce((a, e) => a + (e.ot || 0), 0) : null, ot_off: known ? es.reduce((a, e) => a + (e.ot_off || 0), 0) : null }
+}
 const otText = (x) => (x.ot === null || x.ot === undefined ? '—' : x.ot + x.ot_off ? `${dur(x.ot)}${x.ot_off ? ` · إجازة ${dur(x.ot_off)}` : ''}` : '—')
 
 function Totals({ rows }) {
@@ -220,13 +228,14 @@ function TeamReport({ r, from, to, group, onEmployee }) {
         <div className="card">
           <h2>الأقسام</h2>
           <table className="table table-compact">
-            <thead><tr><th>القسم</th><th>موظفين</th><th>وقت الشغل</th><th>متوسط الموظف</th><th>النشاط</th><th>غياب</th><th>تأخير</th><th>مشبوه</th></tr></thead>
+            <thead><tr><th>القسم</th><th>موظفين</th><th>وقت الشغل</th><th>متوسط الموظف</th><th>النشاط</th><th>منتج</th><th>غياب</th><th>تأخير</th><th>مشبوه</th><th>إضافي</th></tr></thead>
             <tbody>
-              {r.groups.map((g) => (
+              {r.groups.map((g) => ({ ...g, ...groupExtra(rows, g) })).map((g) => (
                 <tr key={g.group_id || 0}>
                   <td className="strong">{g.group || 'من غير قسم'}</td><td>{g.employees}</td><td>{dur(g.work)}</td>
-                  <td>{dur(g.employees ? g.work / g.employees : 0)}</td><td>{pct(g.activity)}</td>
+                  <td>{dur(g.employees ? g.work / g.employees : 0)}</td><td>{pct(g.activity)}</td><td>{pct(g.prod)}</td>
                   <td>{g.absent || 0}</td><td>{g.late_days || 0}</td><td>{g.suspicious ? <span className="badge badge-bad">{dur(g.suspicious)}</span> : '—'}</td>
+                  <td className="nowrap mon-ot">{otText(g)}</td>
                 </tr>
               ))}
             </tbody>
