@@ -29,7 +29,7 @@ export async function loadContext(since) {
     fetchAll(() => supabase.from('hr_requests').select('*').gte('end_date', start).order('created_at', { ascending: false })),
     fetchAll(() => supabase.from('hr_exceptions').select('*').gte('day', start)),
     fetchAll(() => supabase.from('hr_adjustments').select('*').order('created_at')),
-    // 0103: لو التحديث لسه ما اتطبقش ترجع null والغياب يتحسب زي الأول
+    // 0105: لو التحديث لسه ما اتطبقش ترجع null والغياب يتحسب زي الأول
     supabase.rpc('hr_first_punches').then((r) => (r.error ? null : r.data || []), () => null),
   ]);
   return { today, since: start, access, settings, shifts, holidays, employees, teams, loans, salaryChanges, documents, letters, punches, requests, exceptions, adjustments, firstPunches, devices, deviceUsers };

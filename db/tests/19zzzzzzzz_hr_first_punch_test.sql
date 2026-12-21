@@ -1,5 +1,5 @@
 -- =====================================================================
--- Tests for 0103: the first punch of each fingerprint number, read under the punches' own permissions.
+-- Tests for 0105: the first punch of each fingerprint number, read under the punches' own permissions.
 -- =====================================================================
 \set ON_ERROR_STOP 1
 \pset tuples_only on
