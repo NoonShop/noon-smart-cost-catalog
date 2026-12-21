@@ -400,6 +400,11 @@ function punchGap(r) {
   return null
 }
 
+function OvertimeCell({ o }) {
+  if (o.off_day) return <span className="badge badge-muted" title="شغل في يوم إجازة">إجازة {dur(o.off_day)}</span>
+  return <span className="nowrap" title={`قبل المواعيد ${dur(o.before)} · بعدها ${dur(o.after)}`}>{dur(o.before + o.after)}</span>
+}
+
 function Attendance({ from: f0, to: t0 }) {
   const today = cairoToday()
   const from = f0 || weekStart(today); const to = t0 || today
@@ -407,6 +412,10 @@ function Attendance({ from: f0, to: t0 }) {
   const [group, setGroup] = useState('')
   const [view, setView] = useState('people')
   const { data, error, loading, reload } = useLoad(() => monitor.attendance(from, to, group ? Number(group) : null), [from, to, group])
+  const ot = useLoad(() => monitor.overtime(from, to, group ? Number(group) : null), [from, to, group])
+  const otBy = useMemo(() => new Map((ot.data || []).map((o) => [`${o.employee_id}-${o.day}`, o])), [ot.data])
+  const otOf = (r) => otBy.get(`${r.employee_id}-${r.day}`)
+  const otSum = (o) => (o ? o.before + o.after + o.off_day : 0)
   const nav = (a, b) => go(`monitor/attendance?from=${a}&to=${b}`)
   const ex = useExport()
   const hrs = (m) => (m === null || m === undefined ? null : Math.round((m / 60) * 100) / 100)
@@ -421,7 +430,8 @@ function Attendance({ from: f0, to: t0 }) {
           ['غاب', (p) => xn(p.absent)], ['إجازة', (p) => xn(p.off)], ['أيام تأخير', (p) => xn(p.lateDays)], ['دقايق التأخير', (p) => xn(p.late)],
           ['ساعات الشغل', (p) => xn(hrs(p.work))], ['متوسط اليوم (ساعة)', (p) => xn(hrs(p.present ? p.work / p.present : 0))],
           ['النشاط %', (p) => xn(p.act.length ? Math.round(p.act.reduce((a, b) => a + b, 0) / p.act.length) : null)],
-          ['خامل (ساعة)', (p) => xn(hrs(p.idle))], ['مشبوه (دقيقة)', (p) => xn(p.suspicious)]],
+          ['خامل (ساعة)', (p) => xn(hrs(p.idle))], ['مشبوه (دقيقة)', (p) => xn(p.suspicious)],
+          ['إضافي في أيام الشغل (ساعة)', (p) => xn(hrs(p.ot))], ['شغل في أيام الإجازة (ساعة)', (p) => xn(hrs(p.otOff))]],
       })
     } else {
       ex.run(format, {
@@ -430,14 +440,18 @@ function Attendance({ from: f0, to: t0 }) {
           ['بصمة الدخول', (r) => xt(r.punch?.in)], ['بصمة الخروج', (r) => xt(r.punch?.out)],
           ['أول نشاط', (r) => xt(r.first ? clock(r.first) : null)], ['آخر نشاط', (r) => xt(r.last ? clock(r.last) : null)],
           ['دقايق الشغل', (r) => xn(r.first ? r.work : null)], ['النشاط %', (r) => xn(r.activity)], ['خامل (دقيقة)', (r) => xn(r.first ? r.idle : null)],
-          ['مشبوه (دقيقة)', (r) => xn(r.suspicious)], ['تأخير (دقيقة)', (r) => xn(r.late > 15 ? r.late : null)], ['ملاحظة البصمة', (r) => xt(punchGap(r) || null)]],
+          ['مشبوه (دقيقة)', (r) => xn(r.suspicious)], ['تأخير (دقيقة)', (r) => xn(r.late > 15 ? r.late : null)],
+          ['إضافي قبل المواعيد (دقيقة)', (r) => xn(otOf(r)?.before || null)], ['إضافي بعد المواعيد (دقيقة)', (r) => xn(otOf(r)?.after || null)],
+          ['شغل في يوم إجازة (دقيقة)', (r) => xn(otOf(r)?.off_day || null)], ['ملاحظة البصمة', (r) => xt(punchGap(r) || null)]],
       })
     }
   }
   const people = useMemo(() => {
     const m = new Map()
     for (const r of data || []) {
-      const p = m.get(r.employee_id) || { id: r.employee_id, name: r.name, group: r.group, days: 0, present: 0, absent: 0, off: 0, late: 0, lateDays: 0, work: 0, idle: 0, suspicious: 0, act: [] }
+      const p = m.get(r.employee_id) || { id: r.employee_id, name: r.name, group: r.group, days: 0, present: 0, absent: 0, off: 0, late: 0, lateDays: 0, work: 0, idle: 0, suspicious: 0, act: [], ot: 0, otOff: 0 }
+      const o = otBy.get(`${r.employee_id}-${r.day}`)
+      if (o) { p.ot += o.before + o.after; p.otOff += o.off_day }
       if (r.work_day) p.days++
       if (r.first) p.present++
       if (r.absent) p.absent++
@@ -448,7 +462,7 @@ function Attendance({ from: f0, to: t0 }) {
       m.set(r.employee_id, p)
     }
     return [...m.values()].sort((a, b) => a.name.localeCompare(b.name, 'ar'))
-  }, [data])
+  }, [data, otBy])
   const extra = (
     <>
       <select className="input" value={group} onChange={(e) => setGroup(e.target.value)} aria-label="القسم">
@@ -466,11 +480,11 @@ function Attendance({ from: f0, to: t0 }) {
     <>
       <RangePicker from={from} to={to} onChange={nav} extra={extra} />
       {ex.error && <ErrorBox error={ex.error} />}
-      <p className="muted small">التأخير = أول نشاط بعد بداية المواعيد (أكتر من 15 دقيقة بيتحسب يوم تأخير). الغياب = يوم شغل مفيش فيه أي نشاط. الإجازات الرسمية والإجازات المتوافق عليها في «شؤون الموظفين» مش بتتحسب غياب.</p>
+      <p className="muted small">التأخير = أول نشاط بعد بداية المواعيد (أكتر من 15 دقيقة بيتحسب يوم تأخير). الغياب = يوم شغل مفيش فيه أي نشاط. الإجازات الرسمية والإجازات المتوافق عليها في «شؤون الموظفين» مش بتتحسب غياب. الإضافي = شغل فعلي على الجهاز قبل أو بعد المواعيد، أو في يوم إجازة.</p>
       {error ? <ErrorBox error={error} onRetry={reload} /> : loading && !data ? <Loading /> : !data.length ? <Empty>مفيش بيانات.</Empty> : view === 'people' ? (
         <div className="table-wrap">
           <table className="table">
-            <thead><tr><th>الموظف</th><th>القسم</th><th>حضر</th><th>غاب</th><th>إجازة</th><th>اتأخر</th><th>وقت الشغل</th><th>متوسط اليوم</th><th>النشاط</th><th>خامل</th><th>مشبوه</th></tr></thead>
+            <thead><tr><th>الموظف</th><th>القسم</th><th>حضر</th><th>غاب</th><th>إجازة</th><th>اتأخر</th><th>وقت الشغل</th><th>متوسط اليوم</th><th>النشاط</th><th>خامل</th><th>مشبوه</th><th title="شغل فعلي على الجهاز قبل أو بعد المواعيد، وفي أيام الإجازة">إضافي</th></tr></thead>
             <tbody>
               {people.map((p) => (
                 <tr key={p.id} className="row-link" onClick={() => go(`monitor/day/${p.id}?d=${to}`)}>
@@ -485,6 +499,7 @@ function Attendance({ from: f0, to: t0 }) {
                   <td>{p.act.length ? pct(Math.round(p.act.reduce((a, b) => a + b, 0) / p.act.length)) : '—'}</td>
                   <td>{dur(p.idle)}</td>
                   <td>{p.suspicious ? <span className="badge badge-bad">{dur(p.suspicious)}</span> : '—'}</td>
+                  <td className="mon-ot">{p.ot + p.otOff ? <>{dur(p.ot)}{p.otOff ? <div className="muted small">إجازة {dur(p.otOff)}</div> : null}</> : '—'}</td>
                 </tr>
               ))}
             </tbody>
@@ -493,7 +508,7 @@ function Attendance({ from: f0, to: t0 }) {
       ) : (
         <div className="table-wrap">
           <table className="table table-compact">
-            <thead><tr><th>اليوم</th><th>الموظف</th><th>الحالة</th><th title="أول وآخر بصمة على جهاز البصمة (شؤون الموظفين)">البصمة</th><th>أول نشاط</th><th>آخر نشاط</th><th>وقت الشغل</th><th>النشاط</th><th>خامل</th><th>مشبوه</th></tr></thead>
+            <thead><tr><th>اليوم</th><th>الموظف</th><th>الحالة</th><th title="أول وآخر بصمة على جهاز البصمة (شؤون الموظفين)">البصمة</th><th>أول نشاط</th><th>آخر نشاط</th><th>وقت الشغل</th><th>النشاط</th><th>خامل</th><th>مشبوه</th><th title="قبل المواعيد · بعدها · في يوم إجازة">إضافي</th></tr></thead>
             <tbody>
               {data.map((r) => (
                 <tr key={`${r.employee_id}-${r.day}`} className="row-link" onClick={() => go(`monitor/day/${r.employee_id}?d=${r.day}`)}>
@@ -508,6 +523,7 @@ function Attendance({ from: f0, to: t0 }) {
                   <td>{pct(r.activity)}</td>
                   <td>{r.first ? dur(r.idle) : '—'}</td>
                   <td>{r.suspicious ? <span className="badge badge-bad">{dur(r.suspicious)}</span> : '—'}</td>
+                  <td className="mon-ot">{otSum(otOf(r)) ? <OvertimeCell o={otOf(r)} /> : '—'}</td>
                 </tr>
               ))}
             </tbody>
