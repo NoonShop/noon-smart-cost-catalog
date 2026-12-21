@@ -42,6 +42,9 @@ with sync_playwright() as pw:
     p.goto(URL + "#/monitor"); p.wait_for_selector(".mon-card")
     check(p.locator(".mon-card").count() == 6, "six employees live")
     p.screenshot(path=f"{OUT}/m01_live.png", full_page=True)
+    check(p.locator(".mon-card:has-text('أحمد علي') .mon-kind-tag.k-unproductive").count() == 1, "the current window is unproductive")
+    check("منتج 79%" in p.inner_text(".mon-card:has-text('أحمد علي')"), "today's productive share on the card")
+    p.click(".stat:has-text('على حاجة غير منتجة')"); check(p.locator(".mon-card").count() == 1, "filter unproductive now")
     p.click(".stat:has-text('حركة مشبوهة')"); check(p.locator(".mon-card").count() == 1, "filter suspicious")
 
     check("⚠ 1 تنبيه" in p.inner_text(".mon-card:has-text('سارة يوسف')"), "open alert on the live card")
