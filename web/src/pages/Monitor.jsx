@@ -157,7 +157,8 @@ function Day({ employeeId, day, access }) {
         </div>
       </div>
       <p className="muted small">
-        {dayLabel(day)} · المواعيد {data.shift?.start}–{data.shift?.end}{data.shift?.work_day ? '' : ` · ${data.shift?.off || 'يوم إجازة'}`}
+        {dayLabel(day)} · المواعيد {data.shift?.start}–{data.shift?.end}{data.shift?.hr ? ' (من شؤون الموظفين)' : ''}{data.shift?.work_day ? '' : ` · ${data.shift?.off || 'يوم إجازة'}`}
+        {data.shift?.punch && <> · البصمة <span dir="ltr">{data.shift.punch.in}{data.shift.punch.out ? ` – ${data.shift.punch.out}` : ''}</span></>}
       </p>
       {alerts.data?.length > 0 && (
         <Suspense fallback={null}>
@@ -353,6 +354,14 @@ function RangePicker({ from, to, onChange, extra }) {
   )
 }
 
+// the fingerprint and the PC disagree: punched in but no PC activity that day, or the PC started an hour after the punch
+function punchGap(r) {
+  if (!r.work_day) return null
+  if (r.punch && !r.first) return 'بصم بس مفيش أي نشاط على الجهاز اليوم ده'
+  if (r.punch && r.first && cairoMinute(r.first) - hhmm(r.punch.in) >= 60) return 'أول نشاط على الجهاز بعد البصمة بأكتر من ساعة'
+  return null
+}
+
 function Attendance({ from: f0, to: t0 }) {
   const today = cairoToday()
   const from = f0 || weekStart(today); const to = t0 || today
@@ -418,7 +427,7 @@ function Attendance({ from: f0, to: t0 }) {
       ) : (
         <div className="table-wrap">
           <table className="table table-compact">
-            <thead><tr><th>اليوم</th><th>الموظف</th><th>الحالة</th><th>أول نشاط</th><th>آخر نشاط</th><th>وقت الشغل</th><th>النشاط</th><th>خامل</th><th>مشبوه</th></tr></thead>
+            <thead><tr><th>اليوم</th><th>الموظف</th><th>الحالة</th><th title="أول وآخر بصمة على جهاز البصمة (شؤون الموظفين)">البصمة</th><th>أول نشاط</th><th>آخر نشاط</th><th>وقت الشغل</th><th>النشاط</th><th>خامل</th><th>مشبوه</th></tr></thead>
             <tbody>
               {data.map((r) => (
                 <tr key={`${r.employee_id}-${r.day}`} className="row-link" onClick={() => go(`monitor/day/${r.employee_id}?d=${r.day}`)}>
@@ -426,6 +435,7 @@ function Attendance({ from: f0, to: t0 }) {
                   <td className="strong">{r.name}</td>
                   <td>{r.absent ? <span className="badge badge-bad">غياب</span> : !r.work_day ? <span className="badge badge-muted">{r.off || 'إجازة'}</span>
                     : !r.first ? '—' : r.late > 15 ? <span className="badge badge-warn">متأخر {dur(r.late)}</span> : <span className="badge badge-ok">حاضر</span>}</td>
+                  <td className="mono" dir="ltr">{r.punch ? `${r.punch.in}${r.punch.out ? ` – ${r.punch.out}` : ''}` : '—'}{punchGap(r) && <span className="badge badge-warn" title={punchGap(r)}>!</span>}</td>
                   <td className="mono">{clock(r.first)}</td>
                   <td className="mono">{clock(r.last)}</td>
                   <td className="strong">{r.first ? dur(r.work) : '—'}</td>
