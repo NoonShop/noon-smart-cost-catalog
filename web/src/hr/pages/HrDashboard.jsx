@@ -4,6 +4,7 @@ import { periodFor, addDays } from '../lib/engine.js';
 import { dayLabel, timeLabel, ago } from '../lib/format.js';
 import { DayStatus } from '../components/ui.jsx';
 import RequestCard from '../components/Decide.jsx';
+import AppSetup from '../components/AppSetup.jsx';
 import { expiringDocs, DOC_KINDS } from '../components/PayExtras.jsx';
 
 export default function HrDashboard({ me, ctx, reload }) {
@@ -53,6 +54,7 @@ export default function HrDashboard({ me, ctx, reload }) {
         </div>
       </div>
 
+      <AppSetup compact />
       {expiringDocs(ctx).length > 0 && (
         <div className="card" style={{ borderInlineStart: '4px solid #E8B931' }}>
           <h3>ملفات خلصت أو هتخلص خلال شهر</h3>

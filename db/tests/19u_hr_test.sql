@@ -244,6 +244,53 @@ do $$ begin
 end $$;
 reset role;
 
+-- ---------- notifications, who decided, letters, the change log (0098) ----------
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c8', false);
+set role authenticated;
+insert into public.hr_requests (id, employee_id, type, start_date, end_date, reason)
+values ('20000000-0000-0000-0000-000000000009', '10000000-0000-0000-0000-000000000001', 'annual', '2026-12-30', '2026-12-31', 'سفر');
+reset role;
+do $$ begin
+  assert exists (select 1 from public.notifications where user_id = '00000000-0000-0000-0000-0000000000c7' and code = 'hr_request_new' and resolved_at is null), 'hr gets the new request';
+  assert not exists (select 1 from public.notifications where user_id = '00000000-0000-0000-0000-0000000000c8' and code = 'hr_request_new'), 'not the one who asked';
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c7', false);
+set role authenticated;
+update public.hr_requests set status = 'approved', decided_by = auth.uid() where id = '20000000-0000-0000-0000-000000000009';
+reset role;
+do $$ begin
+  assert (select decided_by_name from public.hr_requests where id = '20000000-0000-0000-0000-000000000009') is not null, 'who approved is kept';
+  assert exists (select 1 from public.notifications where user_id = '00000000-0000-0000-0000-0000000000c8' and code = 'hr_request_decided'), 'employee hears back';
+  assert not exists (select 1 from public.notifications where code = 'hr_request_new' and key = 'hr_req:20000000-0000-0000-0000-000000000009' and resolved_at is null), 'closed for the managers';
+  assert exists (select 1 from public.hr_audit_log where tbl = 'hr_requests' and op = 'update' and employee_id = '10000000-0000-0000-0000-000000000001'
+                 and details ? 'status' and actor = '00000000-0000-0000-0000-0000000000c7'), 'the change is logged with who did it';
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c7', false);
+set role authenticated;
+insert into public.hr_letters (employee_id, kind, title) values ('10000000-0000-0000-0000-000000000001', 'warning', 'إنذار أول');
+do $$ begin
+  assert (select count(*) from public.hr_audit('10000000-0000-0000-0000-000000000001')) >= 2, 'hr reads the log';
+end $$;
+reset role;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c8', false);
+set role authenticated;
+do $$ begin
+  assert (select count(*) from public.hr_letters) = 1, 'employee sees his letter';
+  assert (select count(*) from public.hr_audit(null)) = 0, 'employee cannot read the log';
+  assert jsonb_typeof(public.hr_my_work()->'tasks') = 'array', 'my work';
+end $$;
+insert into public.push_subscriptions (user_id, endpoint, p256dh, auth) values (auth.uid(), 'https://push.example/1', 'k', 'a');
+do $$ begin
+  begin
+    insert into public.push_subscriptions (user_id, endpoint, p256dh, auth) values ('00000000-0000-0000-0000-0000000000c9', 'https://push.example/2', 'k', 'a');
+    assert false, 'not for someone else';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+do $$ begin
+  assert exists (select 1 from public.notifications where user_id = '00000000-0000-0000-0000-0000000000c8' and code = 'hr_letter'), 'letter notifies';
+end $$;
+
 -- ---------- the admin sees payroll ----------
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
 set role authenticated;

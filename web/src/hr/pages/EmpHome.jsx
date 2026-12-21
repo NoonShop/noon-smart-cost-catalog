@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase.js';
+import AppSetup from '../components/AppSetup.jsx';
 import { employeePeriod, employeeBalance, teamName } from '../lib/data.js';
 import { periodFor, mergeRules, scheduleFor } from '../lib/engine.js';
 import { dayLabel, timeLabel, money, num, periodLabel } from '../lib/format.js';
@@ -68,7 +69,7 @@ export function ProfileBody({ ctx, emp, data, reload, canCancel, overlap = true 
           <div key={r.id} className="item">
             <div className="stack" style={{ gap: 2 }}>
               <div className="bold">{reqTitle(r)}</div>
-              <div className="muted small">{reqWhen(r)}{r.decision_note ? ` · «${r.decision_note}»` : ''}</div>
+              <div className="muted small">{reqWhen(r)}{r.decided_by_name && r.status !== 'pending' ? ` · ${r.status === 'approved' ? 'وافق' : r.status === 'rejected' ? 'رفض' : ''} ${r.decided_by_name}` : ''}{r.decision_note ? ` · «${r.decision_note}»` : ''}</div>
             </div>
             <div className="stack" style={{ alignItems: 'flex-end', gap: 6 }}>
               <ReqStatus r={r} />
@@ -122,6 +123,7 @@ export default function EmpHome({ me, ctx, reload }) {
       <div className="page narrow me-page" style={{ paddingTop: 0 }}>
         {incomplete && <CompleteInfo me={me} reload={reload} />}
         <ProfileBody ctx={ctx} emp={me} data={data} reload={reload} canCancel overlap={!incomplete} />
+        <AppSetup compact />
       </div>
     </>
   );

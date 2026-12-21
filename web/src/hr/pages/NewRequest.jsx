@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { kickPush } from '../../lib/app.js';
 import { supabase } from '../lib/supabase.js';
 import { engineInput } from '../lib/data.js';
 import { periodFor, requestImpact, REQUEST_LABELS, mergeRules, daysBetween } from '../lib/engine.js';
@@ -48,7 +49,7 @@ export default function NewRequest({ me, ctx, reload, isHr, param }) {
         at_time: isPerm ? at : null, minutes: isPerm ? +minutes : null };
       const { error } = await supabase.from('hr_requests').insert(row);
       if (error) throw error;
-      toast('الطلب اتبعت');
+      toast('الطلب اتبعت'); kickPush(true);
       await reload();
       go(emp.id === me?.id ? '/hr/me' : `/hr/employee/${emp.id}`);
     } catch (e) { toast(e.message); } finally { setBusy(false); }

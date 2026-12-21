@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { notifyList, notifySeen } from '@api'
 import { go } from '../ui.jsx'
+import { kickPush } from '../lib/app.js'
 import { ago } from '../lib/team.js'
 import './NotificationBell.css'
 
@@ -15,7 +16,7 @@ export default function NotificationBell({ profile }) {
   const shown = useRef(null)
   const box = useRef(null)
 
-  const load = () => notifyList().then(setList).catch(() => {})
+  const load = () => { kickPush(); return notifyList().then(setList).catch(() => {}) }
   useEffect(() => {
     let stop = false
     const tick = () => { if (!stop && document.visibilityState !== 'hidden') load() }

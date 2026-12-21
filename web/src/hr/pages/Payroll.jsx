@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { kickPush } from '../../lib/app.js';
 import { downloadExcel } from '../../lib/exporter.js';
 import { supabase, audit, must } from '../lib/supabase.js';
 import { employeePeriod, punchBelongs } from '../lib/data.js';
@@ -38,7 +39,7 @@ export default function Payroll({ me, ctx, reload }) {
     if (incomplete && !confirm('الفترة لسه ماخلصتش. تعتمدها برضه؟')) return;
     try {
       await must(supabase.from('hr_payroll_runs').upsert({ period_key: key, status: 'approved', approved_by: me.id, approved_at: new Date().toISOString(), data: { lines: live, from: period.from, to: period.to } }));
-      await audit(me.id, 'payroll_approve', { key, total: tot.net });
+      await audit(me.id, 'payroll_approve', { key, total: tot.net }); kickPush(true);
       toast('اتعتمد الشهر واتقفل'); setRun({ period_key: key, data: { lines: live } });
     } catch (e) { toast(e.message); }
   }

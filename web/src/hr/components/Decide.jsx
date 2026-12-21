@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { kickPush } from '../../lib/app.js';
 import { supabase, audit } from '../lib/supabase.js';
 import { engineInput } from '../lib/data.js';
 import { periodFor, requestImpact } from '../lib/engine.js';
@@ -29,7 +30,7 @@ export default function RequestCard({ r, ctx, me, reload }) {
     const { error } = await supabase.from('hr_requests').update({ status, is_exception: isException, decided_by: me.id, decided_at: new Date().toISOString(), decision_note: note || null }).eq('id', r.id);
     setBusy(false);
     if (error) return toast(error.message);
-    await audit(me.id, `request_${status}`, { request_id: r.id, isException });
+    await audit(me.id, `request_${status}`, { request_id: r.id, isException }); kickPush(true);
     toast(status === 'approved' ? 'اتوافق' : 'اترفض');
     reload();
   }
@@ -43,6 +44,7 @@ export default function RequestCard({ r, ctx, me, reload }) {
       <div className="between"><a className="bold" href={`#/hr/employee/${emp.id}`}>{emp.full_name}</a>{r.status !== 'pending' && <ReqStatus r={r} />}</div>
       <div>{reqTitle(r)}: {reqWhen(r)}</div>
       {r.reason && <div className="muted">«{r.reason}»</div>}
+      {r.status !== 'pending' && (r.decided_by_name || r.decision_note) && <div className="small muted">{r.status === 'approved' ? 'وافق' : r.status === 'rejected' ? 'رفض' : 'اتلغى'}{r.decided_by_name ? `: ${r.decided_by_name}` : ''}{r.decided_at ? ` · ${new Date(r.decided_at).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' })}` : ''}{r.decision_note ? ` · «${r.decision_note}»` : ''}</div>}
       {r.attachment_url && <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={openFile}>افتح المرفق</button>}
       {imp && <div className={`small ${imp.bad ? 'amber' : 'green'}`}>لو اتوافق: {imp.text}</div>}
       {r.status === 'pending' && (

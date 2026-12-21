@@ -71,7 +71,7 @@ end $$;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
 set role authenticated;
 do $$ begin
-  assert jsonb_array_length(public.notify_settings()->'types') = 22 and (public.notify_settings()->>'manager')::boolean, 'settings';
+  assert jsonb_array_length(public.notify_settings()->'types') = (select count(*) from public.notify_types) and (public.notify_settings()->>'manager')::boolean, 'settings';
   perform public.notify_type_save('biz_losing', 'instant', true, true, '{"top": 20}');
   perform test.expect_error($q$ select public.notify_type_save('biz_losing', 'twice', true, true) $q$, 'مش متاح');
   perform test.expect_error($q$ select public.notify_type_save('sync_failed', 'instant', true, false) $q$, 'مايتقفلش');
