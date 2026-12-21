@@ -1720,7 +1720,7 @@ const mon = (() => {
     ['collector_unstable', 'جامع البيانات بيقف كتير', true, 'low', { min_count: 5 }], ['late_start', 'تأخير في بداية اليوم', false, 'low', { grace_minutes: 15 }], ['punch_no_pc', 'بصم ومفيش شغل على الجهاز', true, 'medium', { min_minutes: 60 }], ['pc_no_punch', 'شغّال على الجهاز ومابصمش', true, 'low', { min_minutes: 60 }],
     ['idle_long', 'خمول طويل وقت الشغل', false, 'low', { min_minutes: 45 }]]
     .map(([kind, label, enabled, severity, params]) => ({ kind, label, enabled, severity, params, open: alerts.filter((a) => a.kind === kind && a.status === 'open').length }))
-  return { today, groups, employees, live, minutes, periods, shots, devices, levels, releases, audit, alerts, rules }
+  return { today, groups, employees, live, minutes, periods, shots, devices, levels, releases, audit, alerts, rules, cats: [{ match: 'app', pattern: 'excel.exe', kind: 'productive' }, { match: 'title', pattern: 'noon seller', kind: 'productive' }, { match: 'title', pattern: 'youtube', kind: 'unproductive' }, { match: 'title', pattern: 'facebook', kind: 'unproductive' }] }
 })()
 const shotSvg = (id) => `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"><rect width="1280" height="720" fill="#dfe6f1"/><rect width="1280" height="48" fill="#2b5797"/><rect x="40" y="90" width="760" height="560" fill="#fff"/><g fill="#c8d1de">${Array.from({ length: 14 }, (_, i) => `<rect x="60" y="${110 + i * 38}" width="${300 + ((i * 97 + id.length * 13) % 420)}" height="18"/>`).join('')}</g><rect x="840" y="90" width="400" height="300" fill="#fff"/><text x="860" y="140" font-size="28" fill="#2b5797">${id.slice(-3)}</text></svg>`)}`
 export const monitor = {
@@ -1805,8 +1805,24 @@ export const monitor = {
       locked: r.locked, suspicious: r.suspicious, break: r.break, away: r.away, activity: r.activity, late: r.late, absent: r.absent, alerts: r.suspicious ? 1 : 0 })) : null
     return delay({ from, to, employees: emps, groups, days, detail })
   },
-  apps: () => delay([{ app: 'EXCEL.EXE', minutes: 1260, employees: 4, titles: ['تقرير المبيعات.xlsx', 'المخزون.xlsx'] }, { app: 'chrome.exe', minutes: 940, employees: 5, titles: ['Noon Seller Center — Orders', 'Odoo'] },
-    { app: 'WhatsApp.exe', minutes: 210, employees: 5, titles: ['WhatsApp'] }, { app: 'ODOO', minutes: 75, employees: 2, titles: [] }]),
+  apps: () => delay([
+    { app: 'EXCEL.EXE', minutes: 1260, employees: 4, titles: ['تقرير المبيعات.xlsx', 'المخزون.xlsx'], productive: mon.cats.some((c) => c.pattern === 'excel.exe' && c.kind === 'productive') ? 1260 : 0, unproductive: 0, app_kind: mon.cats.find((c) => c.match === 'app' && c.pattern === 'excel.exe')?.kind || null },
+    { app: 'chrome.exe', minutes: 940, employees: 5, titles: ['Noon Seller Center — Orders', 'YouTube'], productive: 700, unproductive: 160, app_kind: null },
+    { app: 'WhatsApp.exe', minutes: 210, employees: 5, titles: ['WhatsApp'], productive: 0, unproductive: 0, app_kind: mon.cats.find((c) => c.match === 'app' && c.pattern === 'whatsapp.exe')?.kind || null },
+    { app: 'ODOO', minutes: 75, employees: 2, titles: [], productive: 75, unproductive: 0, app_kind: null },
+  ].map((r) => ({ ...r, productive: r.app_kind === 'productive' && r.app !== 'chrome.exe' ? r.minutes : r.productive, unproductive: r.app_kind === 'unproductive' ? r.minutes : r.unproductive }))
+    .map((r) => ({ ...r, neutral: r.minutes - r.productive - r.unproductive }))),
+  productivity: () => delay([
+    { employee_id: 1, full_name: 'أحمد علي', active: 1500, productive: 1180, unproductive: 90, neutral: 230, pct: 79 },
+    { employee_id: 4, full_name: 'سارة يوسف', active: 1320, productive: 820, unproductive: 260, neutral: 240, pct: 62 },
+  ]),
+  appCategories: () => delay(mon.cats.map((c, i) => ({ id: i + 1, ...c }))),
+  setAppCategory: (match, pattern, kind) => {
+    const p = pattern.trim().toLowerCase()
+    mon.cats = mon.cats.filter((c) => !(c.match === match && c.pattern === p))
+    if (kind) mon.cats.push({ match, pattern: p, kind })
+    return delay(null)
+  },
   devices: () => delay(mon.devices),
   device: (id) => delay({ device: mon.devices.find((d) => d.id === id), events: [{ at: '2026-12-16T07:00:00Z', kind: 'update_ok', data: {} }, { at: '2026-12-15T07:00:00Z', kind: 'service_reenabled', data: {} }],
     commands: [{ id: 1, kind: 'screenshot_now', created_at: '2026-12-16T08:00:00Z', by: 'Osama', delivered_at: '2026-12-16T08:01:00Z', done_at: '2026-12-16T08:01:00Z', ok: true, result: null }],

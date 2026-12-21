@@ -682,6 +682,10 @@ export const monitor = {
     rpc('monitor_screenshots', { p_employee: employeeId, p_day: day, p_limit: limit }),
   attendance: (from, to, groupId = null) => rpc('monitor_attendance', { p_from: from, p_to: to, p_group: groupId }),
   apps: (from, to, employeeId = null) => rpc('monitor_apps', { p_from: from, p_to: to, p_employee: employeeId }),
+  /** which programs / title words count as work (0101) */
+  productivity: (from, to, employeeId = null) => rpc('monitor_productivity', { p_from: from, p_to: to, p_employee: employeeId }),
+  appCategories: () => rpc('monitor_app_categories'),
+  setAppCategory: (match, pattern, kind) => rpc('monitor_app_category_set', { p_match: match, p_pattern: pattern, p_kind: kind || null }),
   devices: () => rpc('monitor_devices'),
   device: (id) => rpc('monitor_device_detail', { p_device: id }),
   employees: () => rpc('monitor_employees'),

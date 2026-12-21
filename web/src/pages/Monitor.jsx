@@ -63,7 +63,7 @@ export default function Monitor({ param, query, profile }) {
       {active === 'day' && <Day key={`${id}-${q.get('d')}`} employeeId={Number(id)} day={q.get('d') || cairoToday()} access={access} />}
       {active === 'shots' && <Shots employeeId={q.get('e') ? Number(q.get('e')) : null} day={q.get('d') || cairoToday()} />}
       {active === 'attendance' && <Attendance from={q.get('from')} to={q.get('to')} />}
-      {active === 'apps' && <Apps from={q.get('from')} to={q.get('to')} employeeId={q.get('e') ? Number(q.get('e')) : null} />}
+      {active === 'apps' && <Apps from={q.get('from')} to={q.get('to')} employeeId={q.get('e') ? Number(q.get('e')) : null} access={access} />}
       {active === 'reports' && <Suspense fallback={<Loading />}><Reports key={id || 'team'} employeeId={id ? Number(id) : null} query={query} /></Suspense>}
       {['devices', 'people', 'policies', 'releases', 'audit'].includes(active) && (
         <Suspense fallback={<Loading />}><Admin tab={active} id={id} access={access} /></Suspense>
@@ -453,35 +453,101 @@ function Attendance({ from: f0, to: t0 }) {
 }
 
 // ================================================================ البرامج والمواقع
-function Apps({ from: f0, to: t0, employeeId }) {
+const KINDS = [['productive', 'منتج'], ['unproductive', 'غير منتج'], ['neutral', 'محايد']]
+const kindLabel = (k) => (KINDS.find(([v]) => v === k) || KINDS[2])[1]
+
+/** one bar split into work / not work / neutral minutes */
+function KindBar({ r, max }) {
+  const w = (n) => `${(100 * n) / max}%`
+  return (
+    <span className="mon-kind-bar" title={`منتج ${dur(r.productive)} · غير منتج ${dur(r.unproductive)} · محايد ${dur(r.neutral)}`}>
+      <span className="k-productive" style={{ width: w(r.productive) }} />
+      <span className="k-unproductive" style={{ width: w(r.unproductive) }} />
+      <span className="k-neutral" style={{ width: w(r.neutral) }} />
+    </span>
+  )
+}
+
+function Apps({ from: f0, to: t0, employeeId, access }) {
   const today = cairoToday()
   const from = f0 || weekStart(today); const to = t0 || today
   const emps = useLoad(() => monitor.employees(), [])
   const { data, error, loading, reload } = useLoad(() => monitor.apps(from, to, employeeId), [from, to, employeeId])
+  const prod = useLoad(() => monitor.productivity(from, to, employeeId), [from, to, employeeId])
+  const cats = useLoad(() => monitor.appCategories(), [])
+  const [err, setErr] = useState(null)
   const nav = (a, b, e = employeeId) => go(`monitor/apps?from=${a}&to=${b}${e ? `&e=${e}` : ''}`)
   const total = (data || []).reduce((a, r) => a + r.minutes, 0)
   const max = Math.max(1, ...(data || []).map((r) => r.minutes))
+  const setKind = async (match, pattern, kind) => {
+    setErr(null)
+    try {
+      await monitor.setAppCategory(match, pattern, kind)
+      cats.reload(); reload(); prod.reload()
+    } catch (e) { setErr(e) }
+  }
   const extra = (
     <select className="input" value={employeeId || ''} onChange={(e) => nav(from, to, e.target.value)} aria-label="الموظف">
       <option value="">كل الموظفين</option>
       {(emps.data || []).filter((e) => e.active).map((e) => <option key={e.id} value={e.id}>{e.full_name}</option>)}
     </select>
   )
+  const sum = (k) => (prod.data || []).reduce((a, r) => a + r[k], 0)
+  const allActive = sum('active')
   return (
     <>
       <RangePicker from={from} to={to} onChange={(a, b) => nav(a, b)} extra={extra} />
       <p className="muted small">بيتحسب وقت الشغل الفعلي بس (مش الخامل ولا المشبوه). أسماء النوافذ بتوضح الموقع أو الملف.</p>
+      {err && <ErrorBox error={err} />}
+
+      <section className="card mon-productivity">
+        <h3>الوقت المنتج</h3>
+        {prod.error ? <ErrorBox error={prod.error} onRetry={prod.reload} /> : prod.loading && !prod.data ? <Loading /> : !prod.data.length ? <Empty>مفيش بيانات.</Empty> : (
+          <>
+            <div className="stats">
+              <Stat label={`منتج · ${dur(sum('productive'))}`} value={pct(Math.round((100 * sum('productive')) / Math.max(1, allActive)))} tone="ok" />
+              <Stat label={`غير منتج · ${dur(sum('unproductive'))}`} value={pct(Math.round((100 * sum('unproductive')) / Math.max(1, allActive)))} tone="bad" />
+              <Stat label={`محايد · ${dur(sum('neutral'))}`} value={pct(Math.round((100 * sum('neutral')) / Math.max(1, allActive)))} />
+            </div>
+            <div className="table-wrap">
+              <table className="table table-compact">
+                <thead><tr><th>الموظف</th><th>وقت الشغل</th><th className="mon-bar-cell" aria-label="التقسيم" /><th>منتج</th><th>غير منتج</th></tr></thead>
+                <tbody>
+                  {prod.data.map((r) => (
+                    <tr key={r.employee_id}>
+                      <td><a href={`#/monitor/apps?from=${from}&to=${to}&e=${r.employee_id}`}>{r.full_name}</a></td>
+                      <td>{dur(r.active)}</td>
+                      <td className="mon-bar-cell"><KindBar r={r} max={r.active || 1} /></td>
+                      <td className="strong">{r.pct == null ? '—' : pct(r.pct)}</td>
+                      <td>{dur(r.unproductive)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </section>
+
       {error ? <ErrorBox error={error} onRetry={reload} /> : loading && !data ? <Loading /> : !data.length ? <Empty>مفيش بيانات.</Empty> : (
         <div className="table-wrap">
           <table className="table mon-apps">
-            <thead><tr><th>البرنامج</th><th>الوقت</th><th className="mon-bar-cell" aria-label="نسبة" /><th>من الإجمالي</th><th>موظفين</th><th>أمثلة للنوافذ</th></tr></thead>
+            <thead><tr><th>البرنامج</th><th>الوقت</th><th className="mon-bar-cell" aria-label="نسبة" /><th>من الإجمالي</th><th>التصنيف</th><th>موظفين</th><th>أمثلة للنوافذ</th></tr></thead>
             <tbody>
               {data.map((r) => (
                 <tr key={r.app}>
                   <td className="mono strong">{r.app}</td>
                   <td className="strong">{dur(r.minutes)}</td>
-                  <td className="mon-bar-cell"><span className="mon-bar" style={{ width: `${(r.minutes / max) * 100}%` }} /></td>
+                  <td className="mon-bar-cell"><KindBar r={r} max={max} /></td>
                   <td>{pct(Math.round((100 * r.minutes) / total))}</td>
+                  <td>
+                    {access?.manage && r.app !== '—' ? (
+                      <select className="input" aria-label={`تصنيف ${r.app}`} value={r.app_kind || 'neutral'}
+                        onChange={(e) => setKind('app', r.app, e.target.value === 'neutral' ? null : e.target.value)}>
+                        {KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                      </select>
+                    ) : <span className={`mon-kind k-${r.app_kind || 'neutral'}`}>{kindLabel(r.app_kind)}</span>}
+                  </td>
                   <td>{r.employees}</td>
                   <td className="small muted mon-titles">{(r.titles || []).join(' · ')}</td>
                 </tr>
@@ -490,6 +556,46 @@ function Apps({ from: f0, to: t0, employeeId }) {
           </table>
         </div>
       )}
+
+      <TitleWords cats={cats} manage={access?.manage} onSet={setKind} />
     </>
+  )
+}
+
+/** words in the window title (youtube, noon seller): they win over the program */
+function TitleWords({ cats, manage, onSet }) {
+  const [word, setWord] = useState('')
+  const [kind, setKind] = useState('unproductive')
+  const rows = (cats.data || []).filter((c) => c.match === 'title')
+  const add = async (e) => {
+    e.preventDefault()
+    if (word.trim().length < 2) return
+    await onSet('title', word.trim(), kind)
+    setWord('')
+  }
+  return (
+    <section className="card mon-title-words">
+      <h3>كلمات في عنوان النافذة</h3>
+      <p className="muted small">لو عنوان النافذة فيه الكلمة دي، الدقيقة بتتحسب بالتصنيف ده مهما كان البرنامج (مثلاً «youtube» في كروم = غير منتج، «noon seller» = منتج).</p>
+      {cats.error ? <ErrorBox error={cats.error} onRetry={cats.reload} /> : !rows.length ? <Empty>مفيش كلمات.</Empty> : (
+        <ul className="mon-word-list">
+          {rows.map((c) => (
+            <li key={c.id} className={`mon-kind k-${c.kind}`}>
+              <span className="mono">{c.pattern}</span> · {kindLabel(c.kind)}
+              {manage && <button className="btn btn-ghost btn-sm" aria-label={`شيل ${c.pattern}`} onClick={() => onSet('title', c.pattern, null)}>×</button>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {manage && (
+        <form className="row mon-word-form" onSubmit={add}>
+          <input className="input" value={word} onChange={(e) => setWord(e.target.value)} placeholder="كلمة، مثلاً youtube" aria-label="الكلمة" maxLength={80} />
+          <select className="input" value={kind} onChange={(e) => setKind(e.target.value)} aria-label="التصنيف">
+            {KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+          <button className="btn" type="submit" disabled={word.trim().length < 2}>أضف</button>
+        </form>
+      )}
+    </section>
   )
 }
