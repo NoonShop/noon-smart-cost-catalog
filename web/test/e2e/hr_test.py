@@ -233,7 +233,9 @@ with sync_playwright() as pw:
     emp.clock.set_fixed_time(datetime.datetime(year + 1, 1, 5, 9, 0)); open_hr(emp, "me")
     check("January: he is asked «carry or cash»", "رحّلهم" in emp.inner_text("body") and f"من {year}" in emp.inner_text("body"), emp.inner_text("body")[:500]); shot(emp, "january")
     hr.clock.set_fixed_time(datetime.datetime(year + 1, 1, 5, 9, 0)); open_hr(hr, "")
-    check("January: HR is reminded", "لسه ماتقفلش" in hr.inner_text("body")); open_hr(hr, "leave-year"); page_ok(hr, "leave-year in January"); shot(hr, "leave_year_jan", False)
+    try: hr.wait_for_selector("text=لسه ماتقفلش", timeout=15000); told = True   # the home page counts everyone's year first
+    except Exception: told = False
+    check("January: HR is reminded", told); open_hr(hr, "leave-year"); page_ok(hr, "leave-year in January"); shot(hr, "leave_year_jan", False)
     b.close()
 
 print(f"\n{len(passed)} passed, {len(failures)} failed")
