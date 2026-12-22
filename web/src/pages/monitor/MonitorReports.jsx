@@ -396,6 +396,13 @@ function VsTeam({ e, from, to }) {
 function EmployeeReport({ r, from, to, onBack }) {
   const e = r.employees[0]
   const ex = useExport()
+  const notes = useLoad(() => monitor.dayNotes(e.id, from, to), [e.id, from, to])
+  const notesBy = useMemo(() => {
+    const m = {}
+    for (const x of notes.data || []) m[x.day] = [...(m[x.day] || []), x]
+    return m
+  }, [notes.data])
+  const noteText = (d) => (notesBy[d.day] || []).map((x) => `${x.body} (${x.by || ''})`).join(' | ')
   const STATUS = (d) => (d.absent ? ['غياب', 'bad'] : !d.work_day ? [d.off || 'إجازة', 'muted'] : !d.first ? ['—', 'muted'] : d.late > 15 ? [`متأخر ${dur(d.late)}`, 'warn'] : ['حاضر', 'ok'])
   function exportAs(format) {
     ex.run(format, {
@@ -406,7 +413,7 @@ function EmployeeReport({ r, from, to, onBack }) {
         ['استراحة (دقيقة)', (x) => n(x.break)], ['شغل بعيد عن الجهاز (دقيقة)', (x) => n(x.away)],
         ['بنود سلّمها', (x) => n(x.output?.submitted)], ['بنود اتأكدت', (x) => n(x.output?.confirmed)], ['بنود رجعتله', (x) => n(x.output?.returned)],
         ['مهام خلصت', (x) => n(x.output?.tasks_done)], ['إنجاز لكل ساعة شغل', (x) => n(perHour(x))],
-        ['تأخير (دقيقة)', (x) => n(x.late)], ['إضافي (دقيقة)', (x) => n(x.ot)], ['شغل في يوم إجازة (دقيقة)', (x) => n(x.ot_off)], ['تنبيهات', (x) => n(x.alerts)]],
+        ['تأخير (دقيقة)', (x) => n(x.late)], ['إضافي (دقيقة)', (x) => n(x.ot)], ['شغل في يوم إجازة (دقيقة)', (x) => n(x.ot_off)], ['تنبيهات', (x) => n(x.alerts)], ['ملاحظات', (x) => t(noteText(x) || null)]],
     })
   }
   return (
@@ -443,7 +450,7 @@ function EmployeeReport({ r, from, to, onBack }) {
       {ex.error && <ErrorBox error={ex.error} />}
       <div className="table-wrap">
         <table className="table table-compact">
-          <thead><tr><th>اليوم</th><th>الحالة</th><th>أول نشاط</th><th>آخر نشاط</th><th>وقت الشغل</th><th>النشاط</th><th>خامل</th><th>مقفول</th><th>مشبوه</th><th>استراحة · بعيد</th><th>إضافي</th>{e.alerts && <th>تنبيهات</th>}</tr></thead>
+          <thead><tr><th>اليوم</th><th>الحالة</th><th>أول نشاط</th><th>آخر نشاط</th><th>وقت الشغل</th><th>النشاط</th><th>خامل</th><th>مقفول</th><th>مشبوه</th><th>استراحة · بعيد</th><th>إضافي</th>{e.alerts && <th>تنبيهات</th>}<th>ملاحظات</th></tr></thead>
           <tbody>
             {r.detail.map((d) => {
               const [label, tone] = STATUS(d)
@@ -458,6 +465,7 @@ function EmployeeReport({ r, from, to, onBack }) {
                   <td><BreakAway x={d} /></td>
                   <td className="nowrap mon-ot">{otText(d)}</td>
                   {e.alerts && <td>{d.alerts ? <span className="badge badge-bad">{d.alerts}</span> : '—'}</td>}
+                  <td className="mon-note-cell" title={noteText(d)}>{notesBy[d.day] ? <span className="badge badge-muted">📝 {notesBy[d.day].length}</span> : ''}</td>
                 </tr>
               )
             })}

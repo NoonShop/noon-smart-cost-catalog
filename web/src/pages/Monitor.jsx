@@ -9,6 +9,7 @@ import {
 import { ExportButtons, useExport } from './toolkit.jsx'
 import { n as xn, t as xt } from '../lib/exporter.js'
 import './Monitor.css'
+import { dateTime } from '../lib/format.js'
 
 const Admin = lazy(() => import('./monitor/MonitorAdmin.jsx'))
 const Alerts = lazy(() => import('./monitor/MonitorAlerts.jsx'))
@@ -154,6 +155,36 @@ function Live({ access }) {
   )
 }
 
+/** what the manager wrote about this day (0116) */
+function DayNotes({ employeeId, day }) {
+  const { data, error, reload } = useLoad(() => monitor.dayNotes(employeeId, day, day), [employeeId, day])
+  const [body, setBody] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState(null)
+  async function run(fn) {
+    setBusy(true); setErr(null)
+    try { await fn(); reload() } catch (e) { setErr(e) } finally { setBusy(false) }
+  }
+  return (
+    <div className="card mon-notes">
+      <h2>ملاحظات على اليوم</h2>
+      {error ? <ErrorBox error={error} /> : (data || []).map((n) => (
+        <div key={n.id} className="mon-note">
+          <div>{n.body}</div>
+          <div className="muted small">{n.by || '—'} · {dateTime(n.at)}
+            {n.can_delete && <button className="btn btn-link btn-sm" disabled={busy} onClick={() => run(() => monitor.deleteDayNote(n.id))}>امسح</button>}
+          </div>
+        </div>
+      ))}
+      <form className="row-gap mon-note-form" onSubmit={(e) => { e.preventDefault(); if (body.trim()) run(async () => { await monitor.addDayNote(employeeId, day, body.trim()); setBody('') }) }}>
+        <input className="input" value={body} onChange={(e) => setBody(e.target.value)} maxLength={1000} placeholder="اكتب اللي حصل في اليوم ده (مثلاً: اتكلمت معاه عن التأخير)" aria-label="ملاحظة جديدة" />
+        <button className="btn btn-sm btn-primary" disabled={busy || !body.trim()}>ضيف</button>
+      </form>
+      {err && <ErrorBox error={err} />}
+    </div>
+  )
+}
+
 // ================================================================ يوم موظف
 function Day({ employeeId, day, access }) {
   const { data, error, reload } = useLoad(() => monitor.day(employeeId, day), [employeeId, day])
@@ -214,6 +245,7 @@ function Day({ employeeId, day, access }) {
         <Timeline minutes={data.minutes} shift={data.shift} kindOf={kindOf} />
       </div>
       {data.periods?.length > 0 && <Periods rows={data.periods} onChanged={reload} />}
+      <DayNotes employeeId={employeeId} day={day || data.day} />
       <div className="grid-2">
         <div className="card">
           <h2>أكتر البرامج (وقت شغل)</h2>
