@@ -1,0 +1,72 @@
+name: UI tests
+
+# كل الشاشات في متصفح:
+#   ui — على بيانات وهمية (vite build --mode mock): web/test/ui_test.py و monitor_ui_test.py
+#   screens — على قاعدة حقيقية متعبّية من كل db/tests، لخمس أدوار، كمبيوتر وموبايل: web/test/e2e/run_screens.sh
+on:
+  push:
+    paths: ["web/**", "db/**", ".github/workflows/ui-tests.yml"]
+  pull_request:
+    paths: ["web/**", "db/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install
+        run: |
+          npm ci
+          pip install playwright openpyxl
+          python -m playwright install --with-deps chromium
+      - name: Build (in-memory data)
+        run: npx vite build --mode mock --outDir dist-mock
+      - name: Every screen
+        run: CHROME="$(python -c 'from playwright.sync_api import sync_playwright as s; p=s().start(); print(p.chromium.executable_path); p.stop()')" python test/ui_test.py
+      - name: Monitoring screens
+        run: python test/monitor_ui_test.py
+
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q postgresql-client
+          (cd web && npm ci)
+          pip install playwright cryptography
+          python -m playwright install --with-deps chromium
+      - name: Every screen, five roles, real database
+        run: bash web/test/e2e/run_screens.sh
