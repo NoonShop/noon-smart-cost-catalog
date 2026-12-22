@@ -351,6 +351,48 @@ function WeekTrend({ employeeId, group, team = false }) {
   )
 }
 
+/** the employee against everyone the viewer follows, same range: the team average and his place */
+function VsTeam({ e, from, to }) {
+  const { data } = useLoad(() => monitor.report(from, to, null, null), [from, to])
+  if (!data) return null
+  const people = data.employees.filter((x) => x.present > 0)
+  if (people.length < 2 || !people.some((x) => x.id === e.id)) return null
+  const prodP = (x) => (kindSum(x.kinds) ? Math.round((100 * x.kinds.productive) / kindSum(x.kinds)) : null)
+  const rows = [
+    ['متوسط اليوم على الجهاز', (x) => x.avg_day, dur, true],
+    ['نسبة النشاط', (x) => x.activity, pct, true],
+    ['وقت منتج', prodP, pct, true],
+    ['أيام تأخير', (x) => x.late_days, (v) => (v === null ? '—' : Math.round(v * 10) / 10), false],
+    ['أيام غياب', (x) => x.absent, (v) => (v === null ? '—' : Math.round(v * 10) / 10), false],
+  ]
+  return (
+    <div className="card">
+      <h2>مقارنة بالفريق <span className="muted small">({people.length} موظف حضروا في نفس الفترة)</span></h2>
+      <table className="table table-compact mon-vs">
+        <thead><tr><th /><th>{e.name}</th><th>متوسط الفريق</th><th>ترتيبه</th></tr></thead>
+        <tbody>
+          {rows.map(([label, get, fmt, higher]) => {
+            const vals = people.map(get).filter((v) => v !== null && v !== undefined)
+            const mine = get(e)
+            if (!vals.length || mine === null || mine === undefined) return null
+            const avg = vals.reduce((a, b) => a + b, 0) / vals.length
+            const rank = 1 + vals.filter((v) => (higher ? v > mine : v < mine)).length
+            const better = higher ? mine >= avg : mine <= avg
+            return (
+              <tr key={label}>
+                <td>{label}</td>
+                <td className={`strong ${fmt(mine) === fmt(higher ? Math.round(avg) : avg) ? '' : better ? 'mon-vs-good' : 'mon-vs-bad'}`}>{fmt(mine)}</td>
+                <td className="muted">{fmt(higher ? Math.round(avg) : avg)}</td>
+                <td>{rank} من {vals.length}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 function EmployeeReport({ r, from, to, onBack }) {
   const e = r.employees[0]
   const ex = useExport()
@@ -378,6 +420,7 @@ function EmployeeReport({ r, from, to, onBack }) {
         </span>
       </div>
       <Totals rows={[e]} />
+      <VsTeam e={e} from={from} to={to} />
       <div className="card">
         <h2>آخر 8 أسابيع</h2>
         <WeekTrend employeeId={e.id} />
