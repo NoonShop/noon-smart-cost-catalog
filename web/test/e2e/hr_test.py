@@ -171,6 +171,18 @@ with sync_playwright() as pw:
     open_hr(hr, "requests")
     check("half day: no «as exception» button", hr.locator("button:has-text('وافق كاستثناء')").count() == 0)
 
+    # permissions: whole hours, 4 a month
+    day0 = t0 if t0.weekday() != 4 else t0 + datetime.timedelta(days=1)
+    sql(f"insert into public.hr_requests (employee_id, type, start_date, end_date, minutes, status) select id, 'early', '{day0}', '{day0}', 120, 'pending' from public.hr_employees where code = '101'")
+    open_hr(emp, "request"); emp.click("button.pill:has-text('إذن انصراف بدري')")
+    emp.locator("label.f:has-text('اليوم') input").fill(day0.isoformat()); emp.wait_for_timeout(300)
+    body = emp.locator(".form-page").inner_text()
+    check("permission: one hour is the least, leaves at 4", "ساعة" in body and "4:00 م" in body and "2 من 4" in body, body); shot(emp, "perm")
+    sql(f"update public.hr_requests set minutes = 240 where type = 'early'"); open_hr(emp, "request"); emp.click("button.pill:has-text('إذن انصراف بدري')")
+    emp.locator("label.f:has-text('اليوم') input").fill(day0.isoformat()); emp.wait_for_timeout(300)
+    check("permission: nothing left, cannot send", emp.locator("button:has-text('ابعت الطلب للمدير')").is_disabled(), emp.locator(".form-page").inner_text())
+    sql("delete from public.hr_requests where type = 'early'")
+
     open_hr(hr, "rules")
     card = hr.locator(".card", has=hr.locator("h2:text-is('الإجازات الرسمية')"))
     card.locator(f"button.pill:text-is('{year + 1}')").click()
@@ -231,6 +243,8 @@ with sync_playwright() as pw:
 
     # January: the employee's card
     emp.clock.set_fixed_time(datetime.datetime(year + 1, 1, 5, 9, 0)); open_hr(emp, "me")
+    try: emp.wait_for_selector("text=رحّلهم", timeout=15000)
+    except Exception: pass
     check("January: he is asked «carry or cash»", "رحّلهم" in emp.inner_text("body") and f"من {year}" in emp.inner_text("body"), emp.inner_text("body")[:500]); shot(emp, "january")
     hr.clock.set_fixed_time(datetime.datetime(year + 1, 1, 5, 9, 0)); open_hr(hr, "")
     try: hr.wait_for_selector("text=لسه ماتقفلش", timeout=15000); told = True   # the home page counts everyone's year first

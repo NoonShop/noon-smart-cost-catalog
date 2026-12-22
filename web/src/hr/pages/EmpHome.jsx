@@ -55,7 +55,7 @@ export function ProfileBody({ ctx, emp, data, reload, canCancel, overlap = true,
         <div className="grid3" style={{ gridTemplateColumns: 'repeat(4,1fr)', textAlign: 'center' }}>
           <div><div className="bold" style={{ fontSize: 18 }}>{totals.absent}</div><div className="muted small">غياب</div></div>
           <div><div className="bold" style={{ fontSize: 18 }}>{totals.late}</div><div className="muted small">تأخير</div></div>
-          <div><div className="bold" style={{ fontSize: 18 }}>{totals.permissions}</div><div className="muted small">أذونات</div></div>
+          <div><div className="bold" style={{ fontSize: 18 }}>{totals.permHours} <small>من {rules.permission.hours_per_month}</small></div><div className="muted small">ساعات أذونات</div></div>
           <div><div className={`bold ${totals.penaltyDays ? 'red' : ''}`} style={{ fontSize: 18 }}>{num(totals.penaltyDays)}</div><div className="muted small">أيام جزاء</div></div>
         </div>
         <div className="between" style={{ borderTop: '1px solid #EEF0ED', paddingTop: 10 }}>

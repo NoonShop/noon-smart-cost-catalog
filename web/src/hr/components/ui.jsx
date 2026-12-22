@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { STATUS_LABELS, REQUEST_LABELS } from '../lib/engine.js';
+import { STATUS_LABELS, REQUEST_LABELS, permHours, hoursLabel } from '../lib/engine.js';
 import { dayLabel, timeLabel, num } from '../lib/format.js';
 
 export function Modal({ title, onClose, children }) {
@@ -69,7 +69,7 @@ export function ReqStatus({ r }) {
 }
 export function reqWhen(r) {
   if (r.type === 'half') return `${dayLabel(r.start_date)} · ${r.half === 'first' ? 'أول النهار (هييجي في نص اليوم)' : 'آخر النهار (هيمشي في نص اليوم)'}`;
-  if (['late', 'early'].includes(r.type)) return `${dayLabel(r.start_date)}${r.at_time ? ' · ' + timeLabel(+r.at_time.slice(0, 2) * 60 + +r.at_time.slice(3, 5)) : ''}${r.minutes ? ` · ${r.minutes} دقيقة` : ''}`;
+  if (['late', 'early'].includes(r.type)) return `${dayLabel(r.start_date)}${r.at_time ? ' · ' + timeLabel(+r.at_time.slice(0, 2) * 60 + +r.at_time.slice(3, 5)) : ''}${r.minutes ? ` · ${hoursLabel(permHours(r.minutes))}` : ''}`;
   if (r.start_date === r.end_date) return dayLabel(r.start_date);
   return `من ${dayLabel(r.start_date)} لـ ${dayLabel(r.end_date)}`;
 }

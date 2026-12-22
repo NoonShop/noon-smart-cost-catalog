@@ -162,9 +162,9 @@ export default function Rules({ me, ctx, reload }) {
         </div>
         <div className="card">
           <h2>الأذونات</h2>
-          <N label="عدد الأذونات في الشهر" value={r.permission.per_month} onChange={setRule('permission', 'per_month')} />
-          <N label="أقصى مدة للإذن (دقيقة)" value={r.permission.max_minutes} onChange={setRule('permission', 'max_minutes')} />
-          <N label="الإذن الزيادة لو اتوافق: خصم (يوم)" step={0.25} value={r.permission.over_limit_days} onChange={setRule('permission', 'over_limit_days')} />
+          <N label="ساعات الأذونات لكل موظف في الشهر" value={r.permission.hours_per_month} onChange={setRule('permission', 'hours_per_month')} hint="تأخير وانصراف بدري مع بعض، بالساعة الكاملة: 5 دقايق = ساعة، وساعة و5 دقايق = ساعتين" />
+          <N label="أقصى مدة للإذن الواحد (ساعة)" value={r.permission.max_minutes === '' ? '' : r.permission.max_minutes / 60} onChange={(v) => setRule('permission', 'max_minutes')(v === '' ? '' : v * 60)} />
+          <N label="كل ساعة زيادة: خصم (يوم)" step={0.25} value={r.permission.over_limit_days} onChange={setRule('permission', 'over_limit_days')} />
         </div>
         <div className="card">
           <h2>الإجازات</h2>

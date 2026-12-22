@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { kickPush } from '../../lib/app.js';
 import { supabase } from '../lib/supabase.js';
-import { engineInput } from '../lib/data.js';
-import { periodFor, requestImpact, REQUEST_LABELS, mergeRules, daysBetween } from '../lib/engine.js';
-import { num } from '../lib/format.js';
+import { engineInput, scheduleOf } from '../lib/data.js';
+import { periodFor, requestImpact, REQUEST_LABELS, mergeRules, daysBetween, permissionUse, permHours, hoursLabel } from '../lib/engine.js';
+import { num, timeLabel, periodLabel } from '../lib/format.js';
 import { toast } from '../components/ui.jsx';
 import { go } from '../lib/nav.js';
 
@@ -14,14 +14,19 @@ export default function NewRequest({ me, ctx, reload, isHr, param }) {
   const [type, setType] = useState('annual');
   const [start, setStart] = useState(ctx.today);
   const [end, setEnd] = useState(ctx.today);
-  const [at, setAt] = useState('15:00');
-  const [minutes, setMinutes] = useState(60);
+  const [hrs, setHrs] = useState(1);
   const [half, setHalf] = useState('second');
   const [reason, setReason] = useState('');
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
   const isPerm = type === 'late' || type === 'early';
   const rules = mergeRules(ctx.settings.rules);
+  // الإذن بالساعة الكاملة، وميعاده بيتحسب من مواعيد الموظف
+  const maxHours = Math.max(1, permHours(rules.permission.max_minutes));
+  const minutes = hrs * 60;
+  const use = useMemo(() => { if (!isPerm || !start) return null; try { return permissionUse(engineInput(ctx, emp, start, start), start, null, true); } catch { return null; } }, [ctx, emp, start, isPerm]);
+  const over = use ? Math.max(0, hrs - use.left) : 0;
+  const atMin = useMemo(() => { if (!isPerm || !start) return null; const s = scheduleOf(ctx, emp, start); return type === 'late' ? s.start + minutes : s.end - minutes; }, [ctx, emp, start, type, minutes, isPerm]);
   const isHalf = type === 'half';
   const endDate = isPerm || isHalf ? start : end;
 
@@ -36,7 +41,7 @@ export default function NewRequest({ me, ctx, reload, isHr, param }) {
 
   async function submit() {
     if (endDate < start) return toast('تاريخ النهاية قبل البداية');
-    if (isPerm && +minutes > rules.permission.max_minutes) return toast(`أقصى مدة للإذن ${rules.permission.max_minutes} دقيقة`);
+    if (isPerm && over && !isHr) return toast(use.left ? `فاضلك ${hoursLabel(use.left)} بس في الشهر ده` : 'ساعات الأذونات بتاعتك في الشهر ده خلصت');
     setBusy(true);
     try {
       let attachment_url = null;
@@ -48,7 +53,7 @@ export default function NewRequest({ me, ctx, reload, isHr, param }) {
         attachment_url = path;
       }
       const row = { employee_id: emp.id, type, start_date: start, end_date: endDate, reason, attachment_url,
-        at_time: isPerm ? at : null, minutes: isPerm ? +minutes : null, ...(isHalf ? { half } : {}) };
+        at_time: isPerm && atMin != null ? `${String(Math.floor(atMin / 60) % 24).padStart(2, '0')}:${String(atMin % 60).padStart(2, '0')}` : null, minutes: isPerm ? +minutes : null, ...(isHalf ? { half } : {}) };
       const { error } = await supabase.from('hr_requests').insert(row);
       if (error) throw error;
       toast('الطلب اتبعت'); kickPush(true);
@@ -65,11 +70,12 @@ export default function NewRequest({ me, ctx, reload, isHr, param }) {
         <h3>نوع الطلب</h3>
         <div className="pills">{TYPES.map((t) => <button key={t} className={`pill ${type === t ? 'on' : ''}`} onClick={() => setType(t)}>{REQUEST_LABELS[t]}</button>)}</div>
         {isPerm ? (
-          <div className="grid2">
-            <label className="f">اليوم<input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></label>
-            <label className="f">{type === 'late' ? 'هاجي الساعة' : 'همشي الساعة'}<input type="time" value={at} onChange={(e) => setAt(e.target.value)} /></label>
-            <label className="f">المدة بالدقايق<input type="number" min="15" step="15" max={rules.permission.max_minutes} value={minutes} onChange={(e) => setMinutes(e.target.value)} /></label>
-          </div>
+          <>
+            <label className="f" style={{ maxWidth: 260 }}>اليوم<input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></label>
+            <div className="pills">{Array.from({ length: maxHours }, (_, i) => i + 1).map((h) => <button key={h} className={`pill ${hrs === h ? 'on' : ''}`} onClick={() => setHrs(h)}>{hoursLabel(h)}</button>)}</div>
+            {atMin != null && <div>{type === 'late' ? 'هتيجي' : 'هتمشي'} الساعة <b>{timeLabel(atMin)}</b></div>}
+            <div className="muted small">الإذن بالساعة الكاملة: لو زاد 5 دقايق عن الساعة بيتحسب ساعتين.</div>
+          </>
         ) : isHalf ? (
           <>
             <label className="f" style={{ maxWidth: 260 }}>اليوم<input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></label>
@@ -89,7 +95,14 @@ export default function NewRequest({ me, ctx, reload, isHr, param }) {
         <label className="f">مرفق (تقرير طبي مثلاً)<input type="file" accept="image/*,.pdf" onChange={(e) => setFile(e.target.files[0] || null)} /></label>
       </div>
 
-      {impact && (
+      {isPerm && use && (
+        <div className="impact">
+          <div className="kv"><span>أذونات {periodLabel(use.key)}</span><span className="bold">اتاخد أو اتطلب {num(use.used)} من {num(use.limit)} ساعات</span></div>
+          <div className="kv"><span>{over ? 'الفاضل دلوقتي' : 'هيفضل بعد الإذن ده'}</span><span className={`bold ${over ? 'red' : 'green'}`}>{(over ? use.left : use.left - hrs) || 'صفر'}{(over ? use.left : use.left - hrs) ? ' ساعة' : ''}</span></div>
+          {over > 0 && <div className="small red">{isHr ? `زيادة ${hoursLabel(over)}: خصم ${num(over * rules.permission.over_limit_days)} يوم لو اتوافق عليه من غير استثناء.` : 'الساعات الفاضلة مش مكفية الطلب ده.'}</div>}
+        </div>
+      )}
+      {impact && !isPerm && (
         <div className="impact">
           <div className="bold" style={{ color: '#6B4300', fontSize: 14 }}>أثر الطلب لو اتوافق عليه</div>
           {!isPerm && !isHalf && <div className="kv"><span>المدة</span><span className="bold">{leaveDays} يوم ({impact.workDays} يوم شغل)</span></div>}
@@ -101,7 +114,7 @@ export default function NewRequest({ me, ctx, reload, isHr, param }) {
         </div>
       )}
 
-      <button className="btn primary block" style={{ minHeight: 52, fontSize: 16 }} disabled={busy} onClick={submit}>{busy ? 'بيتبعت…' : 'ابعت الطلب للمدير'}</button>
+      <button className="btn primary block" style={{ minHeight: 52, fontSize: 16 }} disabled={busy || (isPerm && over > 0 && !isHr)} onClick={submit}>{busy ? 'بيتبعت…' : 'ابعت الطلب للمدير'}</button>
     </div>
   );
 }

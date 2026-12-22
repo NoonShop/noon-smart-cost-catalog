@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { kickPush } from '../../lib/app.js';
 import { supabase, audit } from '../lib/supabase.js';
 import { engineInput } from '../lib/data.js';
-import { periodFor, requestImpact } from '../lib/engine.js';
+import { periodFor, requestImpact, permissionUse, permHours, hoursLabel, mergeRules } from '../lib/engine.js';
 import { num } from '../lib/format.js';
 import { reqTitle, reqWhen, toast, ReqStatus } from './ui.jsx';
 
@@ -11,6 +11,12 @@ export function impactText(ctx, emp, r) {
     const period = periodFor(ctx.today, ctx.settings.payroll_start_day);
     const input = engineInput(ctx, emp, period.from, period.to);
     input.requests = input.requests.filter((x) => x.id !== r.id);
+    if (['late', 'early'].includes(r.type)) {
+      const u = permissionUse(input, r.start_date, r.id); const h = permHours(r.minutes || 60);
+      const rule = mergeRules(ctx.settings.rules).permission; const over = Math.min(h, Math.max(0, h - u.left, h - permHours(rule.max_minutes)));
+      return over ? { text: `${hoursLabel(h)}، وفاضله ${u.left ? hoursLabel(u.left) : 'صفر'} بس من ${u.limit}: خصم ${num(over * rule.over_limit_days)} يوم`, bad: true }
+        : { text: `${hoursLabel(h)} من أذوناته، ويفضله ${u.left - h ? hoursLabel(u.left - h) : 'صفر'} من ${u.limit}`, bad: false };
+    }
     const i = requestImpact(input, r);
     const parts = [];
     if (i.balance) parts.push(`${num(i.balance)} من الرصيد`);

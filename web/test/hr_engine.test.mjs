@@ -61,15 +61,15 @@ test('late tiers and grace', () => {
   assert.equal(d2.deductDays, 0.25);
 });
 
-test('approved late permission excuses; 3rd permission costs quarter day', () => {
+test('approved late permission excuses; 90 minutes = 2 hours; each hour over the 4 costs quarter day', () => {
   const dates = ['2026-12-01', '2026-12-02', '2026-12-05'];
   const ps = full('2026-01-01', per.to, dates);
   const reqs = [];
   for (const d of dates) { ps.push(P(d, '10:30'), P(d, '17:00')); reqs.push({ type: 'late', status: 'approved', start_date: d, end_date: d, minutes: 120 }); }
   const days = computeDays({ ...base, punches: ps, requests: reqs });
   const s = summarize(days, emp, settings);
-  assert.equal(s.totals.permissions, 3);
-  assert.equal(s.money.late, 50);
+  assert.equal(s.totals.permissions, 3); assert.equal(s.totals.permHours, 6);
+  assert.equal(s.money.late, 100);
 });
 
 test('annual leave counts in monthly allowance', () => {
@@ -344,4 +344,26 @@ test('last year\'s balance: carried into the new year, or cash at 14 days = a mo
   assert.equal(ab({ ...base, from: '2026-01-01', to: '2026-12-31' }).remaining, 16);
   assert.equal(leaveCash(E, ST, 14), 6000); assert.equal(leaveCash(E, ST, 7), 1400);
   assert.equal(leaveCash(E, ST, 13), 2600); assert.equal(leaveCash(E, ST, 21), 7400); assert.equal(leaveCash(E, ST, 0), 0);
+});
+
+// ---------- الأذونات: 4 ساعات في الشهر، بالساعة الكاملة ----------
+import { permissionUse, permHours } from '../src/hr/lib/engine.js';
+test('permissions are whole hours: 5 minutes = 1, an hour and 5 minutes = 2', () => {
+  assert.deepEqual([0, 5, 60, 65, 120, 121].map(permHours), [0, 1, 1, 2, 2, 3]);
+  const q = (type, d, minutes, x = {}) => ({ id: d + type, type, status: 'approved', start_date: d, end_date: d, minutes, ...x });
+  const requests = [q('late', '2026-12-02', 60), q('early', '2026-12-03', 60), q('late', '2026-12-05', 60), q('early', '2026-12-06', 120)];
+  const ds = run({ requests, punches: pp('2026-12-02T09:05', '2026-12-02T17:00', '2026-12-03T09:00', '2026-12-03T15:55', '2026-12-05T09:00', '2026-12-05T17:00', '2026-12-06T09:00', '2026-12-06T14:50') });
+  const h = (d) => [on(ds, d).permHours, on(ds, d).permissionDays, on(ds, d).deductDays];
+  assert.deepEqual(h('2026-12-02'), [1, 0, 0]);
+  assert.deepEqual(h('2026-12-03'), [2, 0, 0]);
+  assert.deepEqual(h('2026-12-05'), [0, 0, 0]);            // جه في ميعاده: مااستخدمش الإذن
+  assert.deepEqual(h('2026-12-06'), [3, 0.5, 0]);          // 3 + 3 = 6: ساعتين زيادة عن الـ 4
+});
+test('hours left: used, approved ahead, and pending', () => {
+  const requests = [{ id: 1, type: 'late', status: 'approved', start_date: '2026-12-02', end_date: '2026-12-02', minutes: 60 },
+    { id: 2, type: 'early', status: 'approved', start_date: '2026-12-22', end_date: '2026-12-22', minutes: 60 },
+    { id: 3, type: 'early', status: 'pending', start_date: '2026-12-23', end_date: '2026-12-23', minutes: 60 },
+    { id: 4, type: 'early', status: 'approved', start_date: '2026-12-28', end_date: '2026-12-28', minutes: 60 }];
+  const input = { emp: E, shift: S9, shifts: [S9], settings: ST, today: '2026-12-20', nowMin: 600, requests, exceptions: [], holidays: [], firstPunch: '2026-12-01', punches: pp('2026-12-02T09:30', '2026-12-02T17:00') };
+  assert.deepEqual([permissionUse(input, '2026-12-21').left, permissionUse(input, '2026-12-21', null, true).left, permissionUse(input, '2026-12-28').left, permissionUse(input, '2026-12-21', 2).left], [2, 1, 3, 3]);
 });

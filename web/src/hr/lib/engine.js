@@ -5,7 +5,8 @@ export const DEFAULT_RULES = {
   absence: { allowance_per_month: 2, beyond_deduct_days: 1, beyond_penalty_days: 1, leave_counts_in_allowance: true },
   late: { tiers: [{ up_to: 60, days: 0.25 }, { up_to: 120, days: 0.5 }, { up_to: 100000, days: 1 }], warning_at: 5 },
   early: { tiers: [{ up_to: 60, days: 0.25 }, { up_to: 120, days: 0.5 }, { up_to: 100000, days: 1 }] },
-  permission: { per_month: 2, max_minutes: 120, over_limit_days: 0.25 },
+  // الأذونات (تأخير أو انصراف بدري) بالساعة الكاملة: 5 دقايق = ساعة، وساعة و5 دقايق = ساعتين. over_limit_days = خصم كل ساعة زيادة
+  permission: { hours_per_month: 4, max_minutes: 120, over_limit_days: 0.25 },
   missing_punch_days: 0,
   annual: { default_days: 21, min_notice_days: 0, carry_over_max: null, cash_month_days: 14 },   // الترحيل: null = من غير حد؛ الفلوس: كل كام يوم رصيد = شهر مرتب (والأقل باليوم)
   sick_deducts: false,
@@ -177,7 +178,7 @@ export function computeDays(input) {
     const pk = periodFor(d, startDay).key;
     const sch = schOn(d);
     const day = { date: d, period: pk, status: 'present', in: null, out: null, lateMin: 0, earlyMin: 0,
-      deductDays: 0, penaltyDays: 0, balanceDays: 0, permissionDays: 0, flags: [], note: '', exception: exOn.get(d) || null };
+      deductDays: 0, penaltyDays: 0, balanceDays: 0, permissionDays: 0, permHours: 0, flags: [], note: '', exception: exOn.get(d) || null };
     const isWork = sch.work_days.includes(weekday(d));
     const holiday = holidayOn.get(d);
     const pts = byDay.get(d) || [];
@@ -259,19 +260,25 @@ export function computeDays(input) {
     const late = day.in != null ? Math.max(0, day.in - startAt) : 0;
     const early = day.out != null ? Math.max(0, endAt - day.out) : 0;
     const latePerms = permsOn(d, 'late'); const earlyPerms = permsOn(d, 'early');
-    const usePerm = (perms, minutes) => {
-      if (!perms.length || minutes <= sch.grace) return minutes;
+    const usePerm = (perms, actual, missing) => {
+      // بصمة الانصراف ناقصة: بنحسب المدة اللي طلبها
+      const minutes = missing && perms.length ? Number(perms[0].minutes || 60) : actual;
+      if (!perms.length || minutes <= 0) return minutes;
       const p = perms[0];
-      const allowed = Math.min(p.minutes || rules.permission.max_minutes, rules.permission.max_minutes);
       if (!p.is_exception) {
-        permUsed[pk] = (permUsed[pk] || 0) + 1;
-        if (permUsed[pk] > rules.permission.per_month) { day.permissionDays += rules.permission.over_limit_days; day.flags.push(`إذن رقم ${permUsed[pk]} في الشهر`); }
+        const h = permHours(minutes);
+        const before = permUsed[pk] || 0; permUsed[pk] = before + h; day.permHours += h;
+        // الزيادة: فوق ساعات الشهر، أو فوق أقصى مدة للإذن الواحد
+        const over = Math.min(h, Math.max(0, before + h - rules.permission.hours_per_month, h - permHours(rules.permission.max_minutes)));
+        day.permissionDays = Math.min(1, day.permissionDays + over * rules.permission.over_limit_days);
+        day.flags.push(`${p.type === 'late' ? 'إذن تأخير' : 'إذن انصراف'} ${hoursLabel(h)}${over ? ` (${hoursLabel(over)} زيادة)` : ''}`);
+        return 0;
       }
       day.flags.push(p.type === 'late' ? 'إذن تأخير' : 'إذن انصراف');
-      return Math.max(0, minutes - allowed);
+      return Math.max(0, minutes - permHours(p.minutes || rules.permission.max_minutes) * 60);
     };
     const lateLeft = usePerm(latePerms, late);
-    const earlyLeft = usePerm(earlyPerms, early);
+    const earlyLeft = usePerm(earlyPerms, early, day.out == null && day.in != null && d !== today && !(sch.nightCut != null && d === addDays(today, -1) && nowMin <= sch.nightCut));
 
     if (lateLeft > sch.grace) {
       day.lateMin = lateLeft;
@@ -297,6 +304,26 @@ export function computeDays(input) {
     out.push(day);
   }
   return out.filter((x) => x.date >= from);
+}
+
+// الإذن بالساعة الكاملة: أي جزء من ساعة = ساعة
+export const permHours = (min) => Math.ceil(Number(min || 0) / 60);
+export const hoursLabel = (h) => (h === 1 ? 'ساعة' : h === 2 ? 'ساعتين' : h >= 3 && h <= 10 ? `${h} ساعات` : `${h} ساعة`);
+// ساعات الأذونات في شهر المرتب اللي فيه اليوم ده: اللي اتاخد فعلاً + المتوافق عليه ولسه ماجاش
+// withPending: واللي لسه مستني الموافقة كمان (وهو بيقدّم طلب جديد)
+export function permissionUse(input, date, skipId = null, withPending = false) {
+  const rules = mergeRules(input.settings.rules);
+  const p = periodFor(date, input.settings.payroll_start_day);
+  const today = input.today || cairoToday();
+  const requests = (input.requests || []).filter((r) => r.id == null || r.id !== skipId);
+  const done = new Map(computeDays({ ...input, requests, from: p.from, to: p.to }).map((d) => [d.date, d.permHours || 0]));
+  let used = 0; for (const h of done.values()) used += h;
+  for (const r of requests) {
+    if (r.is_exception || !['late', 'early'].includes(r.type) || r.start_date < p.from || r.start_date > p.to) continue;
+    if (r.status === 'approved' ? r.start_date >= today && !done.get(r.start_date) : withPending && r.status === 'pending') used += permHours(r.minutes || 60);
+  }
+  const limit = Number(rules.permission.hours_per_month);
+  return { limit, used, left: Math.max(0, limit - used), key: p.key };
 }
 
 function applyException(day, ex, rest) {
@@ -347,7 +374,7 @@ export function summarize(days, emp, settings, adjustments = [], extras = {}) {
     : payType === 'hourly' ? Number(emp.hourly_rate || 0) * (schedMin / 60)
     : Number(emp.base_salary || 0) / divisor;
   const hourRate = payType === 'hourly' ? Number(emp.hourly_rate || 0) : rate / (schedMin / 60);
-  const t = { present: 0, absent: 0, leave: 0, sick: 0, late: 0, early: 0, missing: 0, permissions: 0,
+  const t = { present: 0, absent: 0, leave: 0, sick: 0, late: 0, early: 0, missing: 0, permissions: 0, permHours: 0,
     absenceDeductDays: 0, lateDeductDays: 0, otherDeductDays: 0, penaltyDays: 0, balanceDays: 0, exceptions: 0,
     paidDays: 0, workedMin: 0, otMin: 0 };
   const ot = rules.overtime || {};
@@ -361,6 +388,7 @@ export function summarize(days, emp, settings, adjustments = [], extras = {}) {
     if (d.earlyMin) t.early++;
     if (d.flags.includes('بصمة ناقصة')) t.missing++;
     if (d.flags.some((f) => f.startsWith('إذن'))) t.permissions++;
+    t.permHours += d.permHours || 0;
     if (d.exception) t.exceptions++;
     if (['absent', 'leave', 'unpaid', 'before_hire', 'after_end'].includes(d.status)) t.absenceDeductDays += d.deductDays;
     else if (d.status === 'present') t.lateDeductDays += d.deductDays;
