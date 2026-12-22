@@ -107,7 +107,7 @@ with sync_playwright() as pw:
     p.wait_for_selector(".bell-btn .bell-n", state="detached")
     p.click(".bell-panel button:has-text('إعدادات الإشعارات')")
     p.wait_for_selector(".notify-table")
-    assert p.locator(".notify-group").count() == 3 and p.locator(".notify-table tbody tr").count() == 19
+    assert p.locator(".notify-group").count() == 3 and p.locator(".notify-table tbody tr").count() == 20
     p.select_option(".notify-table tr:has-text('بنود جديدة اتبعتتلك') select", "instant"); wait_text(p, ".alert-ok", "فوري")
     assert p.locator(".notify-table tr:has-text('مزامنة نون أو Odoo') input[aria-label^='تشغيل']").is_disabled(), "locked can't be off"
     row = p.locator(".notify-table tr:has-text('منتج بيبيع وبقى بيخسر')")

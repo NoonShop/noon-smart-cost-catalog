@@ -1413,6 +1413,7 @@ const NOTIFY_SEED = [
   ['biz_buybox', 'منتج من الأعلى مبيعًا خسر الـ Buy Box', 'manager', 'instant', true, false, { top: 50 }],
   ['biz_losing', 'منتج بيبيع وبقى بيخسر', 'manager', 'instant', true, false, { top: 50 }], ['sync_failed', 'مزامنة نون أو Odoo وقفت', 'manager', 'instant', true, true, { hours: 30 }],
   ['weekly_team', 'تقرير الفريق الأسبوعي', 'manager', 'weekly', true, false, {}],
+  ['monitor_daily', 'ملخص متابعة الأجهزة الصبح (امبارح)', 'manager', 'digest', true, false, {}],
 ]
 const notifyTypes = NOTIFY_SEED.map(([code, label, audience, timing, email, locked, params], i) => ({ code, label, audience, timing, email, active: true, locked, params, sort: i }))
 const mutes = new Set()
@@ -1446,7 +1447,7 @@ export const notifySettings = () => delay({ types: notifyTypes.map((t) => ({ ...
 export const notifyTypeSave = (code, { timing = null, email = null, active = null, params = null }) => {
   if (!notifyManager()) return fail('مش معاك صلاحية')
   const t = typeOf(code)
-  const allowed = code === 'weekly_team' ? ['weekly'] : ['queue_stale', 'review_stale'].includes(code) ? ['twice', 'page'] : ['instant', 'digest', 'page']
+  const allowed = ['weekly_team', 'monitor_weekly'].includes(code) ? ['weekly'] : code === 'monitor_daily' ? ['digest'] : ['queue_stale', 'review_stale'].includes(code) ? ['twice', 'page'] : ['instant', 'digest', 'page']
   if (timing && !allowed.includes(timing)) return fail('التوقيت ده مش متاح للإشعار ده')
   if (t.locked && active === false) return fail('الإشعار ده مايتقفلش')
   if (params) for (const [k, v] of Object.entries(params)) if (!(k in t.params) || !/^[0-9]+$/.test(String(v))) return fail(`القيمة «${k}» لازم تكون رقم صحيح`)
