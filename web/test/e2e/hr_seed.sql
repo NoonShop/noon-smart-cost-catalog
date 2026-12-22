@@ -4,7 +4,7 @@
 -- Last payroll period (28 → 27), salary 6000, 30-day divisor (a day = 200):
 --   أحمد  : every work day punched                     → net 6000
 --   بسمة  : 3 work days missing → 2 from balance, 3rd = 1 day deduction + 1 day penalty → net 5600
---   منى   : one day in at 10:30 (90 min late: the 60–120 tier = ½ day = 100)          → net 5900
+--   منى   : one day in at 10:30 (90 min late); the pay uses 2 of her 4 unused permission hours to waive it → net 6000
 --   كريم  : never punched → «مش على البصمة», no deduction                              → net 6000
 --   هاني  : punched on the first work day, then stopped (left, inactive) → deductions > salary → net 0, not negative
 --   the admin: an account without a fingerprint                                      → net 0 (salary 0), no absence

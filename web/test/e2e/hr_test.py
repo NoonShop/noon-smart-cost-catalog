@@ -82,7 +82,7 @@ with sync_playwright() as pw:
     open_hr(hr, "payroll")
     hr.click("button[aria-label='الفترة اللي قبلها']"); hr.wait_for_timeout(500)
     expect = {"أحمد": ("6,000", "—", "—", "—"), "بسمة": ("5,600", "200", "—", "200"),
-              "منى": ("5,900", "—", "100", "—"), "كريم": ("6,000", "—", "—", "—")}
+              "منى": ("6,000", "—", "—", "—"), "كريم": ("6,000", "—", "—", "—")}
     for name, (net, absence, late, pen) in expect.items():
         c = row_cells(hr, name)
         got = (c.get("الصافي"), c.get("خصم غياب", "").lstrip("-"), c.get("خصم تأخير وانصراف", "").lstrip("-"), c.get("جزاءات", "").lstrip("-"))
@@ -180,7 +180,7 @@ with sync_playwright() as pw:
     check("permission: one hour is the least, leaves at 4", "ساعة" in body and "4:00 م" in body and "2 من 4" in body, body); shot(emp, "perm")
     sql(f"update public.hr_requests set minutes = 240 where type = 'early'"); open_hr(emp, "request"); emp.click("button.pill:has-text('إذن انصراف بدري')")
     emp.locator("label.f:has-text('اليوم') input").fill(day0.isoformat()); emp.wait_for_timeout(300)
-    check("permission: nothing left, cannot send", emp.locator("button:has-text('ابعت الطلب للمدير')").is_disabled(), emp.locator(".form-page").inner_text())
+    check("permission: nothing left, warned but can still ask", "زيادة هتتحسب انصراف بدري" in emp.locator(".form-page").inner_text() and emp.locator("button:has-text('ابعت الطلب للمدير')").is_enabled(), emp.locator(".form-page").inner_text())
     sql("delete from public.hr_requests where type = 'early'")
 
     open_hr(hr, "rules")

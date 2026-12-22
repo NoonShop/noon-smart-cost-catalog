@@ -91,9 +91,11 @@ export function salaryAt(ctx, emp, date) {
   return rows.length ? Number(rows[rows.length - 1].base_salary) : Number(emp.base_salary || 0);
 }
 
-export function employeePeriod(ctx, emp, period) {
+// settle = true: المرتبات بتشيل الخصومات بالأذونات الفاضلة حتى لو اتعملت قبل آخر يوم
+export function employeePeriod(ctx, emp, period, settle) {
   const e = { ...emp, base_salary: salaryAt(ctx, emp, period.to) };
   const input = engineInput(ctx, e, period.from, period.to);
+  if (settle != null) input.settle = settle;
   const days = computeDays(input);
   const adj = ctx.adjustments.filter((a) => a.employee_id === emp.id && a.period_key === period.key);
   const sum = summarize(days, e, ctx.settings, adj, { periodKey: period.key, loans: ctx.loans });

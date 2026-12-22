@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { kickPush } from '../../lib/app.js';
 import { supabase } from '../lib/supabase.js';
 import { engineInput, scheduleOf } from '../lib/data.js';
-import { periodFor, requestImpact, REQUEST_LABELS, mergeRules, daysBetween, permissionUse, permHours, hoursLabel } from '../lib/engine.js';
+import { periodFor, requestImpact, REQUEST_LABELS, mergeRules, daysBetween, permissionUse, permHours, hoursLabel, tierDays } from '../lib/engine.js';
 import { num, timeLabel, periodLabel } from '../lib/format.js';
 import { toast } from '../components/ui.jsx';
 import { go } from '../lib/nav.js';
@@ -41,7 +41,6 @@ export default function NewRequest({ me, ctx, reload, isHr, param }) {
 
   async function submit() {
     if (endDate < start) return toast('تاريخ النهاية قبل البداية');
-    if (isPerm && over && !isHr) return toast(use.left ? `فاضلك ${hoursLabel(use.left)} بس في الشهر ده` : 'ساعات الأذونات بتاعتك في الشهر ده خلصت');
     setBusy(true);
     try {
       let attachment_url = null;
@@ -74,7 +73,7 @@ export default function NewRequest({ me, ctx, reload, isHr, param }) {
             <label className="f" style={{ maxWidth: 260 }}>اليوم<input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></label>
             <div className="pills">{Array.from({ length: maxHours }, (_, i) => i + 1).map((h) => <button key={h} className={`pill ${hrs === h ? 'on' : ''}`} onClick={() => setHrs(h)}>{hoursLabel(h)}</button>)}</div>
             {atMin != null && <div>{type === 'late' ? 'هتيجي' : 'هتمشي'} الساعة <b>{timeLabel(atMin)}</b></div>}
-            <div className="muted small">الإذن بالساعة الكاملة: لو زاد 5 دقايق عن الساعة بيتحسب ساعتين.</div>
+            <div className="muted small">الإذن بالساعة الكاملة: لو زاد 5 دقايق عن الساعة بيتحسب ساعتين.{type === 'early' && rules.flex.enabled ? ' الميعاد ده لو حضرت في ميعادك؛ لو جيت بدري هتمشي أبدر بنفس الوقت.' : ''}</div>
           </>
         ) : isHalf ? (
           <>
@@ -99,7 +98,7 @@ export default function NewRequest({ me, ctx, reload, isHr, param }) {
         <div className="impact">
           <div className="kv"><span>أذونات {periodLabel(use.key)}</span><span className="bold">اتاخد أو اتطلب {num(use.used)} من {num(use.limit)} ساعات</span></div>
           <div className="kv"><span>{over ? 'الفاضل دلوقتي' : 'هيفضل بعد الإذن ده'}</span><span className={`bold ${over ? 'red' : 'green'}`}>{(over ? use.left : use.left - hrs) || 'صفر'}{(over ? use.left : use.left - hrs) ? ' ساعة' : ''}</span></div>
-          {over > 0 && <div className="small red">{isHr ? `زيادة ${hoursLabel(over)}: خصم ${num(over * rules.permission.over_limit_days)} يوم لو اتوافق عليه من غير استثناء.` : 'الساعات الفاضلة مش مكفية الطلب ده.'}</div>}
+          {over > 0 && <div className="small red">الساعات الفاضلة مش مكفية: {hoursLabel(over)} زيادة هتتحسب {type === 'late' ? 'تأخير' : 'انصراف بدري'} عادي (خصم {num(tierDays(rules[type].tiers, over * 60))} يوم).</div>}
         </div>
       )}
       {impact && !isPerm && (
@@ -114,7 +113,7 @@ export default function NewRequest({ me, ctx, reload, isHr, param }) {
         </div>
       )}
 
-      <button className="btn primary block" style={{ minHeight: 52, fontSize: 16 }} disabled={busy || (isPerm && over > 0 && !isHr)} onClick={submit}>{busy ? 'بيتبعت…' : 'ابعت الطلب للمدير'}</button>
+      <button className="btn primary block" style={{ minHeight: 52, fontSize: 16 }} disabled={busy} onClick={submit}>{busy ? 'بيتبعت…' : 'ابعت الطلب للمدير'}</button>
     </div>
   );
 }

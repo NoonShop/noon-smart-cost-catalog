@@ -110,9 +110,12 @@ do $$ declare n text; begin
   -- leaves and half days are respected; the check-out reminder
   update public.hr_devices set last_seen = '2026-11-02 17:31+02';
   perform app_private.hr_attendance_scan('2026-11-02 17:31+02');
+  assert not exists (select 1 from public.notifications where code = 'hr_punch_out'), 'he came 40 minutes late: his time is 17:40';
+  update public.hr_devices set last_seen = '2026-11-02 18:11+02';
+  perform app_private.hr_attendance_scan('2026-11-02 18:11+02');
   assert (select count(*) from public.notifications where code = 'hr_punch_out') = 1, 'forgot to check out';
-  insert into public.hr_punches (device_sn, device_user_id, punched_at) values ('AAA', '2', '2026-11-02 17:35');
-  perform app_private.hr_attendance_scan('2026-11-02 17:40+02');
+  insert into public.hr_punches (device_sn, device_user_id, punched_at) values ('AAA', '2', '2026-11-02 18:12');
+  perform app_private.hr_attendance_scan('2026-11-02 18:15+02');
   assert not exists (select 1 from public.notifications where code = 'hr_punch_out' and resolved_at is null), 'cleared';
 end $$;
 delete from public.notifications;

@@ -55,21 +55,21 @@ test('exception waives the 3rd absence', () => {
 test('late tiers and grace', () => {
   const ps = full('2026-01-01', per.to, ['2026-12-01', '2026-12-02']);
   ps.push(P('2026-12-01', '09:10'), P('2026-12-01', '17:00'), P('2026-12-02', '09:40'), P('2026-12-02', '17:00'));
-  const days = computeDays({ ...base, punches: ps });
+  const days = computeDays({ ...base, settle: false, punches: ps });
   const d1 = days.find((d) => d.date === '2026-12-01'); const d2 = days.find((d) => d.date === '2026-12-02');
   assert.equal(d1.deductDays, 0);
-  assert.equal(d2.deductDays, 0.25);
+  assert.equal(d2.deductDays, 0.5);   // اتأخر 40 دقيقة (ربع) ومشي من غير ما يكمّلهم (ربع)
 });
 
-test('approved late permission excuses; 90 minutes = 2 hours; each hour over the 4 costs quarter day', () => {
+test('approved late permission excuses; 90 minutes = 2 hours; over the 4 hours it is ordinary lateness', () => {
   const dates = ['2026-12-01', '2026-12-02', '2026-12-05'];
   const ps = full('2026-01-01', per.to, dates);
   const reqs = [];
   for (const d of dates) { ps.push(P(d, '10:30'), P(d, '17:00')); reqs.push({ type: 'late', status: 'approved', start_date: d, end_date: d, minutes: 120 }); }
   const days = computeDays({ ...base, punches: ps, requests: reqs });
   const s = summarize(days, emp, settings);
-  assert.equal(s.totals.permissions, 3); assert.equal(s.totals.permHours, 6);
-  assert.equal(s.money.late, 100);
+  assert.equal(s.totals.permissions, 2); assert.equal(s.totals.permHours, 4);
+  assert.equal(s.money.late, 200);    // التالت من غير ساعات: نص يوم تأخير، ونص عشان ماكمّلش ساعاته
 });
 
 test('annual leave counts in monthly allowance', () => {
@@ -307,7 +307,7 @@ test('a punch after midnight up to the limit closes the day before; after the li
 test('a shift that ends the next day', () => {
   const d = on(run({ shift: N8, punches: pp('2026-12-01T20:05', '2026-12-02T04:10') }), '2026-12-01');
   assert.deepEqual([d.in, d.out, d.schedMin, d.earlyMin, d.deductDays], [1205, 1690, 480, 0, 0]);
-  assert.equal(on(run({ shift: N8, punches: pp('2026-12-01T20:05', '2026-12-02T01:00') }), '2026-12-01').earlyMin, 180);
+  assert.equal(on(run({ shift: N8, punches: pp('2026-12-01T20:05', '2026-12-02T01:00') }), '2026-12-01').earlyMin, 185);   // حضر 8:05 فانصرافه 4:05
 });
 test('a dated shift leaves the other days alone, and rotation works', () => {
   const assignments = [{ from_date: '2026-12-01', to_date: '2026-12-03', shift_id: 'e', created_at: '1' }];
@@ -357,7 +357,7 @@ test('permissions are whole hours: 5 minutes = 1, an hour and 5 minutes = 2', ()
   assert.deepEqual(h('2026-12-02'), [1, 0, 0]);
   assert.deepEqual(h('2026-12-03'), [2, 0, 0]);
   assert.deepEqual(h('2026-12-05'), [0, 0, 0]);            // جه في ميعاده: مااستخدمش الإذن
-  assert.deepEqual(h('2026-12-06'), [3, 0.5, 0]);          // 3 + 3 = 6: ساعتين زيادة عن الـ 4
+  assert.deepEqual(h('2026-12-06'), [1, 0, 0.5]);          // فاضل ساعة من الـ 4: الـ 70 دقيقة الباقية انصراف بدري عادي
 });
 test('hours left: used, approved ahead, and pending', () => {
   const requests = [{ id: 1, type: 'late', status: 'approved', start_date: '2026-12-02', end_date: '2026-12-02', minutes: 60 },
@@ -366,4 +366,54 @@ test('hours left: used, approved ahead, and pending', () => {
     { id: 4, type: 'early', status: 'approved', start_date: '2026-12-28', end_date: '2026-12-28', minutes: 60 }];
   const input = { emp: E, shift: S9, shifts: [S9], settings: ST, today: '2026-12-20', nowMin: 600, requests, exceptions: [], holidays: [], firstPunch: '2026-12-01', punches: pp('2026-12-02T09:30', '2026-12-02T17:00') };
   assert.deepEqual([permissionUse(input, '2026-12-21').left, permissionUse(input, '2026-12-21', null, true).left, permissionUse(input, '2026-12-28').left, permissionUse(input, '2026-12-21', 2).left], [2, 1, 3, 3]);
+});
+
+// ---------- الانصراف من وقت الحضور، والأذونات الفاضلة آخر الشهر ----------
+const T10 = { id: 't', start_time: '10:00:00', end_time: '19:00:00', grace_minutes: 15, work_days: [0, 1, 2, 3, 4, 6] };
+const r10 = (o) => run({ shift: T10, shifts: [T10], settle: false, ...o });
+const D = (d, a, b) => pp(`2026-12-${d}T${a}`, `2026-12-${d}T${b}`);
+test('nine hours from the arrival: early in, early out; lateness still by the shift', () => {
+  const ds = r10({ punches: [...D('01', '09:00', '18:00'), ...D('02', '09:00', '17:55'), ...D('03', '09:00', '17:30'), ...D('05', '10:10', '19:00'), ...D('06', '11:00', '19:00'), ...D('07', '11:00', '20:00')] });
+  const g = (d) => { const x = on(ds, `2026-12-${d}`); return [x.lateMin, x.earlyMin, x.deductDays]; };
+  assert.deepEqual(g('01'), [0, 0, 0]);
+  assert.deepEqual(g('02'), [0, 0, 0]);          // 5 دقايق: سماح
+  assert.deepEqual(g('03'), [0, 30, 0.25]);
+  assert.deepEqual(g('05'), [10, 0, 0]);
+  assert.deepEqual(g('06'), [60, 60, 0.5]);      // اتأخر ساعة ومشي في ميعاد الوردية: ناقصه ساعة كمان
+  assert.deepEqual(g('07'), [60, 0, 0.25]);
+  const soft = r10({ settings: { ...ST, rules: { flex: { late_makes_up: false } } }, punches: D('06', '11:00', '19:00') });
+  assert.equal(on(soft, '2026-12-06').deductDays, 0.25);
+  const off = r10({ settings: { ...ST, rules: { flex: { enabled: false } } }, punches: D('01', '09:00', '18:00') });
+  assert.equal(on(off, '2026-12-01').earlyMin, 60);
+});
+test('a late permission is not worked back; a half day follows the arrival too', () => {
+  const requests = [{ type: 'late', status: 'approved', start_date: '2026-12-01', end_date: '2026-12-01', minutes: 60 }, { type: 'half', half: 'second', status: 'approved', start_date: '2026-12-02', end_date: '2026-12-02' }];
+  const ds = r10({ requests, punches: [...D('01', '11:00', '19:00'), ...D('02', '09:00', '13:30')] });
+  assert.deepEqual([on(ds, '2026-12-01').deductDays, on(ds, '2026-12-01').earlyMin, on(ds, '2026-12-01').permHours], [0, 0, 1]);
+  assert.deepEqual([on(ds, '2026-12-02').deductDays, on(ds, '2026-12-02').earlyMin], [0.5, 0]);
+});
+const hourIsDay = { late: { tiers: [{ up_to: 30, days: 0.25 }, { up_to: 100000, days: 1 }] } };
+test('month end: hours left remove the biggest deduction they can cover', () => {
+  const punches = [...D('01', '10:20', '19:20'), ...D('02', '11:00', '20:00'), ...D('03', '10:20', '19:20')];
+  const requests = [{ type: 'early', status: 'approved', start_date: '2026-12-05', end_date: '2026-12-05', minutes: 120 }, { type: 'early', status: 'approved', start_date: '2026-12-06', end_date: '2026-12-06', minutes: 60 }];
+  const o = { punches: [...punches, ...D('05', '10:00', '17:00'), ...D('06', '10:00', '18:00')], requests, settings: { ...ST, rules: hourIsDay } };
+  const ded = (x) => ['01', '02', '03'].map((d) => on(x, `2026-12-${d}`).deductDays);
+  assert.deepEqual(ded(r10(o)), [0.25, 1, 0.25]);
+  assert.deepEqual(ded(r10({ ...o, settle: undefined })), [0.25, 1, 0.25]);      // لسه في نص الشهر
+  const end = r10({ ...o, settle: true });
+  assert.deepEqual(ded(end), [0.25, 0, 0.25]);                                   // ساعة واحدة فاضلة: راحت لليوم الكامل
+  assert.ok(on(end, '2026-12-02').flags.some((f) => f.startsWith('اتشال خصم 1 يوم')));
+  assert.deepEqual(ded(r10({ ...o, settle: undefined, today: '2026-12-27' })), [0.25, 0, 0.25]);   // آخر يوم في الشهر
+  assert.deepEqual(ded(r10({ ...o, requests: [], punches, settle: true })), [0, 0, 0]);            // 4 ساعات فاضلة: التلاتة
+});
+test('month end: more than two hours is not coverable, future permissions keep their hours, waived days cost none', () => {
+  const big = r10({ settle: true, punches: D('01', '12:30', '21:30') });
+  assert.deepEqual([on(big, '2026-12-01').deductDays, on(big, '2026-12-01').permHours], [1, 0]);
+  const requests = [1, 2, 3, 5].map((n) => ({ type: 'early', status: 'approved', start_date: `2026-12-2${n}`, end_date: `2026-12-2${n}`, minutes: 60 }));
+  assert.equal(on(r10({ settle: true, requests, punches: D('01', '10:30', '19:30') }), '2026-12-01').deductDays, 0.25);
+  const ex = r10({ settle: true, exceptions: [{ day: '2026-12-01', waive_deduction: true, reason: 'x' }], punches: D('01', '10:30', '19:30') });
+  assert.equal(on(ex, '2026-12-01').permHours, 0);
+  // اتأخر ساعة ومشي في ميعاد الوردية: إذن ساعة واحدة بيشيل الاتنين
+  const both = on(r10({ settle: true, punches: D('01', '11:00', '19:00') }), '2026-12-01');
+  assert.deepEqual([both.deductDays, both.permHours], [0, 1]);
 });

@@ -20,7 +20,7 @@ export default function Payroll({ me, ctx, reload }) {
   React.useEffect(() => { setRun(undefined); supabase.from('hr_payroll_runs').select('*').eq('period_key', key).maybeSingle().then(({ data }) => setRun(data || null)); }, [key]);
 
   const live = useMemo(() => ctx.employees.filter((e) => e.active || ctx.punches.some((p) => punchBelongs(e, p) && p.punched_at >= period.from)).map((e) => {
-    const p = employeePeriod(ctx, e, period);
+    const p = employeePeriod(ctx, e, period, true);
     return { employee_id: e.id, name: e.full_name, code: e.code, ...p.money, statutory_lines: p.statutoryLines, allowance_lines: p.allowanceLines, loan_lines: p.loanLines, absent: p.totals.absent, late_count: p.totals.late, penalty_days: p.totals.penaltyDays };
   }), [ctx, key]);
   const lines = run ? run.data.lines : live;

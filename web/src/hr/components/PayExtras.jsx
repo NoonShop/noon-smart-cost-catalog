@@ -162,7 +162,7 @@ export function SettlementModal({ emp, ctx, me, reload, onClose }) {
     const e = { ...emp, end_date: last };
     const c = { ...ctx, employees: ctx.employees.map((x) => (x.id === emp.id ? e : x)) };
     const period = periodFor(last, ctx.settings.payroll_start_day);
-    const per = employeePeriod(c, e, period);
+    const per = employeePeriod(c, e, period, true);
     const bal = employeeBalance({ ...c, today: last }, e);
     const rate = Number(per.money.rate) || 0;
     const leavePay = bal.remaining * rate;

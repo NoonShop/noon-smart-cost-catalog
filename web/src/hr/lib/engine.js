@@ -5,8 +5,11 @@ export const DEFAULT_RULES = {
   absence: { allowance_per_month: 2, beyond_deduct_days: 1, beyond_penalty_days: 1, leave_counts_in_allowance: true },
   late: { tiers: [{ up_to: 60, days: 0.25 }, { up_to: 120, days: 0.5 }, { up_to: 100000, days: 1 }], warning_at: 5 },
   early: { tiers: [{ up_to: 60, days: 0.25 }, { up_to: 120, days: 0.5 }, { up_to: 100000, days: 1 }] },
-  // الأذونات (تأخير أو انصراف بدري) بالساعة الكاملة: 5 دقايق = ساعة، وساعة و5 دقايق = ساعتين. over_limit_days = خصم كل ساعة زيادة
-  permission: { hours_per_month: 4, max_minutes: 120, over_limit_days: 0.25 },
+  // الأذونات (تأخير أو انصراف بدري) بالساعة الكاملة: 5 دقايق = ساعة، وساعة و5 دقايق = ساعتين.
+  // الزيادة بتتحسب بقاعدة التأخير/الانصراف. واللي مااتستخدمش بيشيل أكبر خصومات تأخير وانصراف آخر الشهر
+  permission: { hours_per_month: 4, max_minutes: 120 },
+  // الانصراف من وقت الحضور: جه بدري يمشي بدري. late_makes_up: اللي اتأخر يكمّل ساعاته بعد ميعاد الوردية
+  flex: { enabled: true, late_makes_up: true },
   missing_punch_days: 0,
   annual: { default_days: 21, min_notice_days: 0, carry_over_max: null, cash_month_days: 14 },   // الترحيل: null = من غير حد؛ الفلوس: كل كام يوم رصيد = شهر مرتب (والأقل باليوم)
   sick_deducts: false,
@@ -111,7 +114,7 @@ export function scheduleOn(ctx, d) {
   return sch;
 }
 
-function tierDays(tiers, minutes) {
+export function tierDays(tiers, minutes) {
   for (const t of tiers) if (minutes <= t.up_to) return t.days;
   return tiers.length ? tiers[tiers.length - 1].days : 0;
 }
@@ -256,54 +259,104 @@ export function computeDays(input) {
     const endAt = half && half.half !== 'first' ? mid : sch.end;
     if (half) { day.flags.push('نص يوم'); day.halfDays = Number(rules.half_day.deduct_days || 0); }
 
-    // حاضر: تأخير وانصراف بدري وأذونات
-    const late = day.in != null ? Math.max(0, day.in - startAt) : 0;
-    const early = day.out != null ? Math.max(0, endAt - day.out) : 0;
-    const latePerms = permsOn(d, 'late'); const earlyPerms = permsOn(d, 'early');
-    const usePerm = (perms, actual, missing) => {
-      // بصمة الانصراف ناقصة: بنحسب المدة اللي طلبها
-      const minutes = missing && perms.length ? Number(perms[0].minutes || 60) : actual;
-      if (!perms.length || minutes <= 0) return minutes;
-      const p = perms[0];
-      if (!p.is_exception) {
-        const h = permHours(minutes);
-        const before = permUsed[pk] || 0; permUsed[pk] = before + h; day.permHours += h;
-        // الزيادة: فوق ساعات الشهر، أو فوق أقصى مدة للإذن الواحد
-        const over = Math.min(h, Math.max(0, before + h - rules.permission.hours_per_month, h - permHours(rules.permission.max_minutes)));
-        day.permissionDays = Math.min(1, day.permissionDays + over * rules.permission.over_limit_days);
-        day.flags.push(`${p.type === 'late' ? 'إذن تأخير' : 'إذن انصراف'} ${hoursLabel(h)}${over ? ` (${hoursLabel(over)} زيادة)` : ''}`);
-        return 0;
-      }
-      day.flags.push(p.type === 'late' ? 'إذن تأخير' : 'إذن انصراف');
-      return Math.max(0, minutes - permHours(p.minutes || rules.permission.max_minutes) * 60);
-    };
-    const lateLeft = usePerm(latePerms, late);
-    const earlyLeft = usePerm(earlyPerms, early, day.out == null && day.in != null && d !== today && !(sch.nightCut != null && d === addDays(today, -1) && nowMin <= sch.nightCut));
-
-    if (lateLeft > sch.grace) {
-      day.lateMin = lateLeft;
-      day.deductDays += tierDays(rules.late.tiers, lateLeft);
-      lateCount[pk] = (lateCount[pk] || 0) + 1;
-      if (rules.late.warning_at && lateCount[pk] >= rules.late.warning_at) day.flags.push(`تأخير رقم ${lateCount[pk]} (إنذار)`);
-    } else if (late > 0) day.lateMin = late, day.flags.push('في السماح');
-
+    // حاضر: التأخير من بداية الوردية، والانصراف من وقت حضوره (chargeDay)
+    const c = { in: day.in, out: day.out, startAt, endAt, grace: sch.grace, half: !!half, rules, covLate: 0, covEarly: 0 };
     // لسه ممكن يبصم انصراف: النهارده، أو امبارح لو ورديته بتعدّي نص الليل ولسه الحد ماجاش
     const open = d === today || (sch.nightCut != null && d === addDays(today, -1) && nowMin <= sch.nightCut);
+    // إذن متوافق عليه: بيغطي بالساعة الكاملة من ساعات الشهر الفاضلة؛ اللي يزيد عنها بيتحسب بقاعدة التأخير/الانصراف العادية
+    const usePerm = (type, actual, missing) => {
+      const p = permsOn(d, type)[0];
+      if (!p) return 0;
+      const name = type === 'late' ? 'إذن تأخير' : 'إذن انصراف';
+      if (p.is_exception) { day.flags.push(name); return permHours(p.minutes || rules.permission.max_minutes) * 60; }
+      const minutes = missing ? Number(p.minutes || 60) : actual;      // بصمة الانصراف ناقصة: المدة اللي طلبها
+      if (minutes <= 0) return 0;
+      const h = permHours(minutes);
+      const cov = Math.min(h, Math.max(0, rules.permission.hours_per_month - (permUsed[pk] || 0)), permHours(rules.permission.max_minutes));
+      permUsed[pk] = (permUsed[pk] || 0) + cov; day.permHours += cov;
+      day.flags.push(cov ? `${name} ${hoursLabel(cov)}${h > cov ? ' (والباقي زيادة)' : ''}` : 'ساعات الأذونات خلصت');
+      return cov * 60;
+    };
+    c.covLate = usePerm('late', chargeDay(c).late, false);
+    c.covEarly = usePerm('early', chargeDay(c).early, day.out == null && day.in != null && !open);
+    c.canLate = !permsOn(d, 'late').length; c.canEarly = !permsOn(d, 'early').length;
+    const r = chargeDay(c);
+    day.dueOut = r.due; day.charge = c;
+
+    if (r.lateLeft > sch.grace) {
+      day.lateMin = r.lateLeft;
+      lateCount[pk] = (lateCount[pk] || 0) + 1;
+      if (rules.late.warning_at && lateCount[pk] >= rules.late.warning_at) day.flags.push(`تأخير رقم ${lateCount[pk]} (إنذار)`);
+    } else if (r.late > 0) day.lateMin = r.late, day.flags.push('في السماح');
     if (day.out == null || day.in == null) {
       if (!open || day.out != null) { day.flags.push('بصمة ناقصة'); day.deductDays += rules.missing_punch_days || 0; }
-    } else if (earlyLeft > sch.grace) {
-      day.earlyMin = earlyLeft;
-      const t = tierDays(rules.early.tiers, earlyLeft);
-      // مشي بعد نص اليوم: نص يوم بالكتير
-      if (!half && rules.half_day.auto && t > rules.half_day.deduct_days && day.out >= mid - sch.grace) { day.deductDays += Number(rules.half_day.deduct_days); day.flags.push('مشي نص اليوم'); }
-      else day.deductDays += t;
+    } else if (r.earlyLeft > sch.grace) {
+      day.earlyMin = r.earlyLeft;
+      if (r.halfAuto) day.flags.push('مشي نص اليوم');
     }
+    day.deductDays += r.days;
     if (day.halfDays) day.deductDays += day.halfDays;
-    if (day.out != null && day.out > sch.end) day.otMin = day.out - sch.end;
+    if (day.out != null && day.out > Math.max(sch.end, r.due ?? 0)) day.otMin = day.out - Math.max(sch.end, r.due ?? 0);
     if (ex) applyException(day, ex, () => {});
     out.push(day);
   }
+  // آخر الشهر: ساعات الأذونات اللي مااستخدمهاش بتشيل خصومات التأخير والانصراف. settle: true = احسبها دلوقتي (المرتبات)، false = لأ
+  const byPeriod = new Map();
+  for (const x of out) { if (!byPeriod.has(x.period)) byPeriod.set(x.period, []); byPeriod.get(x.period).push(x); }
+  for (const [pk, list] of byPeriod) {
+    if (input.settle === false || (!input.settle && today < periodByKey(pk, startDay).to)) continue;
+    const ahead = approved.filter((r) => ['late', 'early'].includes(r.type) && !r.is_exception && r.start_date > today && periodFor(r.start_date, startDay).key === pk)
+      .reduce((n, r) => n + permHours(r.minutes || 60), 0);
+    settlePermissions(list, rules, Math.max(0, rules.permission.hours_per_month - (permUsed[pk] || 0) - ahead));
+  }
   return out.filter((x) => x.date >= from);
+}
+
+// خصم التأخير والانصراف البدري في يوم حضور، بعد الدقايق اللي الإذن غطاها (covLate / covEarly).
+// التأخير من بداية الوردية المكتوبة؛ والانصراف من وقت حضوره + ساعات الوردية: جه 9 بدل 10 يمشي 6 بدل 7.
+function chargeDay(c) {
+  const { rules } = c; const len = c.endAt - c.startAt;
+  const late = c.in != null ? Math.max(0, c.in - c.startAt) : 0;
+  const lateLeft = Math.max(0, late - c.covLate);
+  const credit = Math.min(late, c.covLate);      // التأخير اللي بإذن مش مطلوب منه يعوّضه
+  let due = c.endAt;
+  if (c.in != null && rules.flex.enabled) due = (late && !rules.flex.late_makes_up ? c.startAt : c.in - credit) + len;
+  const early = c.out != null && c.in != null ? Math.max(0, due - c.out) : 0;
+  const earlyLeft = Math.max(0, early - c.covEarly);
+  const lateDays = lateLeft > c.grace ? tierDays(rules.late.tiers, lateLeft) : 0;
+  let earlyDays = earlyLeft > c.grace ? tierDays(rules.early.tiers, earlyLeft) : 0;
+  // مشي بعد نص اليوم: نص يوم بالكتير
+  const halfAuto = !c.half && rules.half_day.auto && earlyDays > rules.half_day.deduct_days && c.out >= due - len / 2 - c.grace;
+  if (halfAuto) earlyDays = Number(rules.half_day.deduct_days);
+  return { late, lateLeft, early, earlyLeft, due, halfAuto, days: Math.min(1, lateDays + earlyDays) };   // يوم حضور مايتخصمش أكتر من يوم
+}
+
+// الساعات الفاضلة تشيل أكبر خصم تقدر تغطيه الأول؛ ولو اتنين زي بعض، اللي محتاج ساعات أقل
+function settlePermissions(days, rules, left) {
+  const max = permHours(rules.permission.max_minutes);
+  while (left > 0) {
+    let best = null;
+    for (const d of days) {
+      const c = d.charge;
+      if (!c || !d.deductDays || d.exception?.waive_deduction) continue;
+      const now = chargeDay(c);
+      const L = c.canLate && !c.covLate && now.lateLeft > c.grace ? permHours(now.lateLeft) : 0;
+      const tryIt = (l, e) => {
+        if (l > max || e > max || !(l + e) || l + e > left) return;
+        const n = { ...c, covLate: c.covLate + l * 60, covEarly: c.covEarly + e * 60 };
+        const gain = now.days - chargeDay(n).days;
+        if (gain > 0 && (!best || gain > best.gain || (gain === best.gain && l + e < best.h))) best = { d, n, gain, h: l + e };
+      };
+      const E = (x) => (c.canEarly && !c.covEarly && x.earlyLeft > c.grace ? permHours(x.earlyLeft) : 0);
+      if (L) { tryIt(L, 0); tryIt(L, E(chargeDay({ ...c, covLate: L * 60 }))); }
+      tryIt(0, E(now));
+    }
+    if (!best) return;
+    const { d, n, gain, h } = best;
+    d.charge = n; d.deductDays = round2(d.deductDays - gain); d.permHours += h; left -= h;
+    d.settledDays = round2((d.settledDays || 0) + gain); d.settledHours = (d.settledHours || 0) + h;
+    d.flags = d.flags.filter((f) => !f.startsWith('اتشال')).concat(`اتشال خصم ${d.settledDays} يوم بـ ${hoursLabel(d.settledHours)} من أذوناته`);
+  }
 }
 
 // الإذن بالساعة الكاملة: أي جزء من ساعة = ساعة
@@ -316,7 +369,7 @@ export function permissionUse(input, date, skipId = null, withPending = false) {
   const p = periodFor(date, input.settings.payroll_start_day);
   const today = input.today || cairoToday();
   const requests = (input.requests || []).filter((r) => r.id == null || r.id !== skipId);
-  const done = new Map(computeDays({ ...input, requests, from: p.from, to: p.to }).map((d) => [d.date, d.permHours || 0]));
+  const done = new Map(computeDays({ ...input, requests, from: p.from, to: p.to, settle: false }).map((d) => [d.date, d.permHours || 0]));
   let used = 0; for (const h of done.values()) used += h;
   for (const r of requests) {
     if (r.is_exception || !['late', 'early'].includes(r.type) || r.start_date < p.from || r.start_date > p.to) continue;
@@ -494,7 +547,7 @@ export function requestImpact(input, req) {
   const from = req.start_date < input.from ? req.start_date : input.from;
   const to = req.end_date > input.to ? req.end_date : input.to;
   const farFuture = to > (input.today || cairoToday()) ? to : (input.today || cairoToday());
-  const base = { ...input, from, to, today: farFuture, nowMin: 24 * 60 };
+  const base = { ...input, from, to, today: farFuture, nowMin: 24 * 60, settle: false };
   // الأيام الجاية مالهاش بصمات، فنعتبرها حضور عادي في الحالتين عشان الفرق يبقى أثر الطلب بس
   const fake = [];
   for (const d of eachDay(addDays(input.today || cairoToday(), 1), farFuture)) {

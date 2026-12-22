@@ -132,6 +132,12 @@ export default function Rules({ me, ctx, reload }) {
           <N label="بصمة ناقصة (حضور من غير انصراف): خصم يوم" step={0.25} value={r.missing_punch_days} onChange={(v) => setR({ ...r, missing_punch_days: v })} />
         </div>
         <div className="card">
+          <h2>ساعات العمل والانصراف</h2>
+          <label className="check"><input type="checkbox" checked={!!r.flex.enabled} onChange={(e) => setRule('flex', 'enabled')(e.target.checked)} /> الانصراف بيتحسب من وقت الحضور: وردية 10 لـ 7، اللي ييجي 9 يمشي 6</label>
+          {r.flex.enabled && <label className="check"><input type="checkbox" checked={!!r.flex.late_makes_up} onChange={(e) => setRule('flex', 'late_makes_up')(e.target.checked)} /> واللي ييجي متأخر يكمّل ساعاته: جه 11 يمشي 8، ولو مشي 7 يبقى انصراف بدري ساعة فوق التأخير</label>}
+          <div className="muted small">التأخير دايماً من بداية الوردية المكتوبة. عدد الساعات = طول الوردية نفسها.</div>
+        </div>
+        <div className="card">
           <h2>نص يوم</h2>
           <N label="إذن نص يوم: خصم (يوم)" step={0.25} value={r.half_day.deduct_days} onChange={setRule('half_day', 'deduct_days')} hint="ثابت: مابيتحسبش من الأذونات ولا من أي استثناء" />
           <label className="check"><input type="checkbox" checked={!!r.half_day.auto} onChange={(e) => setRule('half_day', 'auto')(e.target.checked)} /> اللي يمشي بعد نص اليوم من غير إذن يتخصم له نص يوم بس (مش يوم كامل)</label>
@@ -164,7 +170,7 @@ export default function Rules({ me, ctx, reload }) {
           <h2>الأذونات</h2>
           <N label="ساعات الأذونات لكل موظف في الشهر" value={r.permission.hours_per_month} onChange={setRule('permission', 'hours_per_month')} hint="تأخير وانصراف بدري مع بعض، بالساعة الكاملة: 5 دقايق = ساعة، وساعة و5 دقايق = ساعتين" />
           <N label="أقصى مدة للإذن الواحد (ساعة)" value={r.permission.max_minutes === '' ? '' : r.permission.max_minutes / 60} onChange={(v) => setRule('permission', 'max_minutes')(v === '' ? '' : v * 60)} />
-          <N label="كل ساعة زيادة: خصم (يوم)" step={0.25} value={r.permission.over_limit_days} onChange={setRule('permission', 'over_limit_days')} />
+          <div className="muted small">اللي يزيد عن ساعاته بيتحسب تأخير أو انصراف بدري بالقاعدة العادية. والساعات اللي مااستخدمهاش بتشيل خصومات التأخير والانصراف آخر الشهر، الأكبر الأول.</div>
         </div>
         <div className="card">
           <h2>الإجازات</h2>

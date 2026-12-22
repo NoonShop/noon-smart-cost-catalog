@@ -4,7 +4,7 @@ import AppSetup from '../components/AppSetup.jsx';
 import MyWork from '../components/MyWork.jsx';
 import LeaveYearCard from '../components/LeaveYearCard.jsx';
 import { employeePeriod, employeeBalance, teamName, scheduleOf } from '../lib/data.js';
-import { periodFor, mergeRules } from '../lib/engine.js';
+import { periodFor, mergeRules, computeDays } from '../lib/engine.js';
 import { dayLabel, timeLabel, money, num, periodLabel } from '../lib/format.js';
 import { DayStatus, ReqStatus, reqTitle, reqWhen, toast } from '../components/ui.jsx';
 
@@ -15,14 +15,17 @@ export function useEmpData(ctx, emp) {
     const bal = employeeBalance(ctx, emp);
     const todayRec = p.days.find((d) => d.date === ctx.today);
     const rules = mergeRules(ctx.settings.rules);
+    // الأذونات الفاضلة هتشيل قد إيه من الخصومات آخر الشهر (لو الشهر خلص يبقى اتشالت خلاص)
+    const settled = ctx.today >= period.to ? null : computeDays({ ...p.input, settle: true });
+    const willWaive = settled ? settled.reduce((n, d) => n + (d.settledDays || 0), 0) : 0;
     const usedAllowance = p.days.filter((d) => d.counted).length;
     const reqs = ctx.requests.filter((r) => r.employee_id === emp.id);
-    return { period, ...p, bal, todayRec, rules, usedAllowance, reqs, sch: scheduleOf(ctx, emp, ctx.today) };
+    return { willWaive, period, ...p, bal, todayRec, rules, usedAllowance, reqs, sch: scheduleOf(ctx, emp, ctx.today) };
   }, [ctx, emp]);
 }
 
 export function ProfileBody({ ctx, emp, data, reload, canCancel, overlap = true, afterToday = null }) {
-  const { totals, money: m, bal, rules, usedAllowance, reqs, period, todayRec, sch } = data;
+  const { totals, money: m, bal, rules, usedAllowance, reqs, period, todayRec, sch, willWaive } = data;
   const left = Math.max(0, rules.absence.allowance_per_month - usedAllowance);
   async function cancel(r) {
     const { error } = await supabase.from('hr_requests').update({ status: 'cancelled' }).eq('id', r.id);
@@ -38,7 +41,7 @@ export function ProfileBody({ ctx, emp, data, reload, canCancel, overlap = true,
           <div><div className="muted">الانصراف</div><div className="bold" style={{ fontSize: 20 }}>{timeLabel(todayRec?.out)}</div></div>
           <div><div className="muted">التأخير</div><div className="bold" style={{ fontSize: 20 }}>{todayRec?.lateMin ? `${todayRec.lateMin} د` : '—'}</div></div>
         </div>
-        <div className="muted small">الحضور بيتسجل من جهاز البصمة بس. مواعيدك: {timeLabel(sch.start)} لـ {timeLabel(sch.end)} · سماح {sch.grace} دقيقة{sch.season ? ` · ${sch.season}` : ''}</div>
+        <div className="muted small">الحضور بيتسجل من جهاز البصمة بس. مواعيدك: {timeLabel(sch.start)} لـ {timeLabel(sch.end)} · سماح {sch.grace} دقيقة{sch.season ? ` · ${sch.season}` : ''}{rules.flex.enabled && todayRec?.status === 'present' && todayRec.in != null && todayRec.dueOut != null ? <> · <b>انصرافك النهارده من {timeLabel(todayRec.dueOut)}</b></> : null}</div>
       </div>
 
       {afterToday}
@@ -62,6 +65,7 @@ export function ProfileBody({ ctx, emp, data, reload, canCancel, overlap = true,
           <span className="muted">الخصومات والجزاءات لحد النهارده</span>
           {(() => { const t = m.absence + m.late + m.penalties + m.otherDeductions; return <span className={`bold ${t ? 'red' : 'green'}`}>{t ? `- ${money(t)} ج.م` : 'مفيش'}</span>; })()}
         </div>
+        {willWaive > 0 && <div className="small green">الأذونات الفاضلة هتشيل خصم {num(willWaive)} يوم آخر الشهر، لو مااستخدمتهاش قبلها.</div>}
       </div>
 
       </div>
