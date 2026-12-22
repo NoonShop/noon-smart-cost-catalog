@@ -21,7 +21,7 @@ export default function Payroll({ me, ctx, reload }) {
 
   const live = useMemo(() => ctx.employees.filter((e) => e.active || ctx.punches.some((p) => punchBelongs(e, p) && p.punched_at >= period.from)).map((e) => {
     const p = employeePeriod(ctx, e, period);
-    return { employee_id: e.id, name: e.full_name, code: e.code, ...p.money, statutory_lines: p.statutoryLines, allowance_lines: p.allowanceLines, absent: p.totals.absent, late_count: p.totals.late, penalty_days: p.totals.penaltyDays };
+    return { employee_id: e.id, name: e.full_name, code: e.code, ...p.money, statutory_lines: p.statutoryLines, allowance_lines: p.allowanceLines, loan_lines: p.loanLines, absent: p.totals.absent, late_count: p.totals.late, penalty_days: p.totals.penaltyDays };
   }), [ctx, key]);
   const lines = run ? run.data.lines : live;
   // أعمدة الاستقطاعات: من القواعد الشغالة، أو من الشهر المعتمد زي ما اتحفظ
@@ -84,7 +84,7 @@ export default function Payroll({ me, ctx, reload }) {
       {lines.filter((l) => l.cut > 0 || l.loansShort > 0).map((l) => (
         <div key={`cut-${l.employee_id}`} className="err">
           {l.name}: {l.cut > 0 ? `الخصومات أكتر من المرتب، فالصافي وقف عند صفر وماتخصمش ${money(l.cut)} ج.م. ` : ''}
-          {l.loansShort > 0 ? `قسط السلفة ماتخصمش منه ${money(l.loansShort)} ج.م: أجّل القسط من صفحة الموظف ← المرتب عشان باقي السلفة يفضل صح.` : ''}
+          {l.loansShort > 0 ? `قسط السلفة ماتخصمش منه ${money(l.loansShort)} ج.م، وده هيتأجل لوحده لآخر السلفة لما تعتمد الشهر.` : ''}
         </div>
       ))}
       <div className="muted small">الأوفرتايم والعمولات والجزاءات اليدوية بتتضاف من صفحة الموظف ← تبويب المرتب. دوس على أي موظف عشان تشوف تفاصيله.</div>

@@ -143,7 +143,7 @@ test('rules switched off change nothing', () => {
 });
 
 // ---------- إضافات المرتبات (0095) ----------
-import { loanInstallment, loanLeft } from '../src/hr/lib/engine.js';
+import { loanInstallment, loanLeft, loanDeferrals } from '../src/hr/lib/engine.js';
 test('loan installments, a skipped month, and the last smaller one', () => {
   const loan = { amount: 2500, installment: 1000, start_period: '2026-11', skips: ['2026-12'] };
   assert.equal(loanInstallment(loan, '2026-10'), 0);
@@ -249,4 +249,34 @@ test('normal month: nothing cut, the full installment is taken', () => {
   assert.equal(s.money.net, 5000);
   assert.equal(s.money.cut, 0);
   assert.equal(s.money.loansShort, 0);
+});
+
+test('loan: a short month (approved) is deferred to the end by itself', () => {
+  const loan = { amount: 9000, installment: 3000, start_period: '2026-11', skips: [], paid: { '2026-11': 3000, '2026-12': 1200 } };
+  assert.equal(loanInstallment(loan, '2027-01'), 3000);
+  assert.equal(loanLeft(loan, '2026-12'), 4800);
+  assert.equal(loanLeft(loan, '2027-01'), 1800);
+  assert.equal(loanInstallment(loan, '2027-02'), 1800);   // the 1800 that was not taken in December, at the end
+  assert.equal(loanLeft(loan, '2027-02'), 0);
+  assert.equal(loanInstallment(loan, '2027-03'), 0);
+  assert.deepEqual(loanDeferrals(loan), [{ key: '2026-12', due: 3000, taken: 1200, deferred: 1800 }]);
+});
+
+test('loan: without approved months it follows the schedule as before', () => {
+  const loan = { amount: 2500, installment: 1000, start_period: '2026-11', skips: ['2026-12'] };
+  assert.deepEqual(['2026-11', '2026-12', '2027-01', '2027-02', '2027-03'].map((k) => loanInstallment(loan, k)), [1000, 0, 1000, 500, 0]);
+  assert.equal(loanLeft(loan, '2027-01'), 500);
+  assert.deepEqual(loanDeferrals(loan), []);
+});
+
+test('two loans: the pay goes to the oldest first, each one is recorded', () => {
+  const skip = ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09'];
+  const days = computeDays({ ...base, punches: full('2026-01-01', per.to, skip) });
+  const a = { id: 'a', employee_id: 'x', amount: 9000, installment: 3000, start_period: '2026-12', skips: [] };
+  const b = { id: 'b', employee_id: 'x', amount: 2000, installment: 1000, start_period: '2026-12', skips: [] };
+  const s = summarize(days, { ...emp, id: 'x' }, settings, [], { periodKey: '2026-12', loans: [a, b] });
+  const room = s.money.loans;
+  assert.equal(s.loanLines[0].taken, 3000);
+  assert.equal(s.loanLines[1].taken, room - 3000);
+  assert.equal(s.money.loansShort, 4000 - room);
 });

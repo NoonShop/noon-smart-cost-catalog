@@ -91,6 +91,7 @@ with sync_playwright() as pw:
     check("payroll: هاني (gone after one day) stops at 0, never negative", c.get("الصافي") == "—" and c.get("خصم غياب", "—") != "—", str(c))
     warn = " ".join(hr.locator(".err").all_inner_texts())
     check("payroll: says what could not be deducted from هاني", "هاني" in warn and "وقف عند صفر" in warn, warn[:200])
+    check("payroll: says هاني's installment will be deferred", "هيتأجل لوحده" in warn, warn[:300])
 
     open_hr(hr, f"attendance?d={absent1}")
     check("attendance: بسمة absent on her missing day", "غياب" in row_cells(hr, "بسمة").get("الحالة", ""), str(row_cells(hr, "بسمة")))
@@ -144,6 +145,14 @@ with sync_playwright() as pw:
     hr.on("dialog", lambda d: d.accept())
     hr.click("button:has-text('اعتمد الشهر واقفله')"); hr.wait_for_selector("text=معتمد ومقفول", timeout=10000)
     check("payroll approved and stored", sql("select count(*) from public.hr_payroll_runs where status = 'approved'") == "1")
+    check("approval records what هاني's loan really got (0 of 1000)",
+          sql("select (paid->>'%s')::numeric = 0 and paid - '%s' = '{}' from public.hr_loans" % (prev_to[:7], prev_to[:7])) == "t",
+          sql("select paid::text from public.hr_loans"))
+    hid = sql("select id from public.hr_employees where code = '105'")
+    open_hr(hr, f"employee/{hid}")
+    hr.click("button:has-text('السُلف')"); hr.wait_for_timeout(500)
+    body = hr.inner_text("body")
+    check("employee page: the loan shows the deferred installment", "اتأجل 1,000 لآخر السلفة" in body and "فاضل 2,000" in body, body[-400:])
     open_hr(emp, "my-pay")
     check("employee sees the approved slip", emp.locator(".chip:has-text('معتمد')").count() == 1 and "6,000" in emp.inner_text("body"))
     b.close()
