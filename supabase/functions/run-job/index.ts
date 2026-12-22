@@ -22,6 +22,8 @@ const url = Deno.env.get("SUPABASE_URL")!;
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const repo = Deno.env.get("GITHUB_REPO") ?? "NoonShop/noon-smart-cost-catalog";
+// GitHub API address: the real one, or a stand-in in the end-to-end test (web/test/e2e/run_functions.sh)
+const ghApi = Deno.env.get("GITHUB_API") ?? "https://api.github.com";
 const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
 
 const CORS = {
@@ -63,7 +65,7 @@ Deno.serve(async (req) => {
   }
   const token = Deno.env.get("GITHUB_TOKEN");
   if (!token) return json(500, { ok: false, message: "مفتاح GitHub غير مضبوط في إعدادات الدالة" });
-  const res = await ghFetch(`https://api.github.com/repos/${repo}/actions/workflows/${spec.workflow}/dispatches`, {
+  const res = await ghFetch(`${ghApi}/repos/${repo}/actions/workflows/${spec.workflow}/dispatches`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
                "User-Agent": "noon-smart-cost-catalog" },

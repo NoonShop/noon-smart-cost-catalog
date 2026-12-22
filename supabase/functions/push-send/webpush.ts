@@ -15,9 +15,12 @@ export async function generateVapidKeys(): Promise<VapidKeys> {
   return { publicKey: b64u(raw), privateJwk: await subtle.exportKey("jwk", kp.privateKey) };
 }
 
+// WebCrypto بياخد بايتات على ArrayBuffer عادي: نسخة بتضمن ده (TypeScript الجديد بيرفض SharedArrayBuffer)
+const own = (b: Uint8Array) => new Uint8Array(b);
+
 async function hkdf(salt: Uint8Array, ikm: Uint8Array, info: Uint8Array, len: number) {
-  const k = await subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
-  return new Uint8Array(await subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, k, len * 8));
+  const k = await subtle.importKey("raw", own(ikm), "HKDF", false, ["deriveBits"]);
+  return new Uint8Array(await subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: own(salt), info: own(info) }, k, len * 8));
 }
 
 export async function vapidHeader(endpoint: string, keys: VapidKeys, subject: string, now = Date.now()) {

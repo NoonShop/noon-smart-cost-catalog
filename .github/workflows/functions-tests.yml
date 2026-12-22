@@ -1,0 +1,65 @@
+name: Server functions tests
+
+# كل دوال السيرفر (supabase/functions): فحص الأنواع والاختبارات
+on:
+  push:
+    paths: ["supabase/functions/**", "web/src/lib/**", "web/src/pages/SystemHealth.jsx", "web/src/pages/NoonProductSync.jsx", "web/test/e2e/**", "db/**", ".github/workflows/functions-tests.yml"]
+  pull_request:
+    paths: ["supabase/functions/**", "web/src/lib/**", "web/test/e2e/**", "db/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  functions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: supabase/functions
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type check
+        run: for f in */; do echo "→ $f"; deno check "$f"*.ts; done
+      - name: Tests
+        run: deno test --allow-env --allow-net=127.0.0.1
+
+  # the functions the site calls, run for real against the real database, through the site (web/test/e2e/run_functions.sh)
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q postgresql-client
+          (cd web && npm ci)
+          pip install playwright cryptography
+          python -m playwright install --with-deps chromium
+      - name: Server functions through the site
+        run: bash web/test/e2e/run_functions.sh
