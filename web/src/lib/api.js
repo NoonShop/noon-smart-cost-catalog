@@ -684,6 +684,8 @@ export const monitor = {
   /** work on the PC outside the shift and on days off (0108) */
   /** one employee's last weeks (0109) */
   trend: (employeeId, weeks = 8) => rpc('monitor_trend', { p_employee: employeeId, p_weeks: weeks }),
+  /** HR's official holidays and whole-day leaves of the people I follow (0114) */
+  daysOff: (from, to, groupId = null) => rpc('monitor_days_off', { p_from: from, p_to: to, p_group: groupId }),
   teamTrend: (groupId = null, weeks = 8) => rpc('monitor_team_trend', { p_group: groupId, p_weeks: weeks }),
   overtime: (from, to, groupId = null) => rpc('monitor_overtime', { p_from: from, p_to: to, p_group: groupId }),
   apps: (from, to, employeeId = null) => rpc('monitor_apps', { p_from: from, p_to: to, p_employee: employeeId }),

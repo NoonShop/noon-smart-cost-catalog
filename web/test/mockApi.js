@@ -1779,6 +1779,15 @@ export const monitor = {
     return rows.filter((r) => r.first && (r.employee_id === 1 || (r.employee_id === 3 && !r.work_day)))
       .map((r) => r.work_day ? { employee_id: r.employee_id, day: r.day, before: 20, after: 45, off_day: 0 } : { employee_id: r.employee_id, day: r.day, before: 0, after: 0, off_day: 90 })
   },
+  daysOff: (from, to) => {
+    const plus = (n) => { const d = new Date(`${mon.today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
+    const leaves = [
+      { employee_id: 5, name: 'محمود فتحي', kind: 'annual', label: 'إجازة سنوية', from: plus(0), to: plus(1), days: 2, status: 'approved' },
+      { employee_id: 2, name: 'منى حسن', kind: 'casual', label: 'إجازة عارضة', from: plus(-3), to: plus(-3), days: 1, status: 'approved' },
+      { employee_id: 1, name: 'أحمد علي', kind: 'annual', label: 'إجازة سنوية', from: plus(5), to: plus(7), days: 3, status: 'pending' },
+    ].filter((l) => l.from <= to && l.to >= from)
+    return delay({ holidays: holidays.filter((h) => h.day >= from && h.day <= (to > plus(60) ? to : plus(60))), leaves })
+  },
   attendance: (from, to) => {
     const out = []
     for (let d = new Date(`${from}T12:00:00Z`); d <= new Date(`${to}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 1)) {
