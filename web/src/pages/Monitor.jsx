@@ -413,6 +413,62 @@ function OvertimeCell({ o }) {
   return <span className="nowrap" title={`قبل المواعيد ${dur(o.before)} · بعدها ${dur(o.after)}`}>{dur(o.before + o.after)}</span>
 }
 
+/** one cell per employee per day: present / late / absent / day off, the day's work on hover, a click opens the day */
+const GRID_STATES = [['ok', 'حاضر'], ['late', 'متأخر'], ['bad', 'غياب'], ['off', 'إجازة'], ['none', 'مفيش نشاط']]
+function gridState(r) {
+  if (!r) return null
+  if (r.absent) return 'bad'
+  if (!r.work_day) return r.first ? 'ok' : 'off'
+  if (!r.first) return 'none'
+  return r.late > 15 ? 'late' : 'ok'
+}
+function AttendanceGrid({ rows, people, from, to }) {
+  const by = new Map(rows.map((r) => [`${r.employee_id}-${r.day}`, r]))
+  const days = []
+  for (let d = from; d <= to && d <= cairoToday(); d = addDays(d, 1)) days.push(d)
+  const wd = (d) => new Date(`${d}T12:00:00Z`).getUTCDay()
+  const tip = (p, r) => {
+    const st = { ok: 'حاضر', late: `متأخر ${r.late} دقيقة`, bad: 'غياب', off: r.off || 'إجازة', none: 'مفيش نشاط' }[gridState(r)]
+    return `${p.name} · ${dayShortLabel(r.day)}: ${st}${r.first ? ` · ${clock(r.first)} – ${clock(r.last)} · شغل ${dur(r.work)}` : ''}`
+  }
+  return (
+    <div className="card">
+      <div className="mon-grid-wrap">
+        <table className="mon-grid">
+          <thead>
+            <tr>
+              <th className="mon-grid-name">الموظف</th>
+              {days.map((d) => <th key={d} className={wd(d) === 5 ? 'mon-grid-fri' : ''} title={dayShortLabel(d)}>{Number(d.slice(8))}</th>)}
+              <th title="حضر / أيام الشغل">حضر</th><th>غاب</th><th>اتأخر</th>
+            </tr>
+          </thead>
+          <tbody>
+            {people.map((p) => (
+              <tr key={p.id}>
+                <td className="mon-grid-name strong">{p.name}</td>
+                {days.map((d) => {
+                  const r = by.get(`${p.id}-${d}`); const st = gridState(r)
+                  return (
+                    <td key={d} className={st ? `mon-grid-cell g-${st}` : 'mon-grid-cell'} title={r ? tip(p, r) : ''}
+                      onClick={r ? () => go(`monitor/day/${p.id}?d=${d}`) : undefined}>
+                      {st === 'late' ? r.late : st === 'bad' ? '×' : ''}
+                    </td>
+                  )
+                })}
+                <td>{p.present}/{p.days}</td><td>{p.absent || '—'}</td><td>{p.lateDays || '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="mon-legend">
+        {GRID_STATES.map(([k, l]) => <span key={k}><i className={`mon-dot mon-grid-cell g-${k}`} />{l}</span>)}
+        <span className="muted">الرقم في الخانة الصفرا = دقايق التأخير · وقّف على أي خانة تشوف تفاصيلها، ودوس عليها تفتح اليوم</span>
+      </div>
+    </div>
+  )
+}
+
 function Attendance({ from: f0, to: t0 }) {
   const today = cairoToday()
   const from = f0 || weekStart(today); const to = t0 || today
@@ -480,6 +536,7 @@ function Attendance({ from: f0, to: t0 }) {
       <span className="chips">
         <button className={view === 'people' ? 'chip active' : 'chip'} onClick={() => setView('people')}>ملخص لكل موظف</button>
         <button className={view === 'days' ? 'chip active' : 'chip'} onClick={() => setView('days')}>يوم بيوم</button>
+        <button className={view === 'grid' ? 'chip active' : 'chip'} onClick={() => setView('grid')}>جدول بالألوان</button>
       </span>
       <ExportButtons onExport={exportAs} busy={ex.busy} disabled={!data?.length} />
     </>
@@ -513,7 +570,7 @@ function Attendance({ from: f0, to: t0 }) {
             </tbody>
           </table>
         </div>
-      ) : (
+      ) : view === 'grid' ? <AttendanceGrid rows={data} people={people} from={from} to={to} /> : (
         <div className="table-wrap">
           <table className="table table-compact">
             <thead><tr><th>اليوم</th><th>الموظف</th><th>الحالة</th><th title="أول وآخر بصمة على جهاز البصمة (شؤون الموظفين)">البصمة</th><th>أول نشاط</th><th>آخر نشاط</th><th>وقت الشغل</th><th>النشاط</th><th>خامل</th><th>مشبوه</th><th title="قبل المواعيد · بعدها · في يوم إجازة">إضافي</th></tr></thead>
