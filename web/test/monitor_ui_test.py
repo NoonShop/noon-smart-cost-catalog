@@ -250,6 +250,8 @@ with sync_playwright() as pw:
     check(p.locator(".table-compact tbody tr").count() >= 16, "employee per-day rows")
     p.wait_for_selector(".mon-trend .mon-chart-col")
     check(p.locator(".mon-trend .mon-chart-col").count() == 8, "eight weeks")
+    p.wait_for_selector(".mon-vs")
+    check(p.locator(".mon-vs tbody tr").count() >= 4 and "من" in p.inner_text(".mon-vs tbody tr >> nth=0"), "against the team")
     check("الأسبوع اللي فات مقارنة" in p.inner_text(".mon-trend"), "last week against the one before")
     p.locator(".mon-trend .mon-chart-col").nth(5).hover()
     check("منتج" in p.inner_text(".mon-trend .mon-tl-hover") and "حضر" in p.inner_text(".mon-trend .mon-tl-hover"), "week hover readout")
