@@ -49,7 +49,9 @@ declare sara bigint := current_setting('t.sara')::bigint;
         a jsonb := public.monitor_attendance('2026-01-04', '2026-01-10');
         r jsonb;
 begin
-  assert (s->>'off_days')::int = 3, 'holiday + two days of leave: ' || coalesce(s::text, 'null');
+  -- + Sunday the 4th, before her first activity: «قبل المراقبة» (0113)
+  assert (s->>'off_days')::int = 4, 'holiday + two days of leave + before monitoring: ' || coalesce(s::text, 'null');
+  assert (select x->>'off' from jsonb_array_elements(j->'detail') x where x->>'day' = '2026-01-04') = 'قبل المراقبة', 'Sunday: before monitoring';
   assert d->>'off' = 'إجازة رسمية: عيد الميلاد' and not (d->>'work_day')::boolean, 'Tuesday: ' || coalesce(d::text, 'null');
   d := (select x from jsonb_array_elements(j->'detail') x where x->>'day' = '2026-01-07');
   assert d->>'off' = 'إجازة مرضي' and not (d->>'work_day')::boolean, 'Wednesday: ' || coalesce(d::text, 'null');

@@ -463,7 +463,7 @@ function Attendance({ from: f0, to: t0 }) {
       if (r.work_day) p.days++
       if (r.first) p.present++
       if (r.absent) p.absent++
-      if (r.off) p.off++
+      if (r.off && r.off !== 'قبل المراقبة') p.off++   // قبل أول نشاط (0113) مش إجازة
       if (r.late > 15) { p.lateDays++; p.late += r.late }
       p.work += r.work || 0; p.idle += r.idle || 0; p.suspicious += r.suspicious || 0
       if (r.activity !== null && r.activity !== undefined) p.act.push(r.activity)

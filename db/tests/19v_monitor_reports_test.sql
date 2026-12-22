@@ -15,8 +15,9 @@ begin
   j := public.monitor_report('2026-01-04', '2026-01-10');
   select x into s from jsonb_array_elements(j->'employees') x where x->>'name' = 'سارة يوسف';
   e := (s->>'id')::bigint;
-  assert (s->>'work_days')::int = 6, 'six work days: ' || s::text;
-  assert (s->>'present')::int = 1 and (s->>'absent')::int = 5, 'present / absent: ' || s::text;
+  -- Sunday the 4th is before her first activity (Monday the 5th): «قبل المراقبة», not a work day or an absence (0113)
+  assert (s->>'work_days')::int = 5, 'five work days: ' || s::text;
+  assert (s->>'present')::int = 1 and (s->>'absent')::int = 4, 'present / absent: ' || s::text;
   assert (s->>'late_days')::int = 1 and (s->>'late_minutes')::int = 30, 'late 30 minutes';
   assert (s->>'work')::int = 62, 'work = 12 on PC-76 + 50 on PC-77: ' || (s->>'work');
   assert (s->>'activity')::int = 94, 'activity 3500 s / 3720 s: ' || (s->>'activity');
