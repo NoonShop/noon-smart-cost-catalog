@@ -723,6 +723,9 @@ export const monitor = {
   command: (deviceId, kind, payload = {}) => rpc('monitor_command', { p_device: deviceId, p_kind: kind, p_payload: payload }),
   alerts: (status = 'open', employeeId = null, from = null, to = null, limit = 200) =>
     rpc('monitor_alerts', { p_status: status, p_employee: employeeId, p_from: from, p_to: to, p_limit: limit }),
+  /** pause one alert kind for one employee (0118); days null = resume */
+  muteAlert: (employeeId, kind, days, note = null) => rpc('monitor_alert_mute', { p_employee: employeeId, p_kind: kind, p_days: days, p_note: note }),
+  alertMutes: () => rpc('monitor_alert_mutes'),
   handleAlert: (id, status, note = null) => rpc('monitor_alert_handle', { p_id: id, p_status: status, p_note: note }),
   alertRules: () => rpc('monitor_alert_rules'),
   setAlertRule: (kind, enabled, severity, params) =>

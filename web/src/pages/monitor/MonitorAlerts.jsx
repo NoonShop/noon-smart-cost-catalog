@@ -111,14 +111,20 @@ function AlertList({ manage }) {
   )
 }
 
+const MUTE_DAYS = [[0, 'لأ'], [1, 'النهارده بس'], [3, '3 أيام'], [7, 'أسبوع'], [30, 'شهر']]
 export function AlertCard({ a, onChanged, compact = false }) {
   const [note, setNote] = useState(a.note || '')
+  const [mute, setMute] = useState(0)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
   async function set(status) {
     setBusy(true); setErr(null)
-    try { await monitor.handleAlert(a.id, status, note); setOpen(false); onChanged?.() } catch (e) { setErr(e) } finally { setBusy(false) }
+    try {
+      await monitor.handleAlert(a.id, status, note)
+      if (mute && a.employee_id) await monitor.muteAlert(a.employee_id, a.kind, mute, note || null)
+      setOpen(false); onChanged?.()
+    } catch (e) { setErr(e) } finally { setBusy(false) }
   }
   const tone = (SEVERITY[a.severity] || SEVERITY.low).tone
   return (
@@ -142,6 +148,13 @@ export function AlertCard({ a, onChanged, compact = false }) {
           open ? (
             <span className="row-gap">
               <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="ملاحظة (اختياري)" aria-label="ملاحظة" className="mon-note" />
+              {a.employee_id && (
+                <label className="small muted mon-mute">وقّف التنبيه ده للموظف ده:
+                  <select value={mute} onChange={(e) => setMute(Number(e.target.value))} aria-label="إيقاف مؤقت">
+                    {MUTE_DAYS.map(([d, l]) => <option key={d} value={d}>{l}</option>)}
+                  </select>
+                </label>
+              )}
               <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => set('acknowledged')}>شفته</button>
               <button className="btn btn-sm" disabled={busy} onClick={() => set('dismissed')}>مش مشكلة</button>
               <button className="btn btn-sm btn-ghost" onClick={() => setOpen(false)}>إلغاء</button>
@@ -154,6 +167,30 @@ export function AlertCard({ a, onChanged, compact = false }) {
   )
 }
 
+/** the pauses still on (0118) */
+function Mutes() {
+  const { data, reload } = useLoad(() => monitor.alertMutes(), [])
+  const [err, setErr] = useState(null)
+  if (!data?.length) return null
+  return (
+    <div className="card mon-mutes">
+      <h2>تنبيهات متوقفة مؤقتًا</h2>
+      <table className="table table-compact">
+        <thead><tr><th>الموظف</th><th>التنبيه</th><th>لحد</th><th>السبب</th><th>وقّفه</th><th /></tr></thead>
+        <tbody>
+          {data.map((m) => (
+            <tr key={`${m.employee_id}-${m.kind}`}>
+              <td className="strong">{m.employee}</td><td>{m.label}</td><td>{dayShortLabel(m.until)}</td><td className="muted">{m.note || '—'}</td><td className="muted">{m.by || '—'}</td>
+              <td><button className="btn btn-link btn-sm" onClick={async () => { try { await monitor.muteAlert(m.employee_id, m.kind, null); reload() } catch (e) { setErr(e) } }}>رجّعه</button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {err && <span className="badge badge-bad">{errorText(err)}</span>}
+    </div>
+  )
+}
+
 function Rules({ manage }) {
   const { data, error, reload } = useLoad(() => monitor.alertRules(), [])
   if (error) return <ErrorBox error={error} onRetry={reload} />
@@ -161,6 +198,7 @@ function Rules({ manage }) {
   return (
     <>
       <p className="muted">كل قاعدة بتتفحص على يوم النهارده. التنبيه الواحد بيتعمل مرة واحدة لنفس الجهاز في نفس اليوم ويتحدث لو الحاجة زادت.</p>
+      <Mutes />
       <div className="mon-rules">{data.map((r) => <RuleRow key={r.kind} r={r} manage={manage} onSaved={reload} />)}</div>
     </>
   )

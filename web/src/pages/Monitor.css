@@ -237,3 +237,4 @@ i.mon-grid-cell { display: inline-block; width: 12px; height: 12px; border-radiu
 .mon-heat tbody th { text-align: start; }
 .mon-heat td { width: 30px; min-width: 30px; height: 22px; border-radius: 4px; background: rgb(34 135 90 / calc(.06 + var(--a, 0) * .94)); }
 @media print { .mon-heat td { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+.mon-mute { display: inline-flex; align-items: center; gap: .3rem; }
