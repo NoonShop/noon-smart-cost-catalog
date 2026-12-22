@@ -64,6 +64,13 @@ with sync_playwright() as pw:
     p.click(".chip:has-text('مش مشكلة')"); p.wait_for_selector(".mon-alert:has-text('فيديو تدريب')")
     p.select_option("select[aria-label='الأهمية']", "high"); p.click(".chip:has-text('مفتوحة')"); p.wait_for_timeout(200)
     check(p.locator(".mon-alert").count() == 1, "severity filter")
+    p.click(".chip:has-text('مش مشكلة')"); p.select_option("select[aria-label='الأهمية']", ""); p.wait_for_selector(".mon-alert:has-text('فيديو تدريب')")
+    with p.expect_download() as dl:
+        p.click(".export-btns button:has-text('Excel')")
+    import openpyxl
+    xp = f"{OUT}/alerts.xlsx"; dl.value.save_as(xp)
+    cells = [c for row in openpyxl.load_workbook(xp).active.iter_rows(values_only=True) for c in row if c is not None]
+    check(dl.value.suggested_filename.startswith("monitor-alerts-dismissed") and "كان بيتفرج على فيديو تدريب" in cells and "مش مشكلة" in cells, "alerts export")
     p.goto(URL + "#/monitor/alerts/rules"); p.wait_for_selector(".mon-rule")
     check(p.locator(".mon-rule").count() == 13, "thirteen rules")
     check(p.locator(".mon-rule:has-text('مش بيتحدّث')").count() == 1, "the update rule")
