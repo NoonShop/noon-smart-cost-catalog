@@ -51,7 +51,7 @@ CONF
     python3 "$HERE/fakes.py" > "$WORK/fakes.log" 2>&1 & PIDS+=($!)
     export E2E_SERVICE_KEY; E2E_SERVICE_KEY="$(python3 "$HERE/stack.py" --service-key)"
     for fn in "$@"; do
-      SUPABASE_URL=http://127.0.0.1:4180 SUPABASE_ANON_KEY=e2e-anon SUPABASE_SERVICE_ROLE_KEY="$E2E_SERVICE_KEY" \
+      env -u GITHUB_WORKFLOW SUPABASE_URL=http://127.0.0.1:4180 SUPABASE_ANON_KEY=e2e-anon SUPABASE_SERVICE_ROLE_KEY="$E2E_SERVICE_KEY" \
         GITHUB_TOKEN=e2e-github GITHUB_REPO=e2e/repo GITHUB_API=http://127.0.0.1:4290 PUSH_SUBJECT=mailto:e2e@example.com \
         deno run --quiet --allow-net --allow-env --allow-read "$HERE/serve_fn.ts" "$port" "$FNDIR/$fn/index.ts" > "$WORK/fn-$fn.log" 2>&1 & PIDS+=($!)
       fmap="$(python3 -c "import json,sys; m=json.loads(sys.argv[1]); m[sys.argv[2]]=int(sys.argv[3]); print(json.dumps(m))" "$fmap" "$fn" "$port")"
