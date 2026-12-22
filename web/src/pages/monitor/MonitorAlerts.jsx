@@ -4,6 +4,8 @@ import { monitor } from '@api'
 import { useLoad, Loading, ErrorBox, Empty, Notice, go } from '../../ui.jsx'
 import { dateTime, errorText } from '../../lib/format.js'
 import { clock, dayShortLabel } from './shared.jsx'
+import { ExportButtons, useExport } from '../toolkit.jsx'
+import { t as xt } from '../../lib/exporter.js'
 
 export const SEVERITY = {
   high: { label: 'مهم', tone: 'bad' },
@@ -53,8 +55,18 @@ function AlertList({ manage }) {
   const [tick, setTick] = useState(0)
   const { data, error, loading, reload } = useLoad(() => monitor.alerts(status, null, null, null, 300), [status, tick])
   const [scan, setScan] = useState(null)
+  const ex = useExport()
   if (error) return <ErrorBox error={error} onRetry={reload} />
   const rows = (data || []).filter((a) => !sev || a.severity === sev)
+  const stLabel = { open: 'مفتوح', acknowledged: 'اتشاف', dismissed: 'مش مشكلة' }
+  const exportAs = (format) => ex.run(format, {
+    fileName: `monitor-alerts-${status}`, title: 'تنبيهات المتابعة', rows,
+    filters: [['الحالة', STATUS_TABS.find(([k]) => k === status)?.[1]], ...(sev ? [['الأهمية', SEVERITY[sev].label]] : [])],
+    columns: [['اليوم', (a) => xt(a.day)], ['من', (a) => xt(clock(a.started_at))], ['لحد', (a) => xt(a.ended_at ? clock(a.ended_at) : null)],
+      ['الأهمية', (a) => xt((SEVERITY[a.severity] || SEVERITY.low).label)], ['النوع', (a) => xt(a.label)], ['الموظف', (a) => xt(a.employee)],
+      ['القسم', (a) => xt(a.group)], ['الجهاز', (a) => xt(a.device)], ['التفاصيل', (a) => xt(a.title)], ['الحالة', (a) => xt(stLabel[a.status] || a.status)],
+      ['اتعامل معاه', (a) => xt(a.handled_by)], ['ملاحظة', (a) => xt(a.note)]],
+  })
   return (
     <>
       <div className="toolbar mon-alert-bar">
@@ -73,6 +85,8 @@ function AlertList({ manage }) {
         )}
         {scan?.n !== undefined && <span className="muted small">{scan.n ? `${scan.n} تنبيه جديد` : 'مفيش جديد'}</span>}
         {scan?.error && <span className="badge badge-bad">{errorText(scan.error)}</span>}
+        <ExportButtons onExport={exportAs} busy={ex.busy} disabled={!rows.length} />
+        {ex.error && <span className="badge badge-bad">{errorText(ex.error)}</span>}
       </div>
       <p className="muted small">الفحص بيشتغل لوحده كل دقيقة تقريبًا من الأجهزة نفسها. التنبيه المهم بيوصل في الجرس وعلى الإيميل، والباقي في الجرس بس (تقدر تغيّر ده من الإعدادات ← الإشعارات).</p>
       {loading && !data ? <Loading /> : !rows.length ? <Empty>{status === 'open' ? 'مفيش تنبيهات مفتوحة 👌' : 'مفيش تنبيهات هنا.'}</Empty> : (
