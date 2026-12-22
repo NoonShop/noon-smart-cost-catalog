@@ -15,6 +15,7 @@ declare k bigint := (select id from monitor.employees where profile_id = '000000
 begin
   update monitor.devices set status = 'active', employee_id = k where id = dev;
   delete from hr_holidays where day between ws and ws + 5;
+  delete from monitor.alerts where kind = 'attendance_repeat';   -- an earlier test's scan can leave this week's one, depending on the hour it runs
   insert into monitor.activity_minutes (device_id, minute, employee_id, mouse, keys, active_seconds, app, title)
   select dev, app_private.monitor_day_start(ws + d) + interval '10 hours' + i * interval '1 minute', k, 20, 30, 60, 'EXCEL.EXE', 'x.xlsx'
     from generate_series(0, 2) d, generate_series(0, 29) i on conflict do nothing;

@@ -42,7 +42,10 @@ def go_tab(pg, name, sub=None):
     if sub: pg.click(f".seg-switch button:has-text('{sub}')"); pg.wait_for_timeout(250)
 
 def pen(p, label):
-    p.click(f"button[aria-label='تعديل {label}']"); p.wait_for_selector("form.inline-edit")
+    p.click(f"button[aria-label='تعديل {label}']")
+    try: p.wait_for_selector("form.inline-edit", timeout=3000)
+    except Exception:   # clicked while the page was refreshing after the last save: click again
+        p.click(f"button[aria-label='تعديل {label}']"); p.wait_for_selector("form.inline-edit")
 
 
 def save(p):
