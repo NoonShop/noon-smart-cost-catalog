@@ -115,6 +115,11 @@ with sync_playwright() as pw:
     # الحضور
     p.goto(URL + "#/monitor/attendance"); p.wait_for_selector(".table tbody tr")
     check(p.locator(".table tbody tr").count() == 6, "one row per employee")
+    p.click(".chip:has-text('جدول بالألوان')"); p.wait_for_selector(".mon-grid")
+    check(p.locator(".mon-grid tbody tr").count() == 6 and p.locator(".mon-grid-cell.g-ok").count() > 0, "attendance grid")
+    p.screenshot(path=f"{OUT}/m18_grid.png", full_page=True)
+    p.locator(".mon-grid-cell.g-ok").first.click(); p.wait_for_url("**/monitor/day/**")
+    p.go_back(); p.wait_for_selector(".chip:has-text('ملخص لكل موظف')"); p.click(".chip:has-text('ملخص لكل موظف')"); p.wait_for_selector(".table tbody tr")
     check(p.locator("th:has-text('إضافي')").count() == 1, "overtime column")
     p.wait_for_function("[...document.querySelectorAll('tr')].some(t => t.innerText.includes('أحمد علي') && t.querySelector('.mon-ot').innerText.includes('س'))")
     check(p.locator("tr:has-text('منى حسن') .mon-ot").inner_text() == "—", "no overtime, a dash")

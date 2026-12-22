@@ -201,3 +201,19 @@
 .mon-trend .mon-chart-plot { height: 160px; }
 .mon-trend .mon-chart-bars { gap: 10px; }
 .mon-trend-now .mon-chart-stack { opacity: .65; }
+.mon-grid-wrap { overflow-x: auto; }
+.mon-grid { border-collapse: separate; border-spacing: 2px; font-size: .78rem; }
+.mon-grid th { font-weight: 500; color: var(--ink-2); padding: 2px 3px; text-align: center; }
+.mon-grid th.mon-grid-fri { color: #b0b6c3; }
+.mon-grid td { text-align: center; padding: 0 6px; white-space: nowrap; }
+.mon-grid .mon-grid-name { text-align: start; position: sticky; inset-inline-start: 0; background: var(--card, #fff); padding-inline-end: .6rem; }
+.mon-grid td.mon-grid-cell { width: 26px; min-width: 26px; height: 24px; padding: 0; border-radius: 4px; background: #f1f3f6; font-size: .66rem; color: #fff; }
+.mon-grid td.mon-grid-cell[title]:not([title='']) { cursor: pointer; }
+.mon-grid td.mon-grid-cell:hover { outline: 2px solid #2b579755; }
+.mon-grid td.g-ok, i.mon-grid-cell.g-ok { background: #3aa66a; }
+.mon-grid td.g-late, i.mon-grid-cell.g-late { background: #e0a526; color: #3b2a00; }
+.mon-grid td.g-bad, i.mon-grid-cell.g-bad { background: #d24b4b; }
+.mon-grid td.g-off, i.mon-grid-cell.g-off { background: #c9d6e8; }
+.mon-grid td.g-none, i.mon-grid-cell.g-none { background: #e7e9ee; }
+i.mon-grid-cell { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+@media print { .mon-grid-cell { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
