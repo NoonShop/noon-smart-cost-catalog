@@ -1,0 +1,29 @@
+name: Server functions tests
+
+# كل دوال السيرفر (supabase/functions): فحص الأنواع والاختبارات
+on:
+  push:
+    paths: ["supabase/functions/**", ".github/workflows/functions-tests.yml"]
+  pull_request:
+    paths: ["supabase/functions/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  functions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: supabase/functions
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type check
+        run: for f in */; do echo "→ $f"; deno check "$f"*.ts; done
+      - name: Tests
+        run: deno test --allow-env --allow-net=127.0.0.1
