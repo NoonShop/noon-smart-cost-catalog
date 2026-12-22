@@ -46,6 +46,9 @@ with sync_playwright() as pw:
     check("منتج 79%" in p.inner_text(".mon-card:has-text('أحمد علي')"), "today's productive share on the card")
     p.click(".stat:has-text('على حاجة غير منتجة')"); check(p.locator(".mon-card").count() == 1, "filter unproductive now")
     p.click(".stat:has-text('حركة مشبوهة')"); check(p.locator(".mon-card").count() == 1, "filter suspicious")
+    p.wait_for_selector(".stat:has-text('في إجازة')")
+    p.click(".stat:has-text('في إجازة')"); check(p.locator(".mon-card").count() == 1 and "إجازة سنوية لحد" in p.inner_text(".mon-card"), "on leave today, from HR")
+    p.click(".stat:has-text('مش متصلين')"); check(p.locator(".mon-card:has-text('محمود فتحي')").count() == 0, "on leave is not offline"); p.click(".stat:has-text('حركة مشبوهة')")
 
     check("⚠ 1 تنبيه" in p.inner_text(".mon-card:has-text('سارة يوسف')"), "open alert on the live card")
     p.click(".stat:has-text('في استراحة')"); check(p.locator(".mon-card").count() == 1, "filter on a break")
@@ -115,7 +118,10 @@ with sync_playwright() as pw:
     # الحضور
     p.goto(URL + "#/monitor/attendance"); p.wait_for_selector(".table tbody tr")
     check(p.locator(".table tbody tr").count() == 6, "one row per employee")
+    p.wait_for_selector(".mon-daysoff")
+    check("محمود فتحي" in p.inner_text(".mon-daysoff") and "إجازة سنوية" in p.inner_text(".mon-daysoff"), "HR leaves in attendance")
     p.click(".chip:has-text('جدول بالألوان')"); p.wait_for_selector(".mon-grid")
+    p.screenshot(path=f"{OUT}/m19_daysoff.png", full_page=True)
     check(p.locator(".mon-grid tbody tr").count() == 6 and p.locator(".mon-grid-cell.g-ok").count() > 0, "attendance grid")
     p.screenshot(path=f"{OUT}/m18_grid.png", full_page=True)
     p.locator(".mon-grid-cell.g-ok").first.click(); p.wait_for_url("**/monitor/day/**")

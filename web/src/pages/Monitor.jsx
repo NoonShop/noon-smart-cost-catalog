@@ -2,7 +2,7 @@
 // Who sees what is decided by the database; the tabs here only hide what would be refused anyway.
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { monitor } from '@api'
-import { useLoad, Loading, ErrorBox, Empty, Stat, go, can } from '../ui.jsx'
+import { useLoad, Loading, ErrorBox, Empty, Notice, Stat, go, can } from '../ui.jsx'
 import {
   cairoToday, addDays, weekStart, dayLabel, dayShortLabel, clock, dur, pct, since, STATE, StateBadge, eventLabel, eventTone, ShotGrid,
 } from './monitor/shared.jsx'
@@ -83,6 +83,10 @@ function Live({ access }) {
   const cats = useLoad(() => monitor.appCategories(), [])
   const prod = useLoad(() => monitor.productivity(cairoToday(), cairoToday()), [Math.floor(tick / 4)])
   const kindOf = useMemo(() => kindClassifier(cats.data), [cats.data])
+  // HR's leaves and holidays today (0114), every ~10 minutes
+  const offToday = useLoad(() => monitor.daysOff(cairoToday(), cairoToday()), [Math.floor(tick / 20)])
+  const leaveBy = useMemo(() => Object.fromEntries((offToday.data?.leaves || []).filter((l) => l.status === 'approved').map((l) => [l.employee_id, l])), [offToday.data])
+  const holidayToday = (offToday.data?.holidays || []).find((h) => h.day === cairoToday())
   const prodBy = useMemo(() => Object.fromEntries((prod.data || []).map((r) => [r.employee_id, r.pct])), [prod.data])
   const openBy = useMemo(() => {
     const m = {}
@@ -96,11 +100,13 @@ function Live({ access }) {
   const [f, setF] = useState('all')
   if (error) return <ErrorBox error={error} onRetry={reload} />
   if (!data) return <Loading />
-  const n = (s) => data.filter((x) => x.state === s).length
+  const onLeave = (x) => !!leaveBy[x.id] && !x.online
+  const n = (s) => data.filter((x) => x.state === s && !onLeave(x)).length
+  const nLeave = data.filter(onLeave).length
   const online = data.filter((x) => x.online).length
   const kindNow = (x) => (x.state === 'active' && x.app && !x.on_break ? kindOf(x.app, x.title) : null)
   const unproductive = data.filter((x) => kindNow(x) === 'unproductive').length
-  const rows = data.filter((x) => f === 'all' || x.state === f || (f === 'online' && x.online) || (f === 'unproductive' && kindNow(x) === 'unproductive'))
+  const rows = data.filter((x) => f === 'all' || (f === 'leave' ? onLeave(x) : (x.state === f && !onLeave(x)) || (f === 'online' && x.online) || (f === 'unproductive' && kindNow(x) === 'unproductive')))
   return (
     <>
       <div className="stats">
@@ -111,7 +117,9 @@ function Live({ access }) {
         {n('break') > 0 && <Stat label="في استراحة" value={n('break')} onClick={() => setF('break')} />}
         <Stat label="حركة مشبوهة" value={n('suspicious')} tone={n('suspicious') ? 'bad' : undefined} onClick={() => setF('suspicious')} />
         <Stat label="مش متصلين" value={n('offline') + n('no_device')} onClick={() => setF('offline')} />
+        {nLeave > 0 && <Stat label="في إجازة" value={nLeave} onClick={() => setF('leave')} />}
       </div>
+      {holidayToday && <Notice>النهارده إجازة رسمية: <b>{holidayToday.name}</b> (من «شؤون الموظفين») — مفيش غياب ولا تأخير بيتحسب.</Notice>}
       <div className="toolbar mon-live-bar">
         {f !== 'all' && <button className="btn btn-sm" onClick={() => setF('all')}>عرض الكل ✕</button>}
         <span className="muted small">{loading ? 'بيتحدث…' : 'بيتحدث تلقائيًا كل 30 ثانية'}</span>
@@ -119,14 +127,15 @@ function Live({ access }) {
       {!rows.length ? <Empty>{data.length ? 'مفيش حد في الفلتر ده.' : 'لسه مفيش موظفين — ضيفهم من «الموظفين والأقسام» وبعدين سطّب البرنامج على أجهزتهم.'}</Empty> : (
         <div className="mon-live">
           {rows.map((x) => (
-            <button key={x.id} type="button" className={`mon-card mon-card-${x.state}`} onClick={() => go(`monitor/day/${x.id}`)}>
+            <button key={x.id} type="button" className={`mon-card mon-card-${onLeave(x) ? 'leave' : x.state}`} onClick={() => go(`monitor/day/${x.id}`)}>
               <span className="mon-card-head">
                 <b>{x.name}</b>
-                <StateBadge state={x.state} />
+                {onLeave(x) ? <span className="badge badge-muted">في إجازة</span> : <StateBadge state={x.state} />}
               </span>
               <span className="muted small">{x.group || 'من غير قسم'}{x.device ? ` · ${x.device}` : ''}</span>
               <span className="mon-card-app" title={x.title || ''}>
-                {x.on_break ? <span className="mon-card-break-note">{x.on_break.label} من {clock(x.on_break.since)} ({dur(Math.round((Date.now() - new Date(x.on_break.since)) / 60000))})</span>
+                {onLeave(x) ? <span className="mon-card-break-note">{leaveBy[x.id].label}{leaveBy[x.id].to > cairoToday() ? ` لحد ${shortDate(leaveBy[x.id].to)}` : ' النهارده'}</span>
+                  : x.on_break ? <span className="mon-card-break-note">{x.on_break.label} من {clock(x.on_break.since)} ({dur(Math.round((Date.now() - new Date(x.on_break.since)) / 60000))})</span>
                   : x.app ? <>{kindNow(x) && kindNow(x) !== 'neutral' && <span className={`mon-kind-tag k-${kindNow(x)}`}>{kindNow(x) === 'productive' ? 'منتج' : 'غير منتج'}</span>}<b>{x.app}</b> {x.title ? `— ${x.title}` : ''}</> : <span className="muted">{x.state === 'offline' ? `آخر اتصال ${since(x.last_seen)}` : '—'}</span>}
               </span>
               <span className="mon-card-foot">
@@ -414,10 +423,12 @@ function OvertimeCell({ o }) {
 }
 
 /** one cell per employee per day: present / late / absent / day off, the day's work on hover, a click opens the day */
-const GRID_STATES = [['ok', 'حاضر'], ['late', 'متأخر'], ['bad', 'غياب'], ['off', 'إجازة'], ['none', 'مفيش نشاط']]
+const GRID_STATES = [['ok', 'حاضر'], ['late', 'متأخر'], ['bad', 'غياب'], ['off', 'إجازة'], ['none', 'مفيش نشاط'], ['before', 'قبل المراقبة']]
+const shortDate = (d) => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`
 function gridState(r) {
   if (!r) return null
   if (r.absent) return 'bad'
+  if (r.off === 'قبل المراقبة' && !r.first) return 'before'
   if (!r.work_day) return r.first ? 'ok' : 'off'
   if (!r.first) return 'none'
   return r.late > 15 ? 'late' : 'ok'
@@ -428,7 +439,7 @@ function AttendanceGrid({ rows, people, from, to }) {
   for (let d = from; d <= to && d <= cairoToday(); d = addDays(d, 1)) days.push(d)
   const wd = (d) => new Date(`${d}T12:00:00Z`).getUTCDay()
   const tip = (p, r) => {
-    const st = { ok: 'حاضر', late: `متأخر ${r.late} دقيقة`, bad: 'غياب', off: r.off || 'إجازة', none: 'مفيش نشاط' }[gridState(r)]
+    const st = { ok: 'حاضر', late: `متأخر ${r.late} دقيقة`, bad: 'غياب', off: r.off || 'إجازة', none: 'مفيش نشاط', before: 'قبل المراقبة' }[gridState(r)]
     return `${p.name} · ${dayShortLabel(r.day)}: ${st}${r.first ? ` · ${clock(r.first)} – ${clock(r.last)} · شغل ${dur(r.work)}` : ''}`
   }
   return (
@@ -464,6 +475,31 @@ function AttendanceGrid({ rows, people, from, to }) {
       <div className="mon-legend">
         {GRID_STATES.map(([k, l]) => <span key={k}><i className={`mon-dot mon-grid-cell g-${k}`} />{l}</span>)}
         <span className="muted">الرقم في الخانة الصفرا = دقايق التأخير · وقّف على أي خانة تشوف تفاصيلها، ودوس عليها تفتح اليوم</span>
+      </div>
+    </div>
+  )
+}
+
+/** HR's leaves and official holidays in the range, and the holidays coming (0114) — read from «شؤون الموظفين», nothing entered here */
+function DaysOff({ from, to, group }) {
+  const { data } = useLoad(() => monitor.daysOff(from, to, group ? Number(group) : null), [from, to, group])
+  if (!data) return null
+  const today = cairoToday()
+  const span = (a, b) => (a === b ? shortDate(a) : `${shortDate(a)} – ${shortDate(b)}`)
+  const inRange = data.holidays.filter((h) => h.day <= to)
+  const coming = data.holidays.filter((h) => h.day > to && h.day > today).slice(0, 3)
+  if (!data.leaves.length && !inRange.length && !coming.length) return null
+  return (
+    <div className="card mon-daysoff">
+      <h2>الإجازات <span className="muted small">(من «شؤون الموظفين»)</span></h2>
+      <div className="mon-daysoff-list">
+        {inRange.map((h) => <span key={h.day} className="mon-daysoff-item mon-daysoff-holiday"><b>إجازة رسمية</b> {h.name} · {shortDate(h.day)}</span>)}
+        {data.leaves.map((l, i) => (
+          <span key={i} className={`mon-daysoff-item ${l.status === 'pending' ? 'mon-daysoff-pending' : ''}`} title={l.status === 'pending' ? 'لسه مستني موافقة في شؤون الموظفين' : ''}>
+            <b>{l.name}</b> {l.label} · {span(l.from, l.to)}{l.days === 2 ? ' (يومين)' : l.days > 2 ? ` (${l.days} ${l.days > 10 ? 'يوم' : 'أيام'})` : ''}{l.status === 'pending' && <span className="badge badge-warn">مستني موافقة</span>}
+          </span>
+        ))}
+        {coming.map((h) => <span key={h.day} className="mon-daysoff-item mon-daysoff-holiday muted">جاية: {h.name} · {shortDate(h.day)}</span>)}
       </div>
     </div>
   )
@@ -546,6 +582,7 @@ function Attendance({ from: f0, to: t0 }) {
       <RangePicker from={from} to={to} onChange={nav} extra={extra} />
       {ex.error && <ErrorBox error={ex.error} />}
       <p className="muted small">التأخير = أول نشاط بعد بداية المواعيد (أكتر من 15 دقيقة بيتحسب يوم تأخير). الغياب = يوم شغل مفيش فيه أي نشاط. الإجازات الرسمية والإجازات المتوافق عليها في «شؤون الموظفين» مش بتتحسب غياب. الإضافي = شغل فعلي على الجهاز قبل أو بعد المواعيد، أو في يوم إجازة.</p>
+      <DaysOff from={from} to={to} group={group} />
       {error ? <ErrorBox error={error} onRetry={reload} /> : loading && !data ? <Loading /> : !data.length ? <Empty>مفيش بيانات.</Empty> : view === 'people' ? (
         <div className="table-wrap">
           <table className="table">
