@@ -170,7 +170,7 @@ export default function Rules({ me, ctx, reload }) {
           <h2>الإجازات</h2>
           <N label="الرصيد السنوي الافتراضي (يوم)" value={r.annual.default_days} onChange={setRule('annual', 'default_days')} hint="تقدر تغيّره لكل موظف من بياناته" />
           <label className="check"><input type="checkbox" checked={r.sick_deducts} onChange={(e) => setR({ ...r, sick_deducts: e.target.checked })} /> الإجازة المرضية بتتحسب زي الغياب</label>
-          <N label="رصيد آخر السنة بالفلوس: كام يوم = شهر مرتب" value={r.annual.cash_month_days ?? 14} onChange={setRule('annual', 'cash_month_days')} hint={`يعني اللي فاضله ${num(r.annual.cash_month_days || 14)} يوم ياخد شهر، واللي فاضله ${num((r.annual.cash_month_days || 14) / 2)} ياخد نص شهر. اكتب 30 لو عاوز اليوم بيومه`} />
+          <N label="رصيد آخر السنة بالفلوس: كام يوم = شهر مرتب" value={r.annual.cash_month_days ?? 14} onChange={setRule('annual', 'cash_month_days')} hint={`اللي فاضله ${num(r.annual.cash_month_days || 14)} يوم ياخد شهر، وأقل من كده كل يوم بيوميته العادية (المرتب ÷ ${num(+f.daily_divisor || 30)})`} />
           <N label="أقصى أيام تترحّل للسنة الجديدة (فاضي = من غير حد)" value={r.annual.carry_over_max ?? ''} onChange={(v) => setRule('annual', 'carry_over_max')(v === '' ? null : v)} hint="الترحيل أو الفلوس بيتحددوا لكل موظف من «رصيد السنة»" />
           <N label="الإجازة بدون مرتب: خصم (يوم)" step={0.25} value={r.unpaid_deduct_days} onChange={(v) => setR({ ...r, unpaid_deduct_days: v })} />
         </div>

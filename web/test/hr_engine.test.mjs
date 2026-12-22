@@ -342,5 +342,6 @@ test('last year\'s balance: carried into the new year, or cash at 14 days = a mo
   assert.deepEqual([c.entitlement, c.carried, c.remaining], [27, 6, 27]);
   assert.equal(ab({ ...base, leaveYears: [{ year: 2026, status: 'chosen', carry_days: 6 }] }).remaining, 21);
   assert.equal(ab({ ...base, from: '2026-01-01', to: '2026-12-31' }).remaining, 16);
-  assert.equal(leaveCash(E, ST, 14), 6000); assert.equal(leaveCash(E, ST, 7), 3000);
+  assert.equal(leaveCash(E, ST, 14), 6000); assert.equal(leaveCash(E, ST, 7), 1400);
+  assert.equal(leaveCash(E, ST, 13), 2600); assert.equal(leaveCash(E, ST, 21), 7400); assert.equal(leaveCash(E, ST, 0), 0);
 });

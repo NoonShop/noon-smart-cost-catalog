@@ -68,7 +68,7 @@ export default function LeaveYear({ ctx: base, reload: reloadBase }) {
       <div className="between"><h1>رصيد إجازات {year}</h1>
         <div className="pills">{[thisYear - 2, thisYear - 1, thisYear].map((y) => <button key={y} className={`pill ${y === year ? 'on' : ''}`} onClick={() => setYear(y)}>{y}</button>)}</div></div>
       <div className="muted">{closed
-        ? `اللي فاضل لكل موظف من ${year}: يترحّل لرصيد ${year + 1}، أو ياخد بداله فلوس بتنزل في مرتبه. ${num(n)} يوم = شهر مرتب، والأقل بنسبته (من القواعد). تقدر تقسم الأيام بين الاتنين.`
+        ? `اللي فاضل لكل موظف من ${year}: يترحّل لرصيد ${year + 1}، أو ياخد بداله فلوس بتنزل في مرتبه. ${num(n)} يوم = شهر مرتب، وأقل من كده كل يوم بيوميته العادية. تقدر تقسم الأيام بين الاتنين.`
         : `السنة لسه ماخلصتش، وده الرصيد لحد النهارده. أول يناير هتختار لكل موظف: ترحيل ولا فلوس.`}</div>
       {closed && waiting > 0 && <div className="amber">{waiting} موظف لسه رصيدهم ماتقفلش.</div>}
       {!ctx || !approved ? <Loading /> : (

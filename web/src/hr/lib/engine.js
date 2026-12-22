@@ -7,7 +7,7 @@ export const DEFAULT_RULES = {
   early: { tiers: [{ up_to: 60, days: 0.25 }, { up_to: 120, days: 0.5 }, { up_to: 100000, days: 1 }] },
   permission: { per_month: 2, max_minutes: 120, over_limit_days: 0.25 },
   missing_punch_days: 0,
-  annual: { default_days: 21, min_notice_days: 0, carry_over_max: null, cash_month_days: 14 },   // الترحيل: null = من غير حد؛ الفلوس: كل كام يوم رصيد = شهر مرتب
+  annual: { default_days: 21, min_notice_days: 0, carry_over_max: null, cash_month_days: 14 },   // الترحيل: null = من غير حد؛ الفلوس: كل كام يوم رصيد = شهر مرتب (والأقل باليوم)
   sick_deducts: false,
   unpaid_deduct_days: 1,
   // الأوفرتايم من البصمة: الدقايق بعد ميعاد الانصراف (بعد أول after_min)، مقرّبة لـ round_to، × النسبة من أجر الساعة
@@ -451,13 +451,14 @@ function openingUsed(emp, year, firstYear) {
   return Number(emp.opening_leave_year || firstYear) === Number(year) ? Number(emp.opening_leave_used || 0) : 0;
 }
 
-// رصيد السنة اللي خلصت بالفلوس: الأيام × (المرتب ÷ أيام الشهر في القاعدة). 14 يوم = شهر، والأقل بنسبته
+// رصيد السنة اللي خلصت بالفلوس: كل 14 يوم كاملين (من القاعدة) = شهر مرتب، والباقي كل يوم بيوميته العادية (المرتب ÷ 30)
 export function leaveCash(emp, settings, days) {
   const n = Number(mergeRules(settings?.rules).annual.cash_month_days || settings?.daily_divisor || 30);
   const divisor = Number(settings?.daily_divisor || 30);
   const month = emp.pay_type === 'daily' ? Number(emp.daily_rate || 0) * divisor
     : emp.pay_type === 'hourly' ? Number(emp.hourly_rate || 0) * 8 * divisor : Number(emp.base_salary || 0);
-  return Math.round((month / n) * days * 100) / 100;
+  const full = Math.floor(days / n);
+  return Math.round((full * month + (days - full * n) * (month / divisor)) * 100) / 100;
 }
 
 // أثر طلب قبل ما يتبعت: بنحسب الفترة مرة من غير الطلب ومرة كأنه اتوافق عليه
