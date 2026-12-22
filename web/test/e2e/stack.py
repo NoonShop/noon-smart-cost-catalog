@@ -1,12 +1,22 @@
-"""Serves the built site and stands in for Supabase: /rest/v1 → PostgREST, /auth/v1 → a fixed test session."""
+"""Serves the built site and stands in for Supabase: /rest/v1 → PostgREST, /auth/v1 → a test session for any password,
+/functions/v1/<name> → the server function started on its own port (E2E_FUNCTIONS = {"name": port}), else 503.
+
+    python3 stack.py <dist>          serve
+    python3 stack.py --service-key   print a service-role key for the functions
+"""
 import base64, hashlib, hmac, http.server, json, os, sys, time, urllib.request, functools
-DIST, SECRET = sys.argv[1], b"e2e-test-secret-e2e-test-secret-e2e-test-secret"
-USERS = json.loads(os.environ["E2E_USERS"])   # email -> uuid
+SECRET = b"e2e-test-secret-e2e-test-secret-e2e-test-secret"
 def b64(x): return base64.urlsafe_b64encode(x).rstrip(b"=").decode()
-def jwt(sub, email):
-    h = b64(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
-    p = b64(json.dumps({"sub": sub, "email": email, "role": "authenticated", "aud": "authenticated", "exp": int(time.time()) + 86400}).encode())
+def sign(claims):
+    h = b64(json.dumps({"alg": "HS256", "typ": "JWT"}).encode()); p = b64(json.dumps(claims).encode())
     return f"{h}.{p}.{b64(hmac.new(SECRET, f'{h}.{p}'.encode(), hashlib.sha256).digest())}"
+def jwt(sub, email):
+    return sign({"sub": sub, "email": email, "role": "authenticated", "aud": "authenticated", "exp": int(time.time()) + 86400})
+if sys.argv[1] == "--service-key":
+    print(sign({"role": "service_role", "iss": "e2e", "exp": int(time.time()) + 86400})); sys.exit(0)
+DIST = sys.argv[1]
+USERS = json.loads(os.environ["E2E_USERS"])   # email -> uuid
+FUNCTIONS = json.loads(os.environ.get("E2E_FUNCTIONS") or "{}")
 def user(sub, email): return {"id": sub, "aud": "authenticated", "role": "authenticated", "email": email, "app_metadata": {}, "user_metadata": {}, "created_at": "2026-12-01T00:00:00Z"}
 class H(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -16,9 +26,9 @@ class H(http.server.SimpleHTTPRequestHandler):
     def do_OPTIONS(self): self.send_response(204); self._cors(); self.end_headers()
     def _json(self, code, obj):
         b = json.dumps(obj).encode(); self.send_response(code); self._cors(); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
-    def _proxy(self):
+    def _proxy(self, url=None):
         n = int(self.headers.get("Content-Length") or 0); body = self.rfile.read(n) if n else None
-        url = "http://127.0.0.1:3300" + self.path[len("/rest/v1"):]
+        url = url or "http://127.0.0.1:3300" + self.path[len("/rest/v1"):]
         hdr = {k: v for k, v in self.headers.items() if k.lower() not in ("host", "content-length", "apikey", "connection", "accept-encoding")}
         auth = hdr.get("Authorization") or hdr.get("authorization") or ""
         if not auth.count(".") == 2: hdr.pop("Authorization", None); hdr.pop("authorization", None)   # the publishable key is not a JWT here
@@ -45,7 +55,12 @@ class H(http.server.SimpleHTTPRequestHandler):
     def _route(self):
         if self.path.startswith("/rest/v1"): return self._proxy()
         if self.path.startswith("/auth/v1"): return self._auth()
-        if self.path.startswith("/functions/v1"): return self._json(503, {"error": "edge functions are not part of this test"})
+        if self.path.startswith("/functions/v1/"):
+            name = self.path[len("/functions/v1/"):].split("?")[0].split("/")[0]
+            if name in FUNCTIONS:
+                if self.command == "OPTIONS": return self.do_OPTIONS()
+                return self._proxy(f"http://127.0.0.1:{FUNCTIONS[name]}/" + self.path.split(name, 1)[1].lstrip("/"))
+            return self._json(503, {"error": f"the function {name} is not part of this test"})
         return None
     def do_GET(self):
         if self._route() is None: super().do_GET()

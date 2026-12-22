@@ -1,7 +1,7 @@
 // Supabase Edge Function: sync-odoo
 // Secrets (set in Supabase → Edge Functions → Secrets):
 //   GITHUB_TOKEN  fine-grained token, only this repo, permission "Actions: Read and write"
-// Optional: GITHUB_REPO (default osamagendy/noon-smart-cost-catalog), GITHUB_WORKFLOW (default scheduled-jobs.yml)
+// Optional: GITHUB_REPO (default NoonShop/noon-smart-cost-catalog), GITHUB_WORKFLOW (default scheduled-jobs.yml)
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { handle } from "./handler.ts";
 
@@ -22,7 +22,9 @@ async function ghFetch(url: string, init: RequestInit): Promise<Response> {
 const url = Deno.env.get("SUPABASE_URL")!;
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const repo = Deno.env.get("GITHUB_REPO") ?? "osamagendy/noon-smart-cost-catalog";
+const repo = Deno.env.get("GITHUB_REPO") ?? "NoonShop/noon-smart-cost-catalog";
+// GitHub API address: the real one, or a stand-in in the end-to-end test (web/test/e2e/run_functions.sh)
+const ghApi = Deno.env.get("GITHUB_API") ?? "https://api.github.com";
 const workflow = Deno.env.get("GITHUB_WORKFLOW") ?? "scheduled-jobs.yml";
 
 const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
@@ -61,7 +63,7 @@ Deno.serve((req) =>
     async dispatch() {
       const token = Deno.env.get("GITHUB_TOKEN");
       if (!token) throw new Error("مفتاح GitHub غير مضبوط في إعدادات الدالة");
-      const res = await ghFetch(`https://api.github.com/repos/${repo}/actions/workflows/${workflow}/dispatches`, {
+      const res = await ghFetch(`${ghApi}/repos/${repo}/actions/workflows/${workflow}/dispatches`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${token}`,
