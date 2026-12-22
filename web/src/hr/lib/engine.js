@@ -8,8 +8,8 @@ export const DEFAULT_RULES = {
   // الأذونات (تأخير أو انصراف بدري) بالساعة الكاملة: 5 دقايق = ساعة، وساعة و5 دقايق = ساعتين.
   // الزيادة بتتحسب بقاعدة التأخير/الانصراف. واللي مااتستخدمش بيشيل أكبر خصومات تأخير وانصراف آخر الشهر
   permission: { hours_per_month: 4, max_minutes: 120 },
-  // الانصراف من وقت الحضور: جه بدري يمشي بدري. late_makes_up: اللي اتأخر يكمّل ساعاته بعد ميعاد الوردية
-  flex: { enabled: true, late_makes_up: true },
+  // الانصراف من وقت الحضور: جه بدري يمشي بدري. وآخر ميعاد انصراف هو المكتوب في الوردية: اللي اتأخر مابيعوّضش
+  flex: { enabled: true },
   missing_punch_days: 0,
   annual: { default_days: 21, min_notice_days: 0, carry_over_max: null, cash_month_days: 14 },   // الترحيل: null = من غير حد؛ الفلوس: كل كام يوم رصيد = شهر مرتب (والأقل باليوم)
   sick_deducts: false,
@@ -313,14 +313,13 @@ export function computeDays(input) {
 }
 
 // خصم التأخير والانصراف البدري في يوم حضور، بعد الدقايق اللي الإذن غطاها (covLate / covEarly).
-// التأخير من بداية الوردية المكتوبة؛ والانصراف من وقت حضوره + ساعات الوردية: جه 9 بدل 10 يمشي 6 بدل 7.
+// التأخير من بداية الوردية المكتوبة؛ والانصراف من وقت حضوره + ساعات الوردية: جه 9 بدل 10 يمشي 6 بدل 7. واللي جه متأخر بيمشي في ميعاد الوردية.
 function chargeDay(c) {
   const { rules } = c; const len = c.endAt - c.startAt;
   const late = c.in != null ? Math.max(0, c.in - c.startAt) : 0;
   const lateLeft = Math.max(0, late - c.covLate);
-  const credit = Math.min(late, c.covLate);      // التأخير اللي بإذن مش مطلوب منه يعوّضه
   let due = c.endAt;
-  if (c.in != null && rules.flex.enabled) due = (late && !rules.flex.late_makes_up ? c.startAt : c.in - credit) + len;
+  if (c.in != null && rules.flex.enabled) due = Math.min(c.in, c.startAt) + len;
   const early = c.out != null && c.in != null ? Math.max(0, due - c.out) : 0;
   const earlyLeft = Math.max(0, early - c.covEarly);
   const lateDays = lateLeft > c.grace ? tierDays(rules.late.tiers, lateLeft) : 0;

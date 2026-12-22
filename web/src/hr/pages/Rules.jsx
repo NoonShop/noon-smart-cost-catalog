@@ -134,8 +134,7 @@ export default function Rules({ me, ctx, reload }) {
         <div className="card">
           <h2>ساعات العمل والانصراف</h2>
           <label className="check"><input type="checkbox" checked={!!r.flex.enabled} onChange={(e) => setRule('flex', 'enabled')(e.target.checked)} /> الانصراف بيتحسب من وقت الحضور: وردية 10 لـ 7، اللي ييجي 9 يمشي 6</label>
-          {r.flex.enabled && <label className="check"><input type="checkbox" checked={!!r.flex.late_makes_up} onChange={(e) => setRule('flex', 'late_makes_up')(e.target.checked)} /> واللي ييجي متأخر يكمّل ساعاته: جه 11 يمشي 8، ولو مشي 7 يبقى انصراف بدري ساعة فوق التأخير</label>}
-          <div className="muted small">التأخير دايماً من بداية الوردية المكتوبة. عدد الساعات = طول الوردية نفسها.</div>
+          <div className="muted small">التأخير دايماً من بداية الوردية المكتوبة. وآخر ميعاد انصراف هو المكتوب، فاللي ييجي متأخر مابيعوّضش. عدد الساعات = طول الوردية نفسها.</div>
         </div>
         <div className="card">
           <h2>نص يوم</h2>

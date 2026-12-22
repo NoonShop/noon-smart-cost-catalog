@@ -58,7 +58,7 @@ test('late tiers and grace', () => {
   const days = computeDays({ ...base, settle: false, punches: ps });
   const d1 = days.find((d) => d.date === '2026-12-01'); const d2 = days.find((d) => d.date === '2026-12-02');
   assert.equal(d1.deductDays, 0);
-  assert.equal(d2.deductDays, 0.5);   // اتأخر 40 دقيقة (ربع) ومشي من غير ما يكمّلهم (ربع)
+  assert.equal(d2.deductDays, 0.25);
 });
 
 test('approved late permission excuses; 90 minutes = 2 hours; over the 4 hours it is ordinary lateness', () => {
@@ -69,7 +69,7 @@ test('approved late permission excuses; 90 minutes = 2 hours; over the 4 hours i
   const days = computeDays({ ...base, punches: ps, requests: reqs });
   const s = summarize(days, emp, settings);
   assert.equal(s.totals.permissions, 2); assert.equal(s.totals.permHours, 4);
-  assert.equal(s.money.late, 200);    // التالت من غير ساعات: نص يوم تأخير، ونص عشان ماكمّلش ساعاته
+  assert.equal(s.money.late, 100);
 });
 
 test('annual leave counts in monthly allowance', () => {
@@ -307,7 +307,7 @@ test('a punch after midnight up to the limit closes the day before; after the li
 test('a shift that ends the next day', () => {
   const d = on(run({ shift: N8, punches: pp('2026-12-01T20:05', '2026-12-02T04:10') }), '2026-12-01');
   assert.deepEqual([d.in, d.out, d.schedMin, d.earlyMin, d.deductDays], [1205, 1690, 480, 0, 0]);
-  assert.equal(on(run({ shift: N8, punches: pp('2026-12-01T20:05', '2026-12-02T01:00') }), '2026-12-01').earlyMin, 185);   // حضر 8:05 فانصرافه 4:05
+  assert.equal(on(run({ shift: N8, punches: pp('2026-12-01T20:05', '2026-12-02T01:00') }), '2026-12-01').earlyMin, 180);
 });
 test('a dated shift leaves the other days alone, and rotation works', () => {
   const assignments = [{ from_date: '2026-12-01', to_date: '2026-12-03', shift_id: 'e', created_at: '1' }];
@@ -379,10 +379,10 @@ test('nine hours from the arrival: early in, early out; lateness still by the sh
   assert.deepEqual(g('02'), [0, 0, 0]);          // 5 دقايق: سماح
   assert.deepEqual(g('03'), [0, 30, 0.25]);
   assert.deepEqual(g('05'), [10, 0, 0]);
-  assert.deepEqual(g('06'), [60, 60, 0.5]);      // اتأخر ساعة ومشي في ميعاد الوردية: ناقصه ساعة كمان
+  assert.deepEqual(g('06'), [60, 0, 0.25]);      // اتأخر ساعة ومشي في ميعاد الوردية: تأخير بس
+  const s5 = r10({ shift: { ...T10, grace_minutes: 5 }, shifts: [{ ...T10, grace_minutes: 5 }], punches: [...D('01', '10:20', '18:55'), ...D('02', '10:05', '18:55'), ...D('03', '10:20', '18:54')] });
+  assert.deepEqual(['01', '02', '03'].map((d) => on(s5, `2026-12-${d}`).deductDays), [0.25, 0, 0.5]);   // سماح الانصراف 5 دقايق حتى للي اتأخر
   assert.deepEqual(g('07'), [60, 0, 0.25]);
-  const soft = r10({ settings: { ...ST, rules: { flex: { late_makes_up: false } } }, punches: D('06', '11:00', '19:00') });
-  assert.equal(on(soft, '2026-12-06').deductDays, 0.25);
   const off = r10({ settings: { ...ST, rules: { flex: { enabled: false } } }, punches: D('01', '09:00', '18:00') });
   assert.equal(on(off, '2026-12-01').earlyMin, 60);
 });
@@ -413,7 +413,13 @@ test('month end: more than two hours is not coverable, future permissions keep t
   assert.equal(on(r10({ settle: true, requests, punches: D('01', '10:30', '19:30') }), '2026-12-01').deductDays, 0.25);
   const ex = r10({ settle: true, exceptions: [{ day: '2026-12-01', waive_deduction: true, reason: 'x' }], punches: D('01', '10:30', '19:30') });
   assert.equal(on(ex, '2026-12-01').permHours, 0);
-  // اتأخر ساعة ومشي في ميعاد الوردية: إذن ساعة واحدة بيشيل الاتنين
+  // اتأخر ساعة ومشي في ميعاد الوردية: إذن ساعة بيشيله
   const both = on(r10({ settle: true, punches: D('01', '11:00', '19:00') }), '2026-12-01');
   assert.deepEqual([both.deductDays, both.permHours], [0, 1]);
+});
+test('overtime: anything after the written end of the shift, when the rule is on', () => {
+  const m = (a, b) => on(r10({ punches: D('01', a, b) }), '2026-12-01').otMin || 0;
+  assert.deepEqual([m('10:00', '20:00'), m('10:30', '20:00'), m('09:00', '18:30'), m('09:00', '19:00'), m('09:00', '19:10')], [60, 60, 0, 0, 10]);
+  const pay = (enabled) => { const settings = { ...ST, rules: { overtime: { enabled, after_min: 0, round_to: 1, multiplier: 1 } } }; return summarize(r10({ settings, punches: D('01', '10:00', '20:00') }), E, settings).totals.otMin; };
+  assert.deepEqual([pay(true), pay(false)], [60, 0]);
 });
