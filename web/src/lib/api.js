@@ -684,6 +684,8 @@ export const monitor = {
   /** work on the PC outside the shift and on days off (0108) */
   /** one employee's last weeks (0109) */
   trend: (employeeId, weeks = 8) => rpc('monitor_trend', { p_employee: employeeId, p_weeks: weeks }),
+  /** active / online minutes by weekday and hour (0117) */
+  hours: (from, to, groupId = null, employeeId = null) => rpc('monitor_hours', { p_from: from, p_to: to, p_group: groupId, p_employee: employeeId }),
   /** notes on an employee's day (0116) */
   dayNotes: (employeeId, from, to) => rpc('monitor_day_notes', { p_employee: employeeId, p_from: from, p_to: to }),
   addDayNote: (employeeId, day, body) => rpc('monitor_day_note_add', { p_employee: employeeId, p_day: day, p_body: body }),

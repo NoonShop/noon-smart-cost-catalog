@@ -1780,6 +1780,14 @@ export const monitor = {
     return rows.filter((r) => r.first && (r.employee_id === 1 || (r.employee_id === 3 && !r.work_day)))
       .map((r) => r.work_day ? { employee_id: r.employee_id, day: r.day, before: 20, after: 45, off_day: 0 } : { employee_id: r.employee_id, day: r.day, before: 0, after: 0, off_day: 90 })
   },
+  hours: (from, to, groupId = null, employeeId = null) => {
+    const out = []; const n = employeeId ? 1 : groupId ? 2 : 6
+    for (const dow of [6, 0, 1, 2, 3, 4]) for (let h = 8; h <= 19; h++) {
+      const busy = h >= 9 && h < 17 ? (h === 13 ? 25 : 48) : h === 17 ? 20 : 6
+      out.push({ dow, hour: h, days: 2, active: Math.round(busy * n * 2 * (dow === 4 ? 0.8 : 1)), online: Math.round(58 * n * 2) })
+    }
+    return delay(out)
+  },
   dayNotes: (employeeId, from, to) => delay(mon.notes.filter((x) => x.employee_id === Number(employeeId) && x.day >= from && x.day <= to)),
   addDayNote: (employeeId, day, body) => { const id = Date.now(); mon.notes.unshift({ id, employee_id: Number(employeeId), day, body, by: 'Osama', at: new Date().toISOString(), mine: true, can_delete: true }); return delay(id) },
   deleteDayNote: (id) => { mon.notes = mon.notes.filter((x) => x.id !== id); return delay(null) },

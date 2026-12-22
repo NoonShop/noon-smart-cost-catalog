@@ -77,7 +77,7 @@ with sync_playwright() as pw:
     xp = f"{OUT}/alerts.xlsx"; dl.value.save_as(xp)
     cells = [c for row in openpyxl.load_workbook(xp).active.iter_rows(values_only=True) for c in row if c is not None]
     check(dl.value.suggested_filename.startswith("monitor-alerts-dismissed") and "كان بيتفرج على فيديو تدريب" in cells and "مش مشكلة" in cells, "alerts export")
-    p.click(".chip:has-text('مفتوحة')"); p.wait_for_selector(".mon-alert")
+    p.click(".chip:has-text('مفتوحة')"); p.wait_for_selector("button:has-text('علّم الكل')"); p.wait_for_timeout(400)
     p.once("dialog", lambda d: d.accept()); p.click("button:has-text('علّم الكل')")
     p.wait_for_function("document.querySelectorAll('.mon-alert').length === 0")
     check(p.locator(".mon-alert").count() == 0, "all open alerts acknowledged at once")
@@ -237,6 +237,8 @@ with sync_playwright() as pw:
     check("شغل" in p.inner_text(".mon-chart:not(.mon-trend) .mon-tl-hover"), "chart hover readout")
     p.wait_for_selector(".mon-trend .mon-chart-col")
     check(p.locator(".mon-trend .mon-chart-col").count() == 8, "the team's eight weeks")
+    p.wait_for_selector(".mon-heat td")
+    check(p.locator(".mon-heat tbody tr").count() == 6 and p.locator(".mon-heat tbody tr >> nth=0 >> td").count() >= 11, "hours heat map")
     p.locator(".mon-trend .mon-chart-col").nth(4).hover()
     check("6 موظف" in p.inner_text(".mon-trend .mon-tl-hover") and "للفرد" in p.inner_text(".mon-trend .mon-tl-hover"), "team week readout")
     check(p.locator(".mon-report-table th:has-text('إضافي')").count() == 1, "overtime column in the report")

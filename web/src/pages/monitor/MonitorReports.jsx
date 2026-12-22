@@ -224,6 +224,10 @@ function TeamReport({ r, from, to, group, onEmployee }) {
         <h2>آخر 8 أسابيع {group ? '(القسم ده)' : '(الفريق كله)'}</h2>
         <WeekTrend team group={group} />
       </div>
+      <div className="card">
+        <h2>إمتى الشغل بيحصل</h2>
+        <HoursHeat from={from} to={to} group={group} people={rows.length} />
+      </div>
       {r.groups.length > 1 && (
         <div className="card">
           <h2>الأقسام</h2>
@@ -351,6 +355,40 @@ function WeekTrend({ employeeId, group, team = false }) {
   )
 }
 
+const DOW = [[6, 'السبت'], [0, 'الأحد'], [1, 'الاتنين'], [2, 'التلات'], [3, 'الأربع'], [4, 'الخميس'], [5, 'الجمعة']]
+/** when the work happens (0117): weekday × hour, the average minutes of real work per day in that hour */
+function HoursHeat({ from, to, group = null, employeeId = null, people = 1 }) {
+  const { data } = useLoad(() => monitor.hours(from, to, group || null, employeeId), [from, to, group, employeeId])
+  if (!data) return <Loading />
+  if (!data.length) return <Empty>مفيش نشاط في الفترة دي.</Empty>
+  const at = new Map(data.map((x) => [`${x.dow}-${x.hour}`, x]))
+  const avg = (x) => (x && x.days ? x.active / x.days : 0)
+  const max = Math.max(1, ...data.map(avg))
+  const hs = data.map((x) => x.hour)
+  const h0 = Math.min(8, ...hs); const h1 = Math.max(18, ...hs)
+  const hours = Array.from({ length: h1 - h0 + 1 }, (_, i) => h0 + i)
+  const days = DOW.filter(([d]) => d !== 5 || data.some((x) => x.dow === 5))
+  return (
+    <div className="mon-heat-wrap">
+      <table className="mon-heat">
+        <thead><tr><th />{hours.map((h) => <th key={h}>{h}</th>)}</tr></thead>
+        <tbody>
+          {days.map(([d, name]) => (
+            <tr key={d}>
+              <th>{name}</th>
+              {hours.map((h) => {
+                const x = at.get(`${d}-${h}`); const v = avg(x)
+                return <td key={h} style={{ '--a': v / max }} title={x ? `${name} ${h}:00 — متوسط ${Math.round(v)} دقيقة شغل فعلي${people > 1 ? ' (الفريق كله)' : ''}، والجهاز شغّال ${Math.round(x.online / x.days)} دقيقة` : `${name} ${h}:00 — مفيش`} />
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="muted small">كل خانة = متوسط دقايق الشغل الفعلي (إيد على الماوس أو الكيبورد) في الساعة دي{people > 1 ? ' للفريق كله' : ''}. الأغمق = شغل أكتر.</p>
+    </div>
+  )
+}
+
 /** the employee against everyone the viewer follows, same range: the team average and his place */
 function VsTeam({ e, from, to }) {
   const { data } = useLoad(() => monitor.report(from, to, null, null), [from, to])
@@ -431,6 +469,10 @@ function EmployeeReport({ r, from, to, onBack }) {
       <div className="card">
         <h2>آخر 8 أسابيع</h2>
         <WeekTrend employeeId={e.id} />
+      </div>
+      <div className="card">
+        <h2>إمتى بيشتغل</h2>
+        <HoursHeat from={from} to={to} employeeId={e.id} />
       </div>
       <div className="grid-2 mon-report-grid">
         <div className="card">
