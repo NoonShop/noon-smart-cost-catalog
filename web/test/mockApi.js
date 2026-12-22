@@ -1723,7 +1723,8 @@ const mon = (() => {
     ['collector_unstable', 'جامع البيانات بيقف كتير', true, 'low', { min_count: 5 }], ['late_start', 'تأخير في بداية اليوم', false, 'low', { grace_minutes: 15 }], ['punch_no_pc', 'بصم ومفيش شغل على الجهاز', true, 'medium', { min_minutes: 60 }], ['pc_no_punch', 'شغّال على الجهاز ومابصمش', true, 'low', { min_minutes: 60 }], ['unproductive_long', 'وقت كتير على حاجات غير منتجة', false, 'low', { min_minutes: 60 }], ['update_stuck', 'الجهاز مش بيتحدّث', true, 'medium', { min_failures: 5, min_minutes: 30 }], ['attendance_repeat', 'غياب أو تأخير متكرر الأسبوع ده', true, 'medium', { absent_days: 2, late_days: 3 }],
     ['idle_long', 'خمول طويل وقت الشغل', false, 'low', { min_minutes: 45 }]]
     .map(([kind, label, enabled, severity, params]) => ({ kind, label, enabled, severity, params, open: alerts.filter((a) => a.kind === kind && a.status === 'open').length }))
-  return { today, groups, employees, live, minutes, periods, shots, devices, levels, releases, audit, alerts, rules, cats: [{ match: 'app', pattern: 'excel.exe', kind: 'productive' }, { match: 'title', pattern: 'noon seller', kind: 'productive' }, { match: 'title', pattern: 'youtube', kind: 'unproductive' }, { match: 'title', pattern: 'facebook', kind: 'unproductive' }] }
+  const notes = [{ id: 2, employee_id: 4, day: '2026-12-10', body: 'كان في مشوار للشركة', by: 'Osama', at: '2026-12-10T12:00:00Z', mine: true, can_delete: true }, { id: 1, employee_id: 4, day: today, body: 'اتكلمت معاه عن التأخير', by: 'Osama', at: new Date().toISOString(), mine: true, can_delete: true }]
+  return { notes, today, groups, employees, live, minutes, periods, shots, devices, levels, releases, audit, alerts, rules, cats: [{ match: 'app', pattern: 'excel.exe', kind: 'productive' }, { match: 'title', pattern: 'noon seller', kind: 'productive' }, { match: 'title', pattern: 'youtube', kind: 'unproductive' }, { match: 'title', pattern: 'facebook', kind: 'unproductive' }] }
 })()
 const shotSvg = (id) => `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"><rect width="1280" height="720" fill="#dfe6f1"/><rect width="1280" height="48" fill="#2b5797"/><rect x="40" y="90" width="760" height="560" fill="#fff"/><g fill="#c8d1de">${Array.from({ length: 14 }, (_, i) => `<rect x="60" y="${110 + i * 38}" width="${300 + ((i * 97 + id.length * 13) % 420)}" height="18"/>`).join('')}</g><rect x="840" y="90" width="400" height="300" fill="#fff"/><text x="860" y="140" font-size="28" fill="#2b5797">${id.slice(-3)}</text></svg>`)}`
 export const monitor = {
@@ -1779,6 +1780,9 @@ export const monitor = {
     return rows.filter((r) => r.first && (r.employee_id === 1 || (r.employee_id === 3 && !r.work_day)))
       .map((r) => r.work_day ? { employee_id: r.employee_id, day: r.day, before: 20, after: 45, off_day: 0 } : { employee_id: r.employee_id, day: r.day, before: 0, after: 0, off_day: 90 })
   },
+  dayNotes: (employeeId, from, to) => delay(mon.notes.filter((x) => x.employee_id === Number(employeeId) && x.day >= from && x.day <= to)),
+  addDayNote: (employeeId, day, body) => { const id = Date.now(); mon.notes.unshift({ id, employee_id: Number(employeeId), day, body, by: 'Osama', at: new Date().toISOString(), mine: true, can_delete: true }); return delay(id) },
+  deleteDayNote: (id) => { mon.notes = mon.notes.filter((x) => x.id !== id); return delay(null) },
   daysOff: (from, to) => {
     const plus = (n) => { const d = new Date(`${mon.today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
     const leaves = [
