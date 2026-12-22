@@ -20,6 +20,9 @@ async function deviceToken(): Promise<string | undefined> {
   return cached.token;
 }
 
+// مين اتأخر / نسي يبصم: الأجهزة بتتصل كل كام ثانية، فبنسأل قاعدة البيانات مرة في الدقيقة بالكتير (وهي بتشيّك كل 4 دقايق)
+let lastTick = 0;
+
 Deno.serve(async (req) =>
   handle(req, {
     deviceToken: await deviceToken(),
@@ -41,5 +44,11 @@ Deno.serve(async (req) =>
       return data?.[0]?.updated_at ? new Date(data[0].updated_at).getTime() : 0;
     },
     now: () => Date.now(),
+    async alerts() {
+      if (Date.now() - lastTick < 60_000) return;
+      lastTick = Date.now();
+      const { data } = await admin.rpc("hr_attendance_tick");
+      if (data === true) await admin.functions.invoke("push-send", { body: {} });   // يوصّلها للموبايلات على طول
+    },
   })
 );

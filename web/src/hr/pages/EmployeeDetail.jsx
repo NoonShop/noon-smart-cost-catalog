@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { supabase, audit } from '../lib/supabase.js';
-import { employeePeriod, empPin, punchBelongs, teamName } from '../lib/data.js';
-import { periodFor, periodByKey } from '../lib/engine.js';
+import { DatedSchedules } from './Shifts.jsx';
+import { employeePeriod, empPin, punchBelongs, teamName, scheduleOf } from '../lib/data.js';
+import { periodFor, periodByKey, addDays, toMin } from '../lib/engine.js';
 import { dayLabel, money, num, timeLabel } from '../lib/format.js';
 import { DaysTable, Modal, toast, dayEffect } from '../components/ui.jsx';
 import PeriodPicker from '../components/PeriodPicker.jsx';
@@ -14,6 +15,40 @@ import { AuditList } from './AuditLog.jsx';
 
 export const ADJ_LABELS = { overtime: 'أوفرتايم', commission: 'عمولة', bonus: 'مكافأة', penalty: 'جزاء', deduction: 'خصم' };
 
+// إجازة رسمية اتاخدت في يوم تاني (للموظف ده بس)
+function HolidaySwap({ d, emp, ctx, me, reload, onClose }) {
+  const mine = (ctx.swaps || []).filter((w) => w.employee_id === emp.id);
+  const cur = mine.find((w) => w.holiday_day === d.date || w.taken_on === d.date);
+  const nameOf = (day) => ctx.holidays.find((h) => h.day === day)?.name || 'إجازة رسمية';
+  const isHoliday = ctx.holidays.some((h) => h.day === d.date);
+  const near = ctx.holidays.filter((h) => h.day !== d.date && h.day >= addDays(d.date, -90) && h.day <= addDays(d.date, 90) && !mine.some((w) => w.holiday_day === h.day));
+  const [other, setOther] = useState(isHoliday ? '' : near.filter((h) => h.day < d.date).pop()?.day || near[0]?.day || '');
+  async function save() {
+    if (!other) return toast(isHoliday ? 'اختار اليوم اللي أخده بدالها' : 'اختار الإجازة');
+    const row = { employee_id: emp.id, holiday_day: isHoliday ? d.date : other, taken_on: isHoliday ? other : d.date, created_by: me.id };
+    const { error } = await supabase.from('hr_holiday_swaps').insert(row);
+    if (error) return toast(/duplicate/.test(error.message) ? 'الإجازة دي أو اليوم ده متسجل ليه بدل قبل كده' : error.message);
+    toast('اتسجل البدل'); await reload(); onClose();
+  }
+  async function del() {
+    const { error } = await supabase.from('hr_holiday_swaps').delete().eq('id', cur.id);
+    if (error) return toast(error.message); toast('اتشال البدل'); await reload(); onClose();
+  }
+  if (cur) return <><h3>بدل إجازة رسمية</h3><div className="between"><span>{nameOf(cur.holiday_day)} ({dayLabel(cur.holiday_day)}) اتاخدت يوم {dayLabel(cur.taken_on)}</span><button className="btn sm danger" onClick={del}>شيل البدل</button></div></>;
+  if (!isHoliday && !near.length) return null;
+  return (
+    <>
+      <h3>{isHoliday ? `${nameOf(d.date)}: اشتغل فيها وأخد يوم تاني؟` : 'اليوم ده بدل إجازة رسمية؟'}</h3>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
+        {isHoliday ? <label className="f">أخدها يوم<input type="date" value={other} onChange={(e) => setOther(e.target.value)} /></label>
+          : <label className="f">بدل<select value={other} onChange={(e) => setOther(e.target.value)}>{near.map((h) => <option key={h.day} value={h.day}>{h.name} ({dayLabel(h.day)})</option>)}</select></label>}
+        <button className="btn" onClick={save}>أيوه، بدلها</button>
+      </div>
+      <div className="muted small">{isHoliday ? 'يوم الإجازة هيتحسب يوم شغل عادي، واليوم التاني إجازة.' : 'اليوم ده هيتحسب إجازة رسمية، ويوم الإجازة نفسه يوم شغل عادي ليه.'}</div>
+    </>
+  );
+}
+
 export function DayModal({ d, emp, ctx, me, reload, onClose }) {
   const ex = d.exception;
   const [reason, setReason] = useState(ex?.reason || ctx.settings.exception_reasons[0] || 'ظرف طارئ');
@@ -22,7 +57,12 @@ export function DayModal({ d, emp, ctx, me, reload, onClose }) {
   const [note, setNote] = useState(ex?.note || '');
   const [tin, setTin] = useState(''); const [tout, setTout] = useState('');
   const did = empPin(emp);
-  const dayPunches = ctx.punches.filter((p) => punchBelongs(emp, p) && p.punched_at.startsWith(d.date));
+  // البصمة بعد نص الليل لحد الحد المسموح بتتعرض في اليوم اللي اتحسبت عليه
+  const cut = scheduleOf(ctx, emp, d.date).nightCut; const prevCut = scheduleOf(ctx, emp, addDays(d.date, -1)).nightCut; const next = addDays(d.date, 1);
+  const at = (p) => +p.punched_at.slice(11, 13) * 60 + +p.punched_at.slice(14, 16);
+  const dayPunches = ctx.punches.filter((p) => punchBelongs(emp, p)
+    && ((p.punched_at.startsWith(d.date) && !(prevCut != null && at(p) <= prevCut)) || (cut != null && p.punched_at.startsWith(next) && at(p) <= cut)));
+  const outNext = cut != null && tout && toMin(tout) <= cut;
   async function saveEx() {
     const row = { employee_id: emp.id, day: d.date, reason, waive_deduction: wd, waive_balance: wb, note: note || null, created_by: me.id };
     const { error } = await supabase.from('hr_exceptions').upsert(row, { onConflict: 'employee_id,day' });
@@ -35,7 +75,7 @@ export function DayModal({ d, emp, ctx, me, reload, onClose }) {
     await audit(me.id, 'exception_delete', { id: ex.id, day: d.date }); toast('اتشال الاستثناء'); await reload(); onClose();
   }
   async function addPunches() {
-    const rows = [tin, tout].filter(Boolean).map((t) => ({ device_sn: emp.device_sn || '', device_user_id: did, punched_at: `${d.date}T${t}:00`, source: 'manual', created_by: me.id, note: 'تصحيح يدوي' }));
+    const rows = [[tin, d.date], [tout, outNext ? next : d.date]].filter(([t]) => t).map(([t, day]) => ({ device_sn: emp.device_sn || '', device_user_id: did, punched_at: `${day}T${t}:00`, source: 'manual', created_by: me.id, note: 'تصحيح يدوي' }));
     if (!rows.length) return;
     const { error } = await supabase.from('hr_punches').upsert(rows, { onConflict: 'device_sn,device_user_id,punched_at', ignoreDuplicates: true });
     if (error) return toast(error.message);
@@ -52,14 +92,16 @@ export function DayModal({ d, emp, ctx, me, reload, onClose }) {
       <h3>البصمات</h3>
       {dayPunches.length === 0 && <div className="muted">مفيش بصمات اليوم ده.</div>}
       {dayPunches.map((p) => (
-        <div key={p.id} className="between"><span>{timeLabel(+p.punched_at.slice(11, 13) * 60 + +p.punched_at.slice(14, 16))} <span className="muted small">({p.source === 'device' ? 'الجهاز' : p.source === 'upload' ? 'شيت' : 'يدوي'})</span></span>
+        <div key={p.id} className="between"><span>{timeLabel(at(p) + (p.punched_at.startsWith(next) ? 1440 : 0))} <span className="muted small">({p.source === 'device' ? 'الجهاز' : p.source === 'upload' ? 'شيت' : 'يدوي'})</span></span>
           <button className="btn sm danger" onClick={() => delPunch(p)}>امسح</button></div>
       ))}
       <div className="grid3">
         <label className="f">ضيف حضور<input type="time" value={tin} onChange={(e) => setTin(e.target.value)} /></label>
         <label className="f">ضيف انصراف<input type="time" value={tout} onChange={(e) => setTout(e.target.value)} /></label>
       </div>
+      {outNext && <div className="muted small">هتتسجل {dayLabel(next)} الفجر وتتحسب انصراف اليوم ده.</div>}
       <button className="btn" onClick={addPunches} disabled={!tin && !tout}>ضيف البصمة</button>
+      <HolidaySwap d={d} emp={emp} ctx={ctx} me={me} reload={reload} onClose={onClose} />
       <h3>استثناء لليوم ده</h3>
       <label className="f">السبب<select value={reason} onChange={(e) => setReason(e.target.value)}>{ctx.settings.exception_reasons.map((r) => <option key={r}>{r}</option>)}</select></label>
       <label className="check"><input type="checkbox" checked={wd} onChange={(e) => setWd(e.target.checked)} /> مايتخصمش من المرتب</label>
@@ -157,7 +199,7 @@ function Detail({ me, ctx, reload, emp }) {
         </div>
         <div className="grow2 card">
           <div className="between"><div className="tabs">
-            {[['att', 'الحضور'], ['pay', 'المرتب'], ['loans', `السُلف (${(ctx.loans || []).filter((l) => l.employee_id === emp.id && !l.closed).length})`], ['docs', `الملفات (${(ctx.documents || []).filter((d) => d.employee_id === emp.id).length})`], ['letters', `الخطابات (${(ctx.letters || []).filter((l) => l.employee_id === emp.id).length})`], ['ex', `الاستثناءات (${exList.length})`], ['log', 'السجل']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
+            {[['att', 'الحضور'], ['pay', 'المرتب'], ['loans', `السُلف (${(ctx.loans || []).filter((l) => l.employee_id === emp.id && !l.closed).length})`], ['docs', `الملفات (${(ctx.documents || []).filter((d) => d.employee_id === emp.id).length})`], ['letters', `الخطابات (${(ctx.letters || []).filter((l) => l.employee_id === emp.id).length})`], ['sched', 'المواعيد'], ['ex', `الاستثناءات (${exList.length})`], ['log', 'السجل']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
           </div><PeriodPicker value={key} onChange={setKey} startDay={ctx.settings.payroll_start_day} max={cur} /></div>
           {tab === 'att' && <><div className="muted small">دوس على أي يوم تضيف بصمة أو تعمله استثناء.</div><DaysTable days={per.days} onDay={setDay} /></>}
           {tab === 'pay' && <><PaySlip line={per.money} st={per.statutoryLines} al={per.allowanceLines} />
@@ -165,6 +207,7 @@ function Detail({ me, ctx, reload, emp }) {
           {tab === 'loans' && <LoansBox emp={emp} ctx={ctx} me={me} reload={reload} />}
           {tab === 'docs' && <DocumentsBox emp={emp} ctx={ctx} me={me} reload={reload} />}
           {tab === 'letters' && <><LettersList ctx={ctx} emp={emp} reload={reload} me={me} /><a className="btn sm" style={{ alignSelf: 'flex-start' }} href={`#/hr/forms?e=${emp.id}`}>اكتب خطاب أو اطبع نموذج</a></>}
+          {tab === 'sched' && <><div className="muted small">مواعيده القديمة والمؤقتة. لتغيير مواعيده دوس «تعديل البيانات» واختار من يوم إيه.</div><DatedSchedules ctx={ctx} me={me} reload={reload} emp={emp} /></>}
           {tab === 'log' && <AuditList ctx={ctx} employeeId={emp.id} limit={50} />}
           {tab === 'ex' && (
             <div className="stack">

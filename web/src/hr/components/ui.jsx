@@ -68,6 +68,7 @@ export function ReqStatus({ r }) {
   return <span className={`chip ${c}`}>{r.is_exception && r.status === 'approved' ? 'اتوافق كاستثناء' : l}</span>;
 }
 export function reqWhen(r) {
+  if (r.type === 'half') return `${dayLabel(r.start_date)} · ${r.half === 'first' ? 'أول النهار (هييجي في نص اليوم)' : 'آخر النهار (هيمشي في نص اليوم)'}`;
   if (['late', 'early'].includes(r.type)) return `${dayLabel(r.start_date)}${r.at_time ? ' · ' + timeLabel(+r.at_time.slice(0, 2) * 60 + +r.at_time.slice(3, 5)) : ''}${r.minutes ? ` · ${r.minutes} دقيقة` : ''}`;
   if (r.start_date === r.end_date) return dayLabel(r.start_date);
   return `من ${dayLabel(r.start_date)} لـ ${dayLabel(r.end_date)}`;

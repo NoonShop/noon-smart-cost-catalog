@@ -11,9 +11,9 @@ export function dayLabel(s, withName = true) {
 export function periodLabel(key) { const [y, m] = key.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; }
 export function timeLabel(min) {
   if (min == null) return '—';
-  let h = Math.floor(min / 60); const mm = String(min % 60).padStart(2, '0');
+  let h = Math.floor(min / 60) % 24; const mm = String(min % 60).padStart(2, '0');
   const suf = h >= 12 ? 'م' : 'ص'; h = h % 12 || 12;
-  return `${h}:${mm} ${suf}`;
+  return `${h}:${mm} ${suf}${min >= 1440 ? ' (بعد نص الليل)' : ''}`;
 }
 export function ago(ts) {
   if (!ts) return 'لسه ماوصلش';

@@ -2,9 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { supabase, audit } from '../lib/supabase.js';
 import { mergeRules, periodFor, periodByKey, shiftPeriodKey, computeDays, summarize } from '../lib/engine.js';
 import { engineInput } from '../lib/data.js';
-import { money, num, dayLabel, periodLabel } from '../lib/format.js';
+import { money, num, periodLabel } from '../lib/format.js';
 import { toast } from '../components/ui.jsx';
 import { DaysPicker } from './Employees.jsx';
+import { Holidays, Seasons } from '../components/Calendar.jsx';
 import Deductions from '../components/Deductions.jsx';
 
 function N({ label, value, onChange, step = 1, hint }) {
@@ -23,29 +24,6 @@ function Tiers({ tiers, onChange }) {
         </div>
       ))}
       <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => onChange([...tiers.slice(0, -1), { up_to: 180, days: 0.5 }, tiers[tiers.length - 1] || { up_to: 100000, days: 1 }])}>+ شريحة</button>
-    </div>
-  );
-}
-
-function Holidays({ ctx, me, reload }) {
-  const [day, setDay] = useState(''); const [name, setName] = useState('');
-  async function add() {
-    if (!day || !name) return toast('اكتب التاريخ والاسم');
-    const { error } = await supabase.from('hr_holidays').upsert({ day, name });
-    if (error) return toast(error.message); await audit(me.id, 'holiday_add', { day, name }); setDay(''); setName(''); reload();
-  }
-  async function del(h) { const { error } = await supabase.from('hr_holidays').delete().eq('day', h.day); if (error) return toast(error.message); reload(); }
-  const upcoming = ctx.holidays.filter((h) => h.day >= `${ctx.today.slice(0, 4)}-01-01`);
-  return (
-    <div className="card">
-      <h2>الإجازات الرسمية</h2>
-      <div className="muted small">مابتتحسبش غياب ولا بتتخصم من الرصيد. اللي يشتغل فيها بيطلعله تنبيه «شغال يوم إجازة» عشان تضيفله أوفرتايم أو يوم بدل.</div>
-      {upcoming.map((h) => <div key={h.day} className="between"><span>{h.name}</span><span className="muted">{dayLabel(h.day)} <button className="btn sm danger" onClick={() => del(h)}>شيل</button></span></div>)}
-      <div className="grid3" style={{ alignItems: 'end' }}>
-        <label className="f">اليوم<input type="date" value={day} onChange={(e) => setDay(e.target.value)} /></label>
-        <label className="f">الاسم<input value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <button className="btn" onClick={add}>+ ضيف</button>
-      </div>
     </div>
   );
 }
@@ -121,6 +99,8 @@ export default function Rules({ me, ctx, reload }) {
       {s.deductions === undefined
         ? <div className="card"><h2>الاستقطاعات (تأمينات وضرايب)</h2><div className="amber">شغّل تحديث قاعدة البيانات 0094 الأول.</div></div>
         : <Deductions value={ded} onChange={setDed} employees={ctx.employees.filter((e) => e.active)} />}
+      <Holidays ctx={ctx} me={me} reload={reload} />
+      <Seasons ctx={ctx} reload={reload} />
       <div className="grid3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', alignItems: 'start' }}>
         <div className="card">
           <h2>الشهر والمرتب</h2>
@@ -152,6 +132,24 @@ export default function Rules({ me, ctx, reload }) {
           <N label="بصمة ناقصة (حضور من غير انصراف): خصم يوم" step={0.25} value={r.missing_punch_days} onChange={(v) => setR({ ...r, missing_punch_days: v })} />
         </div>
         <div className="card">
+          <h2>نص يوم</h2>
+          <N label="إذن نص يوم: خصم (يوم)" step={0.25} value={r.half_day.deduct_days} onChange={setRule('half_day', 'deduct_days')} hint="ثابت: مابيتحسبش من الأذونات ولا من أي استثناء" />
+          <label className="check"><input type="checkbox" checked={!!r.half_day.auto} onChange={(e) => setRule('half_day', 'auto')(e.target.checked)} /> اللي يمشي بعد نص اليوم من غير إذن يتخصم له نص يوم بس (مش يوم كامل)</label>
+        </div>
+        <div className="card">
+          <h2>البصمة بعد نص الليل</h2>
+          <label className="f">البصمة لحد الساعة<input type="time" value={r.night.until} onChange={(e) => setRule('night', 'until')(e.target.value || '02:00')} /></label>
+          <div className="muted small">لحد الساعة دي بتتحسب انصراف اليوم اللي قبله، وبعدها بصمة يوم جديد. بتتطبق على الورديات والموظفين اللي متعلّم عندهم «بعد نص الليل». ولو الوردية نفسها بتخلص تاني يوم، الحد بيبقى بعد نهايتها بساعتين لو ده أكتر.</div>
+        </div>
+        <div className="card">
+          <h2>تنبيهات الحضور</h2>
+          <label className="check"><input type="checkbox" checked={!!r.alerts.enabled} onChange={(e) => setRule('alerts', 'enabled')(e.target.checked)} /> شغّل التنبيهات</label>
+          <N label="المدير: مين اتأخر ومين ماجاش، بعد السماح بـ (دقيقة)" value={r.alerts.manager_after} onChange={setRule('alerts', 'manager_after')} />
+          <N label="الموظف: «مفيش بصمة حضور ليك»، بعد السماح بـ (دقيقة)" value={r.alerts.in_after} onChange={setRule('alerts', 'in_after')} />
+          <N label="الموظف: «نسيت تبصم انصراف؟»، بعد ميعاده بـ (دقيقة)" value={r.alerts.out_after} onChange={setRule('alerts', 'out_after')} />
+          <div className="muted small">تذكير بس، مابيخصمش حاجة. مابيتبعتش في الإجازات، ولا لو جهاز البصمة مقطوع.</div>
+        </div>
+        <div className="card">
           <h2>الأوفرتايم من البصمة</h2>
           <label className="check"><input type="checkbox" checked={!!r.overtime?.enabled} onChange={(e) => setRule('overtime', 'enabled')(e.target.checked)} /> احسب الأوفرتايم لوحده من البصمة</label>
           <div className="grid2">
@@ -172,13 +170,14 @@ export default function Rules({ me, ctx, reload }) {
           <h2>الإجازات</h2>
           <N label="الرصيد السنوي الافتراضي (يوم)" value={r.annual.default_days} onChange={setRule('annual', 'default_days')} hint="تقدر تغيّره لكل موظف من بياناته" />
           <label className="check"><input type="checkbox" checked={r.sick_deducts} onChange={(e) => setR({ ...r, sick_deducts: e.target.checked })} /> الإجازة المرضية بتتحسب زي الغياب</label>
+          <N label="رصيد آخر السنة بالفلوس: كام يوم = شهر مرتب" value={r.annual.cash_month_days ?? 14} onChange={setRule('annual', 'cash_month_days')} hint={`يعني اللي فاضله ${num(r.annual.cash_month_days || 14)} يوم ياخد شهر، واللي فاضله ${num((r.annual.cash_month_days || 14) / 2)} ياخد نص شهر. اكتب 30 لو عاوز اليوم بيومه`} />
+          <N label="أقصى أيام تترحّل للسنة الجديدة (فاضي = من غير حد)" value={r.annual.carry_over_max ?? ''} onChange={(v) => setRule('annual', 'carry_over_max')(v === '' ? null : v)} hint="الترحيل أو الفلوس بيتحددوا لكل موظف من «رصيد السنة»" />
           <N label="الإجازة بدون مرتب: خصم (يوم)" step={0.25} value={r.unpaid_deduct_days} onChange={(v) => setR({ ...r, unpaid_deduct_days: v })} />
         </div>
         <div className="card">
           <h2>أسباب الاستثناء</h2>
           <label className="f">افصل بينهم بفاصلة<textarea rows="3" value={f.exception_reasons} onChange={(e) => setF({ ...f, exception_reasons: e.target.value })} /></label>
         </div>
-        <Holidays ctx={ctx} me={me} reload={reload} />
         <DeviceToken me={me} />
       </div>
     </div>

@@ -3,6 +3,7 @@
 -- Run with psql -v ON_ERROR_STOP=1 ; any failed assertion stops the run.
 -- =====================================================================
 \set ON_ERROR_STOP 1
+delete from public.hr_holidays;   -- the 2027 calendar comes with 0119; the tests count days by themselves
 set client_min_messages = warning;
 
 create schema test;

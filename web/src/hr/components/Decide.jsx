@@ -53,7 +53,7 @@ export default function RequestCard({ r, ctx, me, reload }) {
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button className="btn primary sm" disabled={busy} onClick={() => decide('approved')}>وافق</button>
             <button className="btn danger sm" disabled={busy} onClick={() => decide('rejected')}>ارفض</button>
-            <button className="btn sm" disabled={busy} onClick={() => decide('approved', true)}>وافق كاستثناء</button>
+            {r.type !== 'half' && <button className="btn sm" disabled={busy} onClick={() => decide('approved', true)}>وافق كاستثناء</button>}
           </div>
         </>
       )}

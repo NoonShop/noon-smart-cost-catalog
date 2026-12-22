@@ -50,3 +50,16 @@ Deno.test("ADMS attendance and users", async () => {
   r = await handle(new Request("http://x/hr-device/iclock/cdata?SN=K50&options=all"), f.deps);
   assertEquals((await r.text()).startsWith("GET OPTION FROM: K50"), true);
 });
+
+Deno.test("attendance alerts are checked when a device really connects, and never block the punches", async () => {
+  let n = 0;
+  const f = fake({ alerts: async () => { n++; throw new Error("down"); } });
+  const post = (tok: string) => handle(new Request("http://x/hr-device/punches", { method: "POST", headers: { "X-Device-Token": tok }, body: JSON.stringify({ device_sn: "AAA", punches: [{ user_id: 2, time: "2026-12-19 09:04:00" }] }) }), f.deps);
+  assertEquals((await post("wrong")).status, 401);
+  assertEquals(n, 0);
+  assertEquals((await post("tok")).status, 200);
+  assertEquals(n, 1);
+  assertEquals(f.punches.length, 1);
+  await (await handle(new Request("http://x/hr-device/iclock/getrequest?SN=BBB"), f.deps)).text();
+  assertEquals(n, 2);
+});

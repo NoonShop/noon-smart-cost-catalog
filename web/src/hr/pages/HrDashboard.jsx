@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { employeePeriod, findEmployee } from '../lib/data.js';
+import { openYears } from './LeaveYear.jsx';
 import { periodFor, addDays } from '../lib/engine.js';
 import { dayLabel, timeLabel, ago } from '../lib/format.js';
 import { DayStatus } from '../components/ui.jsx';
@@ -33,6 +34,11 @@ export default function HrDashboard({ me, ctx, reload }) {
       const warn = r.p.days.filter((d) => d.flags.some((f) => f.includes('إنذار')));
       if (warn.length) alerts.push({ c: '#9A5B00', t: `${r.e.full_name}: اتأخر ${r.p.totals.late} مرة في الفترة دي ووصل للإنذار.`, href: `#/hr/employee/${r.e.id}` });
       if (r.yday?.flags.includes('بصمة ناقصة')) alerts.push({ c: '#4B3F72', t: `${r.e.full_name}: بصمة ناقصة امبارح.`, href: `#/hr/attendance?d=${yesterday}` });
+    }
+    const oldYear = +ctx.today.slice(0, 4) - 1;
+    if (ctx.today.slice(5, 7) <= '03' && ctx.since <= `${oldYear}-01-01`) {
+      const n = openYears(ctx, oldYear).length;
+      if (n) alerts.push({ c: '#0E3B30', t: `${n} موظف ليهم رصيد إجازات من ${oldYear} لسه ماتقفلش (ترحيل أو فلوس).`, href: '#/hr/leave-year' });
     }
     const seen = new Map();
     for (const p of ctx.punches) { const k = `${p.device_sn}|${p.device_user_id}`; if (!seen.has(k) && !findEmployee(ctx, p.device_sn, p.device_user_id)) seen.set(k, p); }

@@ -2,8 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { supabase, audit } from '../lib/supabase.js';
 import { Modal, toast } from '../components/ui.jsx';
 import { money, timeLabel, WEEKDAYS } from '../lib/format.js';
-import { scheduleFor } from '../lib/engine.js';
-import { teamName } from '../lib/data.js';
+import { addDays } from '../lib/engine.js';
+import { teamName, scheduleOf, setSchedule } from '../lib/data.js';
 import { EmployeeDeductions } from '../components/Deductions.jsx';
 import { AllowancesEditor } from '../components/PayExtras.jsx';
 import { listUsers, setUserAccess, inviteUser } from '@api';
@@ -11,7 +11,7 @@ import { ROLE, DEFAULT_EDITOR_PERMISSIONS } from '../../lib/format.js';
 import { PermissionPicker, AccountEditor, ROLE_HINT } from '../../pages/AccountTools.jsx';
 
 const blank = { code: '', full_name: '', phone: '', email: '', team_id: '', odoo_name: '', department: '', job_title: '', profile_id: '', shift_id: '', base_salary: 0,
-  annual_leave_days: '', opening_leave_used: 0, device_user_id: '', device_sn: '', hire_date: '', custom_start: '', custom_end: '', custom_grace: '', custom_work_days: null, active: true };
+  annual_leave_days: '', opening_leave_used: 0, device_user_id: '', device_sn: '', hire_date: '', custom_start: '', custom_end: '', custom_grace: '', custom_work_days: null, custom_past_midnight: false, active: true };
 
 export function DaysPicker({ value, onChange }) {
   const v = value || [];
@@ -30,6 +30,11 @@ export function EmployeeForm({ emp, ctx, me, onClose, reload, link }) {
   const has95 = ctx.employees.some((e) => 'pay_type' in e);
   const salaryChanged = emp?.id && Number(f.base_salary || 0) !== Number(emp.base_salary || 0);
   const [salaryFrom, setSalaryFrom] = useState(ctx.today);
+  const SCHED = ['shift_id', 'custom_start', 'custom_end', 'custom_grace', 'custom_work_days', 'custom_past_midnight'];
+  const norm = (o, k) => { const v = o?.[k]; return v === '' || v == null || v === false || (Array.isArray(v) && !v.length) ? '' : k.endsWith('start') || k.endsWith('end') ? String(v).slice(0, 5) : JSON.stringify(k === 'custom_grace' ? +v : v); };
+  const has119 = ctx.employees.some((e) => 'custom_past_midnight' in e);
+  const schedChanged = has119 && emp?.id && SCHED.some((k) => norm(f, k) !== norm(emp, k));
+  const [schedFrom, setSchedFrom] = useState(ctx.today);
   async function save() {
     if (!f.code || !f.full_name) return toast('الكود والاسم مطلوبين');
     setBusy(true);
@@ -46,6 +51,12 @@ export function EmployeeForm({ emp, ctx, me, onClose, reload, link }) {
       ...(has95 ? { pay_type: f.pay_type || 'monthly', daily_rate: nul(f.daily_rate), hourly_rate: nul(f.hourly_rate),
         allowances: (f.allowances || []).filter((a) => a.name?.trim() && Number(a.amount)).map((a) => ({ name: a.name.trim(), amount: +a.amount, taxable: a.taxable !== false })) } : {}),
     };
+    if (has119) row.custom_past_midnight = !!f.custom_past_midnight;
+    // المواعيد الجديدة من اليوم اللي اخترته، واللي قبله بيفضل بالمواعيد القديمة
+    if (schedChanged) {
+      const { error: e0 } = await setSchedule([emp.id], schedFrom || ctx.today, null, Object.fromEntries(SCHED.map((k) => [k, row[k]])));
+      if (e0) { setBusy(false); return toast(e0.message); }
+    }
     let id = emp?.id;
     const q = id ? supabase.from('hr_employees').update(row).eq('id', id).select().single() : supabase.from('hr_employees').insert(row).select().single();
     const { data, error } = await q;
@@ -108,6 +119,8 @@ export function EmployeeForm({ emp, ctx, me, onClose, reload, link }) {
       </div>
       <div className="stack" style={{ gap: 6 }}><span className="muted small">أيام شغل خاصة (فاضي = أيام الوردية)</span>
         <DaysPicker value={f.custom_work_days} onChange={(v) => setF({ ...f, custom_work_days: v })} /></div>
+      {has119 && <label className="check"><input type="checkbox" checked={!!f.custom_past_midnight} onChange={set('custom_past_midnight')} /> ممكن يتأخر لبعد نص الليل (بصمته لحد الساعة اللي في القواعد = انصراف اليوم اللي قبله)</label>}
+      {schedChanged && <label className="f amber" style={{ maxWidth: 320 }}>المواعيد الجديدة من يوم<input type="date" value={schedFrom} onChange={(e) => setSchedFrom(e.target.value)} /><span className="small">الأيام اللي قبله بتفضل بمواعيده القديمة</span></label>}
       {has95 && <>
         <h3>البدلات الثابتة</h3>
         <AllowancesEditor value={f.allowances} onChange={(v) => setF({ ...f, allowances: v })} />
@@ -269,19 +282,38 @@ function BulkSchedule({ ids, ctx, me, onClose, reload }) {
   const [shift, setShift] = useState(ctx.shifts[0]?.id || '');
   const [mode, setMode] = useState('shift');
   const [st, setSt] = useState('09:00'); const [en, setEn] = useState('17:00'); const [gr, setGr] = useState(15);
-  const [days, setDays] = useState(null);
+  const [days, setDays] = useState(null); const [night, setNight] = useState(false);
+  const [from, setFrom] = useState(ctx.today); const [to, setTo] = useState('');
+  const [order, setOrder] = useState(ctx.shifts.slice(0, 2).map((s) => s.id)); const [every, setEvery] = useState(7);
+  // الورديات المتغيرة: كل موظف بياخد الورديات بالترتيب، كل وردية عدد أيام، لحد التاريخ
+  async function rotate() {
+    if (order.length < 2) return toast('اختار ورديتين على الأقل');
+    if (!to || to < from) return toast('اختار لحد يوم إيه');
+    const list = []; for (let d = from, i = 0; d <= to; d = addDays(d, +every), i++) { const end = addDays(d, +every - 1); list.push([d, end > to ? to : end, order[i % order.length]]); }
+    if (list.length > 60) return toast('المدة طويلة أوي، قللها');
+    for (const [a, b, s] of list) { const { error } = await setSchedule(ids, a, b, { shift_id: s }); if (error) return toast(error.message); }
+    await audit(me.id, 'bulk_rotation', { ids, from, to, order, every });
+    toast(`اتوزعت الورديات على ${ids.length} موظف`); await reload(); onClose();
+  }
   async function apply() {
+    if (mode === 'rotate') return rotate();
     const row = mode === 'shift' ? { shift_id: shift || null, custom_start: null, custom_end: null, custom_grace: null, custom_work_days: null }
-      : { custom_start: st, custom_end: en, custom_grace: +gr, custom_work_days: days?.length ? days : null };
-    const { error } = await supabase.from('hr_employees').update(row).in('id', ids);
+      : { custom_start: st, custom_end: en, custom_grace: +gr, custom_work_days: days?.length ? days : null, custom_past_midnight: night };
+    const { error } = await setSchedule(ids, from, to, row);
     if (error) return toast(error.message);
     await audit(me.id, 'bulk_schedule', { ids, row });
     toast(`اتطبق على ${ids.length} موظف`); await reload(); onClose();
   }
   return (
     <Modal title={`مواعيد ${ids.length} موظف`} onClose={onClose}>
-      <div className="pills"><button className={`pill ${mode === 'shift' ? 'on' : ''}`} onClick={() => setMode('shift')}>وردية جاهزة</button><button className={`pill ${mode === 'custom' ? 'on' : ''}`} onClick={() => setMode('custom')}>مواعيد خاصة</button></div>
-      {mode === 'shift' ? (
+      <div className="pills"><button className={`pill ${mode === 'shift' ? 'on' : ''}`} onClick={() => setMode('shift')}>وردية جاهزة</button><button className={`pill ${mode === 'custom' ? 'on' : ''}`} onClick={() => setMode('custom')}>مواعيد خاصة</button><button className={`pill ${mode === 'rotate' ? 'on' : ''}`} onClick={() => setMode('rotate')}>ورديات متغيرة</button></div>
+      {mode === 'rotate' ? (
+        <>
+          <div className="muted small">اختار الورديات بالترتيب: كل واحدة بتمشي عدد الأيام ده، وبعدها اللي بعدها، لحد التاريخ.</div>
+          <div className="pills">{ctx.shifts.map((s) => { const i = order.indexOf(s.id); return <button key={s.id} className={`pill ${i >= 0 ? 'on' : ''}`} onClick={() => setOrder(i >= 0 ? order.filter((x) => x !== s.id) : [...order, s.id])}>{i >= 0 ? `${i + 1}. ` : ''}{s.name}</button>; })}</div>
+          <label className="f" style={{ maxWidth: 200 }}>كل وردية كام يوم<input type="number" min="1" value={every} onChange={(e) => setEvery(Math.max(1, +e.target.value || 1))} /></label>
+        </>
+      ) : mode === 'shift' ? (
         <label className="f">الوردية<select value={shift} onChange={(e) => setShift(e.target.value)}>{ctx.shifts.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
       ) : (
         <>
@@ -291,8 +323,14 @@ function BulkSchedule({ ids, ctx, me, onClose, reload }) {
             <label className="f">السماح<input type="number" value={gr} onChange={(e) => setGr(e.target.value)} /></label>
           </div>
           <span className="muted small">أيام الشغل (فاضي = أيام الوردية)</span><DaysPicker value={days} onChange={setDays} />
+          <label className="check"><input type="checkbox" checked={night} onChange={(e) => setNight(e.target.checked)} /> ممكن يتأخروا لبعد نص الليل</label>
         </>
       )}
+      <div className="grid2">
+        <label className="f">من يوم<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label className="f">لحد يوم{mode === 'rotate' ? '' : ' (فاضي = على طول)'}<input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} /></label>
+      </div>
+      <div className="muted small">{mode === 'rotate' || to ? 'بعد آخر يوم بيرجعوا لمواعيدهم الأصلية لوحدهم.' : 'الأيام اللي قبل اليوم ده بتفضل بمواعيدهم القديمة.'}</div>
       <button className="btn primary" onClick={apply}>طبّق على الكل</button>
     </Modal>
   );
@@ -334,7 +372,8 @@ export default function Employees({ me, ctx, reload }) {
           <thead><tr><th scope="col"><input type="checkbox" aria-label="اختار الكل" checked={sel.length === list.length && list.length > 0} onChange={(e) => setSel(e.target.checked ? list.map((x) => x.id) : [])} /></th>
             <th scope="col">الاسم</th><th scope="col">الكود</th><th scope="col">الفريق</th><th scope="col">المواعيد</th><th scope="col">المرتب</th><th scope="col">الدخول</th><th scope="col"></th></tr></thead>
           <tbody>{list.map((e) => {
-            const sch = scheduleFor(e, ctx.shifts.find((s) => s.id === e.shift_id), ctx.settings);
+            const sch = scheduleOf(ctx, e, ctx.today);
+            const temp = (ctx.assignments || []).some((a) => a.employee_id === e.id && !a.is_history && a.from_date <= ctx.today && a.to_date >= ctx.today);
             const custom = e.custom_start || e.custom_end || e.custom_grace != null || e.custom_work_days;
             return (
               <tr key={e.id} className={e.active ? '' : 'hl'}>
@@ -342,7 +381,7 @@ export default function Employees({ me, ctx, reload }) {
                 <th scope="row"><a href={`#/hr/employee/${e.id}`} className="bold">{e.full_name}</a>{!e.active && <span className="chip c-gray" style={{ marginInlineStart: 6 }}>ساب</span>}{e.needs_review && e.active && <span className="chip c-amber" style={{ marginInlineStart: 6 }}>جديد</span>}</th>
                 <td>{e.code || <span className="amber">مالوش كود</span>}{e.device_user_id && e.device_user_id !== e.code ? <span className="muted"> · بصمة {e.device_user_id}</span> : ''}{e.device_sn ? <span className="muted"> · {ctx.devices.find((d) => d.serial === e.device_sn)?.name || e.device_sn}</span> : ''}</td>
                 <td>{teamName(ctx, e.team_id) || '—'}{e.odoo_name ? <div className="muted small" dir="auto">Odoo: {e.odoo_name}</div> : null}</td>
-                <td>{timeLabel(sch.start)} – {timeLabel(sch.end)}{custom ? <span className="chip c-blue" style={{ marginInlineStart: 6 }}>خاص</span> : ''}</td>
+                <td>{timeLabel(sch.start)} – {timeLabel(sch.end)}{sch.season || temp ? <span className="chip c-amber" style={{ marginInlineStart: 6 }}>{sch.season || 'مؤقت'}</span> : custom ? <span className="chip c-blue" style={{ marginInlineStart: 6 }}>خاص</span> : ''}</td>
                 <td>{e.pay_type === 'daily' ? `${money(e.daily_rate)} / يوم` : e.pay_type === 'hourly' ? `${money(e.hourly_rate)} / ساعة` : money(e.base_salary)}</td>
                 <td>{!e.profile_id ? <span className="chip c-gray">مالوش حساب</span>
                   : links[e.id] && !links[e.id].account_active ? <span className="chip c-amber">مستني تفعيل</span>

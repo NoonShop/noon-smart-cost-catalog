@@ -7,6 +7,7 @@ const TABLES = {
   hr_employees: 'بيانات الموظف', hr_requests: 'طلب', hr_exceptions: 'استثناء', hr_adjustments: 'أوفرتايم/عمولة/جزاء', hr_holidays: 'إجازة رسمية',
   hr_shifts: 'وردية', hr_settings: 'القواعد', hr_payroll_runs: 'مرتب شهر', hr_punches: 'بصمة باليد', hr_loans: 'سلفة', hr_salary_changes: 'تغيير مرتب',
   hr_documents: 'ملف', hr_settlements: 'تسوية نهاية خدمة', hr_letters: 'خطاب', hr_teams: 'فريق',
+  hr_shift_assignments: 'مواعيد بتاريخ', hr_season_hours: 'مواعيد مؤقتة', hr_holiday_swaps: 'بدل إجازة رسمية', hr_leave_years: 'رصيد السنة', hr_holidays_skipped: 'إجازة مش محسوبة',
 };
 const OPS = { insert: 'أضاف', update: 'عدّل', delete: 'مسح' };
 const FIELDS = {
@@ -17,6 +18,8 @@ const FIELDS = {
   annual_leave_days: 'رصيد الإجازات', odoo_name: 'اسمه في Odoo', pay_type: 'نوع المرتب', daily_rate: 'اليومية', hourly_rate: 'سعر الساعة',
   allowances: 'البدلات', insured_wage: 'أجر الاشتراك', deduction_overrides: 'الاستقطاعات', rules: 'القواعد', deductions: 'الاستقطاعات',
   payroll_start_day: 'بداية الشهر', daily_divisor: 'قسمة اليومية', effective_from: 'من تاريخ', expires_on: 'بينتهي', punched_at: 'الوقت', name: 'الاسم',
+  from_date: 'من', to_date: 'لـ', custom_start: 'بيبدأ', custom_end: 'بيخلص', custom_past_midnight: 'بعد نص الليل', past_midnight: 'بعد نص الليل', day: 'اليوم', official_day: 'اليوم الأصلي', tentative: 'متوقع',
+  holiday_day: 'الإجازة', taken_on: 'اتاخدت يوم', year: 'السنة', choice: 'اختياره', remaining: 'الرصيد', carry_days: 'اترحّل', cash_days: 'أيام بفلوس', cash_amount: 'المبلغ', period_key: 'شهر',
 };
 const ACTIONS = {
   employee_update: 'عدّل بيانات موظف', employee_create: 'أضاف موظف', request_approved: 'وافق على طلب', request_rejected: 'رفض طلب',
@@ -35,7 +38,7 @@ function Details({ r }) {
     return <span className="small">{Object.entries(d).map(([k, [a, b]]) => <span key={k} style={{ display: 'inline-block', marginInlineEnd: 10 }}><b>{FIELDS[k] || k}</b>: {short(a)} ← {short(b)}</span>)}</span>;
   }
   if (r.tbl) {
-    const pick = ['full_name', 'title', 'type', 'kind', 'amount', 'days', 'start_date', 'status', 'name', 'punched_at', 'base_salary', 'effective_from'].filter((k) => d[k] != null);
+    const pick = ['full_name', 'title', 'type', 'kind', 'amount', 'days', 'start_date', 'status', 'name', 'punched_at', 'base_salary', 'effective_from', 'from_date', 'to_date', 'day', 'holiday_day', 'taken_on', 'year', 'carry_days', 'cash_amount'].filter((k) => d[k] != null);
     return <span className="small muted">{pick.map((k) => `${FIELDS[k] || k}: ${short(d[k])}`).join(' · ')}</span>;
   }
   return <span className="small muted">{Object.entries(d).filter(([, v]) => typeof v !== 'object').slice(0, 4).map(([k, v]) => `${FIELDS[k] || k}: ${short(v)}`).join(' · ')}</span>;

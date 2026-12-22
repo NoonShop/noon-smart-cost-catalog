@@ -14,6 +14,7 @@ export interface Deps {
   touch(sn: string): Promise<void>;
   usersSyncedAt(sn: string): Promise<number>;   // ms, 0 = never
   now(): number;
+  alerts?(): Promise<void>;                     // تنبيهات الحضور: بتتشيّك مع اتصال الجهاز (0119)
 }
 
 const text = (t: string, status = 200) => new Response(t, { status, headers: { "Content-Type": "text/plain" } });
@@ -42,6 +43,14 @@ async function save(deps: Deps, rows: Punch[]) {
 }
 
 export async function handle(req: Request, deps: Deps): Promise<Response> {
+  let touched = false;
+  const res = await route(req, { ...deps, touch: async (sn) => { await deps.touch(sn); touched = true; } });
+  // التنبيهات عمرها ما توقف استقبال البصمات
+  if (touched && deps.alerts) { try { await deps.alerts(); } catch { /* المرة الجاية */ } }
+  return res;
+}
+
+async function route(req: Request, deps: Deps): Promise<Response> {
   const url = new URL(req.url);
   const parts = url.pathname.split("/").filter(Boolean);
   const at = parts.indexOf("hr-device");

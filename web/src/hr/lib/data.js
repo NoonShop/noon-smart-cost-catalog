@@ -1,5 +1,5 @@
 import { supabase, fetchAll, must } from './supabase.js';
-import { periodFor, cairoToday, computeDays, summarize, annualBalance } from './engine.js';
+import { periodFor, cairoToday, computeDays, summarize, annualBalance, scheduleOn } from './engine.js';
 
 // بيجيب كل اللي الصفحات محتاجاه. الموظف العادي بيشوف بياناته بس (الصلاحيات في قاعدة البيانات).
 export async function loadContext(since) {
@@ -12,7 +12,9 @@ export async function loadContext(since) {
     fetchAll(() => supabase.from('hr_employees').select('*').order('full_name')),
     supabase.from('hr_teams').select('*').order('sort').then((r) => r.data || []),
   ]);
-  const start = since || `${periodFor(today, settings.payroll_start_day).from.slice(0, 4)}-01-01`;
+  // من أول السنة؛ وفي أول 3 شهور بنحمّل السنة اللي فاتت كمان (رصيدها بيتقفل: ترحيل أو فلوس)
+  const year = Number(periodFor(today, settings.payroll_start_day).from.slice(0, 4));
+  const start = since || `${today.slice(5, 7) <= '03' ? Math.min(year, Number(today.slice(0, 4)) - 1) : year}-01-01`;
   const [devices, deviceUsers] = await Promise.all([
     supabase.from('hr_devices').select('*').order('created_at').then((r) => r.data || []),
     supabase.from('hr_device_users').select('*').then((r) => r.data || []),
@@ -24,6 +26,13 @@ export async function loadContext(since) {
     soft(supabase.from('hr_documents').select('*').order('created_at', { ascending: false })),
     soft(supabase.from('hr_letters').select('*').order('letter_date', { ascending: false })),
   ]);
+  // جداول 0119
+  const [assignments, seasons, swaps, leaveYears] = await Promise.all([
+    soft(supabase.from('hr_shift_assignments').select('*').order('from_date')),
+    soft(supabase.from('hr_season_hours').select('*').order('from_date')),
+    soft(supabase.from('hr_holiday_swaps').select('*')),
+    soft(supabase.from('hr_leave_years').select('*')),
+  ]);
   const [punches, requests, exceptions, adjustments, firstPunches] = await Promise.all([
     fetchAll(() => supabase.from('hr_punches').select('id,device_sn,device_user_id,punched_at,source,note').gte('punched_at', start).order('punched_at')),
     fetchAll(() => supabase.from('hr_requests').select('*').gte('end_date', start).order('created_at', { ascending: false })),
@@ -32,7 +41,7 @@ export async function loadContext(since) {
     // 0105: لو التحديث لسه ما اتطبقش ترجع null والغياب يتحسب زي الأول
     supabase.rpc('hr_first_punches').then((r) => (r.error ? null : r.data || []), () => null),
   ]);
-  return { today, since: start, access, settings, shifts, holidays, employees, teams, loans, salaryChanges, documents, letters, punches, requests, exceptions, adjustments, firstPunches, devices, deviceUsers };
+  return { today, since: start, access, settings, shifts, holidays, employees, teams, loans, salaryChanges, documents, letters, assignments, seasons, swaps, leaveYears, punches, requests, exceptions, adjustments, firstPunches, devices, deviceUsers };
 }
 
 // رقم الموظف على جهاز البصمة، والجهاز اللي متسجل عليه (نفس الرقم ممكن يتكرر على جهازين)
@@ -61,8 +70,20 @@ export function engineInput(ctx, emp, from, to) {
     requests: ctx.requests.filter((r) => r.employee_id === emp.id),
     exceptions: ctx.exceptions.filter((x) => x.employee_id === emp.id),
     holidays: ctx.holidays,
+    shifts: ctx.shifts,
+    assignments: (ctx.assignments || []).filter((a) => a.employee_id === emp.id),
+    seasons: ctx.seasons || [],
+    swaps: (ctx.swaps || []).filter((w) => w.employee_id === emp.id),
+    leaveYears: (ctx.leaveYears || []).filter((y) => y.employee_id === emp.id),
   };
 }
+
+// مواعيد الموظف في يوم معين (الوردية بتاريخها، ورمضان)
+export const scheduleOf = (ctx, emp, day) => scheduleOn(engineInput(ctx, emp, day, day), day);
+// رصيد سنة كاملة (للسنة اللي خلصت): محتاج ctx متحمّل من أول السنة دي
+// المواعيد الجديدة من يوم: 0119
+export const setSchedule = (ids, from, to, row) => supabase.rpc('hr_set_schedule', { p_employees: ids, p_from: from, p_to: to || null, p_row: row });
+export const yearBalance = (ctx, emp, year) => annualBalance({ ...engineInput(ctx, emp, `${year}-01-01`, `${year}-12-31`), to: `${year}-12-31` });
 
 // المرتب الأساسي اللي كان شغال في يوم معين (من سجل المرتب، وإلا الحالي)
 export function salaryAt(ctx, emp, date) {

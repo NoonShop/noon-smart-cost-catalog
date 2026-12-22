@@ -19,12 +19,13 @@ import Rules from './pages/Rules.jsx';
 import Devices from './pages/Devices.jsx';
 import Forms from './pages/Forms.jsx';
 import Reports from './pages/Reports.jsx';
+import LeaveYear from './pages/LeaveYear.jsx';
 import AuditLog from './pages/AuditLog.jsx';
 import AppSetup from './components/AppSetup.jsx';
 import './hr.css';
 
 const HR_TABS = [['', 'الرئيسية'], ['attendance', 'الحضور'], ['requests', 'الطلبات'], ['employees', 'الموظفين'],
-  ['payroll', 'المرتبات', 'payroll'], ['reports', 'التقارير'], ['forms', 'النماذج'], ['shifts', 'الورديات'], ['rules', 'القواعد'], ['devices', 'أجهزة البصمة'], ['audit', 'السجل']];
+  ['payroll', 'المرتبات', 'payroll'], ['leave-year', 'رصيد السنة'], ['reports', 'التقارير'], ['forms', 'النماذج'], ['shifts', 'الورديات'], ['rules', 'القواعد'], ['devices', 'أجهزة البصمة'], ['audit', 'السجل']];
 const ME_TABS = [['me', 'صفحتي'], ['my-attendance', 'حضوري'], ['request', 'طلب جديد'], ['my-pay', 'مرتبي'], ['app', 'التطبيق']];
 
 export default function HrApp({ param = '', query = '', profile }) {
@@ -69,6 +70,7 @@ export default function HrApp({ param = '', query = '', profile }) {
   else if (route === 'requests') page = <Requests {...base} me={actor} />;
   else if (route === 'payroll') page = canPay ? <Payroll {...base} me={actor} /> : <div className="page"><div className="card">المرتبات محتاجة صلاحية «شؤون الموظفين: المرتبات».</div></div>;
   else if (route === 'shifts') page = <Shifts {...base} me={actor} />;
+  else if (route === 'leave-year') page = <LeaveYear {...base} me={actor} />;
   else if (route === 'rules') page = <Rules {...base} me={actor} />;
   else if (route === 'devices') page = <Devices {...base} me={actor} />;
   else if (route === 'forms') page = <Forms {...base} me={actor} />;

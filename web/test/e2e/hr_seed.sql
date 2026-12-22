@@ -10,6 +10,7 @@
 --   the admin: an account without a fingerprint                                      → net 0 (salary 0), no absence
 -- Users: admin@test (HR + payroll), emp@test (أحمد himself, an ordinary employee).
 \set ON_ERROR_STOP 1
+delete from public.hr_holidays;   -- the 2027 calendar comes with 0119; the numbers below count every work day
 insert into public.hr_employees (code, full_name, email, base_salary, device_sn, device_user_id, shift_id)
 select x.code, x.name, x.email, 6000, 'E2E-SN', x.code, (select id from public.hr_shifts order by created_at limit 1)
   from (values ('101', 'أحمد', 'emp@test'), ('102', 'بسمة', null), ('103', 'منى', null), ('104', 'كريم', null), ('105', 'هاني', null)) x(code, name, email);

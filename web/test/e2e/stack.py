@@ -42,7 +42,7 @@ class H(http.server.SimpleHTTPRequestHandler):
     def _auth(self):
         n = int(self.headers.get("Content-Length") or 0); body = json.loads(self.rfile.read(n) or b"{}") if n else {}
         if self.path.startswith("/auth/v1/token"):
-            email = body.get("email") or "admin@test"; sub = USERS.get(email)
+            email = body.get("email") or (body.get("refresh_token") or "")[2:] or "admin@test"; sub = USERS.get(email)
             if not sub: return self._json(400, {"error": "invalid_grant", "error_description": "Invalid login credentials"})
             return self._json(200, {"access_token": jwt(sub, email), "token_type": "bearer", "expires_in": 86400, "expires_at": int(time.time()) + 86400, "refresh_token": "r-" + email, "user": user(sub, email)})
         if self.path.startswith("/auth/v1/user"):

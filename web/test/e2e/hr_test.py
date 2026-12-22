@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 URL = "http://127.0.0.1:4180/"
 DB = os.environ["E2E_DB"]
 CHROME = os.environ.get("CHROME")
-HR_TABS = ["", "attendance", "requests", "employees", "payroll", "reports", "forms", "shifts", "rules", "devices", "audit"]
+HR_TABS = ["", "attendance", "requests", "employees", "payroll", "leave-year", "reports", "forms", "shifts", "rules", "devices", "audit"]
 ME_TABS = ["me", "my-attendance", "request", "my-pay", "app"]
 failures, passed = [], []
 
@@ -155,6 +155,85 @@ with sync_playwright() as pw:
     check("employee page: the loan shows the deferred installment", "اتأجل 1,000 لآخر السلفة" in body and "فاضل 2,000" in body, body[-400:])
     open_hr(emp, "my-pay")
     check("employee sees the approved slip", emp.locator(".chip:has-text('معتمد')").count() == 1 and "6,000" in emp.inner_text("body"))
+
+    # ---------- 0119: half day, holidays, Ramadan, dated shifts, last year's balance ----------
+    def shot(p, name, full=True):
+        if os.environ.get("SHOTS"): p.screenshot(path=f"{os.environ['SHOTS']}/{name}.png", full_page=full)
+    t0 = datetime.date.fromisoformat(today); year = t0.year
+    work = t0 + datetime.timedelta(days=11 if (t0 + datetime.timedelta(days=11)).weekday() != 4 else 12)
+    open_hr(emp, "request")
+    emp.click("button.pill:has-text('إذن نص يوم')")
+    emp.locator("label.f:has-text('اليوم') input").first.fill(work.isoformat()); emp.wait_for_timeout(300)
+    check("half day: costs half a day", "0.5 يوم" in emp.locator(".impact").inner_text(), emp.locator(".impact").inner_text())
+    shot(emp, "half")
+    emp.click("button:has-text('ابعت الطلب للمدير')"); emp.wait_for_function("location.hash.includes('/hr/me')", timeout=10000)
+    check("half day saved", sql("select half from public.hr_requests where type = 'half'") == "second")
+    open_hr(hr, "requests")
+    check("half day: no «as exception» button", hr.locator("button:has-text('وافق كاستثناء')").count() == 0)
+
+    open_hr(hr, "rules")
+    card = hr.locator(".card", has=hr.locator("h2:text-is('الإجازات الرسمية')"))
+    card.locator(f"button.pill:text-is('{year + 1}')").click()
+    card.locator("button:has-text('ضيف الإجازات الثابتة')").click(); hr.wait_for_timeout(1200)
+    check("holidays: next year's fixed ones added", sql(f"select count(*) from public.hr_holidays where day >= '{year + 1}-01-01'") == "7")
+    card.locator("input[aria-label='محسوبة: عيد العمال']").click(); hr.wait_for_timeout(1200)
+    check("holidays: not counted, still listed", sql("select name from public.hr_holidays_skipped") == "عيد العمال" and card.locator("text=عيد العمال").count() == 1)
+    card.locator("input[aria-label='اتاخدت يوم: عيد الشرطة وثورة 25 يناير']").fill(f"{year + 1}-01-28"); hr.wait_for_timeout(1200)
+    check("holidays: taken on another day", sql(f"select official_day from public.hr_holidays where day = '{year + 1}-01-28'") == f"{year + 1}-01-25")
+    s2 = hr.locator(".card", has=hr.locator("h2:has-text('مواعيد رمضان')"))
+    s2.locator("button:has-text('+ ضيف مواعيد')").click()
+    s2.locator("label.f:has-text('من يوم') input").fill(today); s2.locator("label.f:has-text('لحد يوم') input").fill((t0 + datetime.timedelta(days=2)).isoformat())
+    s2.locator("button:has-text('احفظ المواعيد')").click(); hr.wait_for_timeout(1200)
+    check("season hours saved", sql("select hours->0->>'start' from public.hr_season_hours") == "10:00")
+    page_ok(hr, "rules after the edits"); shot(hr, "rules")
+    open_hr(emp, "me"); check("the employee sees the season hours", "رمضان" in emp.inner_text("body") and "10:00" in emp.inner_text("body")); shot(emp, "me")
+    sql("delete from public.hr_season_hours")
+
+    # a new schedule from a day: the days before it keep the old one
+    aid = sql("select id from public.hr_employees where code = '101'")
+    open_hr(hr, f"employee/{aid}"); hr.click("button:has-text('تعديل البيانات')")
+    m = hr.locator(".modal"); m.locator("label.f:has-text('بيبدأ') input").fill("11:00"); m.locator("label.f:has-text('بيخلص') input").fill("19:00")
+    m.locator("text=المواعيد الجديدة من يوم").wait_for(); shot(hr, "sched_form", False)
+    m.locator("button:text-is('احفظ')").click(); hr.wait_for_timeout(1500)
+    check("dated schedule: old hours kept until yesterday, new from today",
+          sql(f"select (select start_time from app_private.hr_schedule('{aid}', '{today}'::date - 1)) || '|' || (select start_time from app_private.hr_schedule('{aid}', '{today}'))") == "09:00:00|11:00:00")
+    hr.click(".tabs button:has-text('المواعيد')"); hr.wait_for_timeout(300)
+    check("dated schedule: listed on his page", "قديمة" in hr.inner_text("body")); page_ok(hr, "employee page after"); shot(hr, "sched_tab", False)
+    open_hr(hr, "employees")
+    hr.locator("input[aria-label='اختار أحمد']").check(); hr.click("button:has-text('حدد مواعيد')"); hr.click("button.pill:has-text('ورديات متغيرة')"); hr.wait_for_timeout(200); shot(hr, "rotate", False)
+    hr.click("button[aria-label='قفل']")
+
+    # a day's box: he worked the holiday and takes this day instead
+    sql(f"insert into public.hr_holidays (day, official_day, name) values ('{absent1}'::date - 1, '{absent1}'::date - 1, 'إجازة الاختبار') on conflict do nothing")
+    bid = sql("select id from public.hr_employees where code = '102'")
+    open_hr(hr, f"employee/{bid}"); hr.click("button[aria-label='الفترة اللي قبلها']"); hr.wait_for_timeout(500)
+    d = datetime.date.fromisoformat(absent1)
+    hr.locator("table.t tbody tr", has=hr.locator("td:has-text('غياب'), .chip:has-text('غياب')")).last.click(); hr.wait_for_timeout(300)
+    shot(hr, "day", False)
+    hr.click("button:has-text('أيوه، بدلها')"); hr.wait_for_timeout(1500)
+    check("holiday swap saved for one employee", sql("select (taken_on - holiday_day)::text from public.hr_holiday_swaps") == "1", sql("select * from public.hr_holiday_swaps"))
+    check("holiday swap: his absence is now a holiday", "بدل إجازة الاختبار" in hr.inner_text("body"), hr.locator("table.t").last.inner_text()[:600])
+    sql("delete from public.hr_holiday_swaps; delete from public.hr_holidays")
+
+    # last year's balance: cash, then undo
+    open_hr(hr, "leave-year"); hr.click(f"button.pill:text-is('{year - 1}')"); hr.wait_for_selector("button:text-is('اعتمد')", timeout=15000)
+    row = hr.locator("table.t tbody tr", has=hr.locator("th a:text-is('أحمد')"))
+    row.locator("button:text-is('فلوس')").click(); hr.wait_for_timeout(300)
+    row.locator("label:has-text('بفلوس') input").fill("14"); hr.wait_for_timeout(300)
+    check("leave balance: 14 days = one month's pay", row.locator("input[aria-label='المبلغ']").input_value() == "6000", row.locator("input[aria-label='المبلغ']").input_value())
+    row.locator("label:has-text('يترحّل') input").fill("7"); shot(hr, "leave_year", False)
+    row.locator("button:text-is('اعتمد')").click(); hr.wait_for_timeout(3000)
+    check("leave balance: 6000 goes with the pay, 7 days carried", sql(f"select a.amount || '|' || y.carry_days from public.hr_leave_years y join public.hr_adjustments a on a.id = y.adjustment_id") == "6000|7")
+    check("leave balance: shown as approved", "اترحّل 7 يوم" in row.inner_text(), row.inner_text())
+    row.locator("button:has-text('إلغاء')").click(); hr.wait_for_timeout(2500)
+    check("leave balance: undone", sql("select count(*) from public.hr_adjustments") == "0" and sql("select count(*) from public.hr_leave_years") == "0")
+    page_ok(hr, "leave-year after")
+
+    # January: the employee's card
+    emp.clock.set_fixed_time(datetime.datetime(year + 1, 1, 5, 9, 0)); open_hr(emp, "me")
+    check("January: he is asked «carry or cash»", "رحّلهم" in emp.inner_text("body") and f"من {year}" in emp.inner_text("body"), emp.inner_text("body")[:500]); shot(emp, "january")
+    hr.clock.set_fixed_time(datetime.datetime(year + 1, 1, 5, 9, 0)); open_hr(hr, "")
+    check("January: HR is reminded", "لسه ماتقفلش" in hr.inner_text("body")); open_hr(hr, "leave-year"); page_ok(hr, "leave-year in January"); shot(hr, "leave_year_jan", False)
     b.close()
 
 print(f"\n{len(passed)} passed, {len(failures)} failed")

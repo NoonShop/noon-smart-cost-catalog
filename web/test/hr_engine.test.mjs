@@ -280,3 +280,67 @@ test('two loans: the pay goes to the oldest first, each one is recorded', () => 
   assert.equal(s.loanLines[1].taken, room - 3000);
   assert.equal(s.money.loansShort, 4000 - room);
 });
+
+// ---------- 0119: الورديات بتاريخ، نص الليل، رمضان، البدل، نص يوم، رصيد السنة ----------
+import { scheduleOn, leaveCash, annualBalance as ab } from '../src/hr/lib/engine.js';
+const S9 = { id: 'm', start_time: '09:00:00', end_time: '17:00:00', grace_minutes: 15, work_days: [0, 1, 2, 3, 4, 6] };
+const E4 = { id: 'e', start_time: '16:00:00', end_time: '23:59:00', grace_minutes: 15, work_days: [0, 1, 2, 3, 4, 6], past_midnight: true };
+const N8 = { id: 'n', start_time: '20:00:00', end_time: '04:00:00', grace_minutes: 15, work_days: [0, 1, 2, 3, 4, 6] };
+const E = { id: 'q', base_salary: 6000, annual_leave_days: 21 };
+const ST = { payroll_start_day: 28, daily_divisor: 30, rules: {} };
+const run = (o, from = '2026-12-01', to = '2026-12-10') => computeDays({ emp: E, shift: S9, shifts: [S9, E4, N8], settings: ST, from, to, today: '2026-12-20', nowMin: 600, requests: [], exceptions: [], holidays: [], firstPunch: '2026-12-01', punches: [], ...o });
+const on = (ds, d) => ds.find((x) => x.date === d);
+const pp = (...l) => l.map((x) => ({ punched_at: `${x}:00` }));
+
+test('a punch after midnight up to the limit closes the day before; after the limit it is a new day', () => {
+  const ok = run({ shift: E4, punches: pp('2026-12-01T16:00', '2026-12-02T01:30', '2026-12-02T16:05', '2026-12-03T02:00') });
+  assert.equal(on(ok, '2026-12-01').out, 1440 + 90);
+  assert.equal(on(ok, '2026-12-02').in, 16 * 60 + 5);
+  assert.equal(on(ok, '2026-12-02').out, 1440 + 120);
+  const late = run({ shift: E4, punches: pp('2026-12-01T16:00', '2026-12-02T02:20') });
+  assert.equal(on(late, '2026-12-01').out, null);
+  assert.ok(on(late, '2026-12-01').flags.includes('بصمة ناقصة'));
+  assert.equal(on(late, '2026-12-02').in, 140);
+  const plain = run({ shift: S9, punches: pp('2026-12-01T09:00', '2026-12-02T01:30') });   // مش متعلّم عليه
+  assert.equal(on(plain, '2026-12-01').out, null);
+});
+test('a shift that ends the next day', () => {
+  const d = on(run({ shift: N8, punches: pp('2026-12-01T20:05', '2026-12-02T04:10') }), '2026-12-01');
+  assert.deepEqual([d.in, d.out, d.schedMin, d.earlyMin, d.deductDays], [1205, 1690, 480, 0, 0]);
+  assert.equal(on(run({ shift: N8, punches: pp('2026-12-01T20:05', '2026-12-02T01:00') }), '2026-12-01').earlyMin, 180);
+});
+test('a dated shift leaves the other days alone, and rotation works', () => {
+  const assignments = [{ from_date: '2026-12-01', to_date: '2026-12-03', shift_id: 'e', created_at: '1' }];
+  const ds = run({ assignments, punches: pp('2026-12-02T16:00', '2026-12-02T23:59', '2026-12-05T09:00', '2026-12-05T17:00') });
+  assert.equal(on(ds, '2026-12-02').lateMin, 0);
+  assert.equal(on(ds, '2026-12-05').lateMin, 0);
+});
+test('Ramadan hours: per shift, and one row for everyone else', () => {
+  const seasons = [{ name: 'رمضان', from_date: '2026-12-02', to_date: '2026-12-05', hours: [{ shift_id: 'm', start: '10:00', end: '15:00' }, { shift_id: null, start: '11:00', end: '16:00' }] }];
+  assert.equal(scheduleOn({ emp: E, shift: S9, shifts: [S9], seasons, settings: ST }, '2026-12-02').start, 600);
+  assert.equal(scheduleOn({ emp: { ...E, custom_start: '08:00' }, shift: S9, shifts: [S9], seasons, settings: ST }, '2026-12-02').start, 660);
+  assert.equal(scheduleOn({ emp: E, shift: S9, shifts: [S9], seasons, settings: ST }, '2026-12-06').start, 540);
+  assert.equal(on(run({ seasons, punches: pp('2026-12-02T10:05', '2026-12-02T15:00') }), '2026-12-02').deductDays, 0);
+});
+test('holiday taken on another day, for the company and for one employee', () => {
+  const holidays = [{ day: '2026-12-05', official_day: '2026-12-02', name: 'عيد' }];
+  const ds = run({ holidays });
+  assert.equal(on(ds, '2026-12-05').status, 'holiday'); assert.equal(on(ds, '2026-12-02').status, 'absent');
+  const sw = run({ holidays: [{ day: '2026-12-02', name: 'عيد' }], swaps: [{ holiday_day: '2026-12-02', taken_on: '2026-12-06' }], punches: pp('2026-12-02T09:00', '2026-12-02T17:00') });
+  assert.equal(on(sw, '2026-12-02').status, 'present'); assert.equal(on(sw, '2026-12-06').status, 'holiday');
+});
+test('half day: half a day off the pay, nothing from the permissions; leaving at midday without asking is half a day at most', () => {
+  const requests = [{ type: 'half', half: 'second', status: 'approved', start_date: '2026-12-02', end_date: '2026-12-02' }, { type: 'half', half: 'first', status: 'approved', start_date: '2026-12-03', end_date: '2026-12-03' }];
+  const ds = run({ requests, punches: pp('2026-12-02T09:00', '2026-12-02T13:00', '2026-12-03T13:00', '2026-12-03T17:00', '2026-12-05T09:00', '2026-12-05T13:10', '2026-12-06T09:00', '2026-12-06T11:00') });
+  assert.deepEqual(['2026-12-02', '2026-12-03', '2026-12-05', '2026-12-06'].map((d) => on(ds, d).deductDays), [0.5, 0.5, 0.5, 1]);
+  assert.equal(on(ds, '2026-12-02').permissionDays, 0);
+});
+test('last year\'s balance: carried into the new year, or cash at 14 days = a month', () => {
+  const base = { emp: { ...E, opening_leave_used: 5, opening_leave_year: 2026 }, shift: S9, settings: ST, from: '2027-01-01', to: '2027-01-10', today: '2027-01-10', nowMin: 600, firstPunch: null, punches: [] };
+  assert.deepEqual([ab(base).entitlement, ab(base).remaining], [21, 21]);          // اللي اتاخد في 2026 مايتخصمش من 2027
+  const c = ab({ ...base, leaveYears: [{ year: 2026, status: 'approved', carry_days: 6 }] });
+  assert.deepEqual([c.entitlement, c.carried, c.remaining], [27, 6, 27]);
+  assert.equal(ab({ ...base, leaveYears: [{ year: 2026, status: 'chosen', carry_days: 6 }] }).remaining, 21);
+  assert.equal(ab({ ...base, from: '2026-01-01', to: '2026-12-31' }).remaining, 16);
+  assert.equal(leaveCash(E, ST, 14), 6000); assert.equal(leaveCash(E, ST, 7), 3000);
+});

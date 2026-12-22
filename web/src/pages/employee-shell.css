@@ -21,7 +21,7 @@ body:has(.es) { margin: 0; background: #F4F6F3; }
 .es-menu a { display: block; padding: 9px 10px; margin-bottom: 6px; border-radius: 8px; background: #F4F6F3; color: #1B2420; text-decoration: none; }
 .es-menu button { width: 100%; text-align: start; padding: 9px 10px; border: 0; border-radius: 8px; background: #F4F6F3; cursor: pointer; font: inherit; color: #B3261E; }
 
-.es-tabs { position: sticky; top: 56px; z-index: 25; display: flex; justify-content: center; gap: 4px; background: #fff; border-bottom: 1px solid #E3E6E1; padding: 0 12px; }
+.es-tabs { position: sticky; top: 56px; z-index: 25; display: flex; flex-direction: row; justify-content: center; gap: 4px; background: #fff; border-bottom: 1px solid #E3E6E1; padding: 0 12px; }
 .es-tabs a { display: flex; align-items: center; gap: 8px; padding: 13px 16px; color: #56605B; text-decoration: none; font-weight: 600; border-bottom: 3px solid transparent; }
 .es-tabs button { display: flex; align-items: center; gap: 8px; padding: 13px 16px; color: #56605B; font: inherit; font-weight: 600; background: none; border: 0; border-bottom: 3px solid transparent; cursor: pointer; }
 .es-tabs button.on { color: #0B3D2E; border-bottom-color: #0B3D2E; }

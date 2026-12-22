@@ -7,10 +7,16 @@ export const DEFAULT_RULES = {
   early: { tiers: [{ up_to: 60, days: 0.25 }, { up_to: 120, days: 0.5 }, { up_to: 100000, days: 1 }] },
   permission: { per_month: 2, max_minutes: 120, over_limit_days: 0.25 },
   missing_punch_days: 0,
-  annual: { default_days: 21, min_notice_days: 0, carry_over_max: 7 },
+  annual: { default_days: 21, min_notice_days: 0, carry_over_max: null, cash_month_days: 14 },   // الترحيل: null = من غير حد؛ الفلوس: كل كام يوم رصيد = شهر مرتب
   sick_deducts: false,
   unpaid_deduct_days: 1,
   // الأوفرتايم من البصمة: الدقايق بعد ميعاد الانصراف (بعد أول after_min)، مقرّبة لـ round_to، × النسبة من أجر الساعة
+  // بصمة بعد نص الليل لحد الساعة دي = انصراف اليوم اللي قبله (للورديات والموظفين اللي متعلّم عليهم)
+  night: { until: '02:00' },
+  // نص يوم: إذن نص يوم، أو مشي بعد ما كمّل نص يومه على الأقل = خصم نص يوم بس. مابيتحسبش من الأذونات ولا الاستثناءات
+  half_day: { deduct_days: 0.5, auto: true },
+  // تنبيهات الحضور (بتتبعت من السيرفر: 0119)
+  alerts: { enabled: true, in_after: 15, manager_after: 30, out_after: 30 },
   overtime: { enabled: false, after_min: 30, round_to: 30, multiplier: 1.5, off_day_multiplier: 2 },
 };
 
@@ -82,6 +88,28 @@ export function scheduleFor(emp, shift, settings) {
   };
 }
 
+// جدول الموظف في يوم معين: وردية المدة دي (لو متسجلة) ← ورديته الحالية ← المواعيد المؤقتة (رمضان).
+// ctx: { emp, shift, shifts, assignments, seasons, settings } — نفس حساب app_private.hr_schedule في قاعدة البيانات (0119).
+export function scheduleOn(ctx, d) {
+  const { emp, shifts = [], assignments = [], seasons = [], settings } = ctx;
+  let who = emp; let shift = ctx.shift;
+  const a = assignments.filter((x) => x.from_date <= d && x.to_date >= d)
+    .sort((x, y) => (!!x.is_history !== !!y.is_history ? (x.is_history ? 1 : -1) : x.from_date === y.from_date ? (x.created_at < y.created_at ? 1 : -1) : x.from_date < y.from_date ? 1 : -1))[0];
+  if (a) { who = a; shift = shifts.find((s) => s.id === a.shift_id) || null; }
+  const sch = scheduleFor(who, shift, settings);
+  const own = who.custom_start || who.custom_end;
+  for (const z of seasons.filter((x) => x.from_date <= d && x.to_date >= d).sort((x, y) => (x.from_date < y.from_date ? 1 : -1))) {
+    const rows = (z.hours || []).filter((h) => h.start && h.end);
+    const row = (!own && shift && rows.find((h) => h.shift_id === shift.id)) || rows.find((h) => !h.shift_id);
+    if (row) { sch.start = toMin(row.start); sch.end = toMin(row.end); sch.season = z.name; break; }
+  }
+  sch.shiftName = shift?.name || null;
+  const until = toMin(mergeRules(settings?.rules).night.until || '02:00');
+  if (sch.end <= sch.start) { sch.nightCut = Math.max(until, sch.end + 120); sch.end += 1440; }   // بتخلص تاني يوم
+  else sch.nightCut = shift?.past_midnight || who.custom_past_midnight ? until : null;
+  return sch;
+}
+
 function tierDays(tiers, minutes) {
   for (const t of tiers) if (minutes <= t.up_to) return t.days;
   return tiers.length ? tiers[tiers.length - 1].days : 0;
@@ -89,7 +117,7 @@ function tierDays(tiers, minutes) {
 
 export const REQUEST_LABELS = {
   annual: 'إجازة سنوية', casual: 'إجازة عارضة', sick: 'إجازة مرضية', unpaid: 'إجازة بدون مرتب',
-  late: 'إذن تأخير', early: 'إذن انصراف بدري', mission: 'مأمورية',
+  late: 'إذن تأخير', early: 'إذن انصراف بدري', half: 'إذن نص يوم', mission: 'مأمورية',
 };
 export const STATUS_LABELS = {
   present: 'حاضر', absent: 'غياب', leave: 'إجازة', sick: 'مرضي', unpaid: 'بدون مرتب', mission: 'مأمورية',
@@ -112,34 +140,42 @@ export function computeDays(input) {
   const nowMin = input.nowMin ?? cairoNowMinutes();
   const rules = mergeRules(settings?.rules);
   const startDay = settings?.payroll_start_day ?? 28;
-  const sch = scheduleFor(emp, shift, settings);
+  const schedCache = new Map();
+  const schOn = (d) => { if (!schedCache.has(d)) schedCache.set(d, scheduleOn(input, d)); return schedCache.get(d); };
 
   const byDay = new Map();
   for (const p of punches) {
-    const d = p.punched_at.slice(0, 10);
-    const t = toMin(p.punched_at.slice(11, 16));
+    let d = p.punched_at.slice(0, 10);
+    let t = toMin(p.punched_at.slice(11, 16));
+    // بعد نص الليل لحد الحد المسموح: تبع اليوم اللي قبله
+    if (t < 720) { const y = addDays(d, -1); const cut = schOn(y).nightCut; if (cut != null && t <= cut) { d = y; t += 1440; } }
     if (!byDay.has(d)) byDay.set(d, []);
     byDay.get(d).push(t);
   }
   for (const v of byDay.values()) v.sort((a, b) => a - b);
 
   const approved = requests.filter((r) => r.status === 'approved');
-  const leaveOn = (d) => approved.find((r) => !['late', 'early'].includes(r.type) && r.start_date <= d && r.end_date >= d);
+  const leaveOn = (d) => approved.find((r) => !['late', 'early', 'half'].includes(r.type) && r.start_date <= d && r.end_date >= d);
   const permsOn = (d, type) => approved.filter((r) => r.type === type && r.start_date <= d && r.end_date >= d);
   const exOn = new Map(exceptions.map((x) => [x.day, x]));
-  const holidayOn = new Map(holidays.map((h) => [h.day, h.name]));
+  const holidayOn = new Map(holidays.map((h) => [h.day, h.official_day && h.official_day !== h.day ? `${h.name} (بدل ${h.official_day.slice(8)}/${h.official_day.slice(5, 7)})` : h.name]));
+  // بدل إجازة رسمية للموظف ده: اليوم الرسمي بقى يوم شغل، واليوم اللي أخده بقى إجازة
+  for (const w of input.swaps || []) { const n = holidayOn.get(w.holiday_day) || 'إجازة رسمية'; holidayOn.delete(w.holiday_day); holidayOn.set(w.taken_on, `بدل ${n}`); }
 
   const yearStart = `${from.slice(0, 4)}-01-01`;
   const realFrom = yearStart < from ? yearStart : from;
   const entitlement = Number(emp.annual_leave_days ?? rules.annual.default_days ?? 21);
-  let balance = entitlement - Number(emp.opening_leave_used || 0);
   let curYear = realFrom.slice(0, 4);
+  // رصيد أول السنة = السنوي + المترحّل من اللي قبلها − اللي اتاخد قبل السيستم (في سنته بس)
+  const opening = (y) => entitlement + carriedInto(input, y) - openingUsed(emp, y, realFrom.slice(0, 4));
+  let balance = opening(curYear);
   const allowanceUsed = {}; const permUsed = {}; const lateCount = {};
 
   const out = [];
   for (const d of eachDay(realFrom, to)) {
-    if (d.slice(0, 4) !== curYear) { curYear = d.slice(0, 4); balance = entitlement; }
+    if (d.slice(0, 4) !== curYear) { curYear = d.slice(0, 4); balance = opening(curYear); }
     const pk = periodFor(d, startDay).key;
+    const sch = schOn(d);
     const day = { date: d, period: pk, status: 'present', in: null, out: null, lateMin: 0, earlyMin: 0,
       deductDays: 0, penaltyDays: 0, balanceDays: 0, permissionDays: 0, flags: [], note: '', exception: exOn.get(d) || null };
     const isWork = sch.work_days.includes(weekday(d));
@@ -156,7 +192,8 @@ export function computeDays(input) {
     day.schedMin = Math.max(0, sch.end - sch.start);
     if (d > today) { day.status = 'future'; out.push(day); continue; }
 
-    if (pts.length) { day.in = pts[0]; if (pts.length > 1 && pts[pts.length - 1] - pts[0] >= 30) day.out = pts[pts.length - 1]; }
+    if (pts.length && pts[0] >= 1440) day.out = pts[pts.length - 1];   // انصراف بعد نص الليل من غير بصمة حضور
+    else if (pts.length) { day.in = pts[0]; if (pts.length > 1 && pts[pts.length - 1] - pts[0] >= 30) day.out = pts[pts.length - 1]; }
 
     if (!isWork || holiday) {
       day.status = holiday ? 'holiday' : 'off';
@@ -211,9 +248,16 @@ export function computeDays(input) {
       out.push(day); continue;
     }
 
+    // إذن نص يوم: ميعاده بيبدأ أو يخلص في نص الوردية، والخصم ثابت (مش من الأذونات ولا المسموح)
+    const mid = Math.round((sch.start + sch.end) / 2);
+    const half = permsOn(d, 'half')[0];
+    const startAt = half?.half === 'first' ? mid : sch.start;
+    const endAt = half && half.half !== 'first' ? mid : sch.end;
+    if (half) { day.flags.push('نص يوم'); day.halfDays = Number(rules.half_day.deduct_days || 0); }
+
     // حاضر: تأخير وانصراف بدري وأذونات
-    const late = Math.max(0, day.in - sch.start);
-    const early = day.out != null ? Math.max(0, sch.end - day.out) : 0;
+    const late = day.in != null ? Math.max(0, day.in - startAt) : 0;
+    const early = day.out != null ? Math.max(0, endAt - day.out) : 0;
     const latePerms = permsOn(d, 'late'); const earlyPerms = permsOn(d, 'early');
     const usePerm = (perms, minutes) => {
       if (!perms.length || minutes <= sch.grace) return minutes;
@@ -236,12 +280,18 @@ export function computeDays(input) {
       if (rules.late.warning_at && lateCount[pk] >= rules.late.warning_at) day.flags.push(`تأخير رقم ${lateCount[pk]} (إنذار)`);
     } else if (late > 0) day.lateMin = late, day.flags.push('في السماح');
 
-    if (day.out == null) {
-      if (d !== today) { day.flags.push('بصمة ناقصة'); day.deductDays += rules.missing_punch_days || 0; }
+    // لسه ممكن يبصم انصراف: النهارده، أو امبارح لو ورديته بتعدّي نص الليل ولسه الحد ماجاش
+    const open = d === today || (sch.nightCut != null && d === addDays(today, -1) && nowMin <= sch.nightCut);
+    if (day.out == null || day.in == null) {
+      if (!open || day.out != null) { day.flags.push('بصمة ناقصة'); day.deductDays += rules.missing_punch_days || 0; }
     } else if (earlyLeft > sch.grace) {
       day.earlyMin = earlyLeft;
-      day.deductDays += tierDays(rules.early.tiers, earlyLeft);
+      const t = tierDays(rules.early.tiers, earlyLeft);
+      // مشي بعد نص اليوم: نص يوم بالكتير
+      if (!half && rules.half_day.auto && t > rules.half_day.deduct_days && day.out >= mid - sch.grace) { day.deductDays += Number(rules.half_day.deduct_days); day.flags.push('مشي نص اليوم'); }
+      else day.deductDays += t;
     }
+    if (day.halfDays) day.deductDays += day.halfDays;
     if (day.out != null && day.out > sch.end) day.otMin = day.out - sch.end;
     if (ex) applyException(day, ex, () => {});
     out.push(day);
@@ -385,9 +435,29 @@ export function annualBalance(input) {
   const year = (input.to || cairoToday()).slice(0, 4);
   const days = computeDays({ ...input, from: `${year}-01-01` });
   const rules = mergeRules(input.settings?.rules);
-  const entitlement = Number(input.emp.annual_leave_days ?? rules.annual.default_days ?? 21);
-  const used = days.reduce((s, d) => s + d.balanceDays, 0) + Number(input.emp.opening_leave_used || 0);
-  return { entitlement, used, remaining: Math.max(0, entitlement - used) };
+  const carried = carriedInto(input, year);
+  const entitlement = Number(input.emp.annual_leave_days ?? rules.annual.default_days ?? 21) + carried;
+  const used = days.reduce((s, d) => s + d.balanceDays, 0) + openingUsed(input.emp, year, year);
+  return { entitlement, carried, used, remaining: Math.max(0, entitlement - used) };
+}
+
+// أيام مترحّلة لسنة معينة (اللي الـ HR اعتمدها من رصيد السنة اللي قبلها)
+function carriedInto(input, year) {
+  const y = (input.leaveYears || []).find((r) => r.status === 'approved' && Number(r.year) === Number(year) - 1);
+  return y ? Number(y.carry_days || 0) : 0;
+}
+// «اتاخد قبل السيستم» بيتخصم من سنته بس
+function openingUsed(emp, year, firstYear) {
+  return Number(emp.opening_leave_year || firstYear) === Number(year) ? Number(emp.opening_leave_used || 0) : 0;
+}
+
+// رصيد السنة اللي خلصت بالفلوس: الأيام × (المرتب ÷ أيام الشهر في القاعدة). 14 يوم = شهر، والأقل بنسبته
+export function leaveCash(emp, settings, days) {
+  const n = Number(mergeRules(settings?.rules).annual.cash_month_days || settings?.daily_divisor || 30);
+  const divisor = Number(settings?.daily_divisor || 30);
+  const month = emp.pay_type === 'daily' ? Number(emp.daily_rate || 0) * divisor
+    : emp.pay_type === 'hourly' ? Number(emp.hourly_rate || 0) * 8 * divisor : Number(emp.base_salary || 0);
+  return Math.round((month / n) * days * 100) / 100;
 }
 
 // أثر طلب قبل ما يتبعت: بنحسب الفترة مرة من غير الطلب ومرة كأنه اتوافق عليه
@@ -398,11 +468,11 @@ export function requestImpact(input, req) {
   const base = { ...input, from, to, today: farFuture, nowMin: 24 * 60 };
   // الأيام الجاية مالهاش بصمات، فنعتبرها حضور عادي في الحالتين عشان الفرق يبقى أثر الطلب بس
   const fake = [];
-  const sch = scheduleFor(input.emp, input.shift, input.settings);
   for (const d of eachDay(addDays(input.today || cairoToday(), 1), farFuture)) {
-    fake.push({ punched_at: `${d}T${fmtHM(sch.start)}:00` }, { punched_at: `${d}T${fmtHM(sch.end)}:00` });
+    const sch = scheduleOn(input, d);
+    fake.push({ punched_at: `${d}T${fmtHM(sch.start)}:00` }, { punched_at: `${sch.end >= 1440 ? addDays(d, 1) : d}T${fmtHM(sch.end % 1440)}:00` });
   }
-  const isLeave = !['late', 'early'].includes(req.type);
+  const isLeave = !['late', 'early', 'half'].includes(req.type);
   const strip = (ps) => isLeave ? ps.filter((p) => p.punched_at.slice(0, 10) < req.start_date || p.punched_at.slice(0, 10) > req.end_date) : ps;
   const before = computeDays({ ...base, punches: [...input.punches, ...fake] });
   const r2 = { ...req, status: 'approved' };
