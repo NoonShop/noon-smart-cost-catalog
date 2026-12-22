@@ -75,7 +75,7 @@ with sync_playwright() as pw:
     cells = [c for row in openpyxl.load_workbook(xp).active.iter_rows(values_only=True) for c in row if c is not None]
     check(dl.value.suggested_filename.startswith("monitor-alerts-dismissed") and "كان بيتفرج على فيديو تدريب" in cells and "مش مشكلة" in cells, "alerts export")
     p.goto(URL + "#/monitor/alerts/rules"); p.wait_for_selector(".mon-rule")
-    check(p.locator(".mon-rule").count() == 13, "thirteen rules")
+    check(p.locator(".mon-rule").count() == 14, "fourteen rules")
     check(p.locator(".mon-rule:has-text('مش بيتحدّث')").count() == 1, "the update rule")
     check(p.locator(".mon-rule:has-text('غير منتجة')").count() == 1, "the unproductive-time rule")
     check(p.locator(".mon-rule:has-text('بصم ومفيش شغل على الجهاز')").count() == 1 and p.locator(".mon-rule:has-text('آخر 30 يوم')").count() == 1, "the fingerprint rules, explained")
