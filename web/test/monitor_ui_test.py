@@ -111,6 +111,7 @@ with sync_playwright() as pw:
     check(p.locator(".mon-tl-m.mon-away").count() == 0, "a refused meeting goes back to idle")
     p.locator(".mon-periods li:has-text('اجتماع') button:has-text('مقبول')").click()
     p.wait_for_function("document.querySelectorAll('.mon-tl-m.mon-away').length === 20")
+    check(p.locator("select[aria-label='موظف تاني'] option").count() == 6, "switch employee on the day page")
     p.fill("input[aria-label='ملاحظة جديدة']", "طلب يخرج بدري عشان مشوار"); p.click(".mon-note-form button:has-text('ضيف')")
     p.wait_for_selector(".mon-note:has-text('مشوار')")
     p.locator(".mon-note:has-text('مشوار') button:has-text('امسح')").click(); p.wait_for_function("!document.body.innerText.includes('عشان مشوار')")

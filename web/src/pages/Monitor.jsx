@@ -211,7 +211,8 @@ function Day({ employeeId, day, access }) {
   const kindOf = useMemo(() => (byKind && cats.data ? kindClassifier(cats.data) : null), [byKind, cats.data])
   const toggleKind = () => { localStorage.setItem('mon.tlKind', byKind ? '0' : '1'); setByKind(!byKind) }
   const today = cairoToday()
-  const nav = (d) => go(`monitor/day/${employeeId}?d=${d}`)
+  const emps = useLoad(() => monitor.employees(), [])
+  const nav = (d, e = employeeId) => go(`monitor/day/${e}?d=${d}`)
   if (error) return <ErrorBox error={error} onRetry={reload} />
   if (!data) return <Loading />
   const s = data.summary || {}
@@ -225,6 +226,10 @@ function Day({ employeeId, day, access }) {
           <span className="muted">{data.employee?.group || 'من غير قسم'}{data.employee?.code ? ` · ${data.employee.code}` : ''}</span>
         </div>
         <div className="row-gap">
+          <select className="input" value={employeeId} onChange={(e) => nav(day, e.target.value)} aria-label="موظف تاني">
+            {(emps.data || []).filter((e) => e.active || e.id === employeeId).map((e) => <option key={e.id} value={e.id}>{e.full_name}</option>)}
+          </select>
+          <button className="btn btn-sm btn-ghost" onClick={() => go(`monitor/reports/${employeeId}?from=${day.slice(0, 8)}01&to=${day}`)}>تقرير الشهر</button>
           <button className="btn btn-sm" onClick={() => nav(addDays(day, -1))}>→ اليوم السابق</button>
           <input type="date" className="input" value={day} max={today} onChange={(e) => e.target.value && nav(e.target.value)} aria-label="اليوم" />
           <button className="btn btn-sm" disabled={day >= today} onClick={() => nav(addDays(day, 1))}>اليوم التالي ←</button>
