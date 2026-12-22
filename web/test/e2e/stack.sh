@@ -28,7 +28,16 @@ start_stack() {
   for f in "$DBDIR"/migrations/*.sql; do
     "${psql[@]}" -f "$f" >/dev/null 2>"$WORK/migration.err" || { echo "migration failed: $f"; cat "$WORK/migration.err"; exit 1; }
   done
-  "${psql[@]}" -f "$seed"
+  if [ "$seed" = "db-tests" ]; then
+    # all of db/tests as the data: every feature has rows, the way run_tests.sh leaves them
+    for t in "$DBDIR"/tests/1*_test.sql; do
+      "${psql[@]}" -c "delete from app_private.page_cache" >/dev/null
+      "${psql[@]}" -f "$t" >/dev/null 2>"$WORK/seed.err" || { echo "seed failed: $t"; cat "$WORK/seed.err"; exit 1; }
+    done
+    "${psql[@]}" -c "delete from app_private.page_cache" >/dev/null
+  else
+    "${psql[@]}" -f "$seed"
+  fi
   psql -X -q -d "$DB" -c "do \$\$ begin if not exists (select 1 from pg_roles where rolname = 'authenticator') then
     create role authenticator noinherit; end if; end \$\$; alter role authenticator login password 'e2e'; grant anon, authenticated, service_role to authenticator;
     -- what Supabase gives the service role by default (the functions use it)
