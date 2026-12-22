@@ -7,7 +7,7 @@ import { errorText } from '../lib/format.js'
 const AUDIENCE = { employee: 'الموظف', supervisor: 'مشرف القسم (أو المدير لو مفيش)', manager: 'المديرين' }
 const AUD_HEAD = { employee: 'للموظف نفسه', supervisor: 'للمشرف', manager: 'للمديرين: الفلوس والمزامنة' }
 const TIMING = { instant: 'فوري', digest: 'في ملخص 9 الصبح', twice: '11 الصبح و3 العصر', weekly: 'السبت 9 الصبح', page: 'في الموقع بس' }
-const OPTIONS = (code) => (code === 'weekly_team' ? ['weekly'] : ['queue_stale', 'review_stale'].includes(code) ? ['twice', 'page'] : ['instant', 'digest', 'page'])
+const OPTIONS = (code) => (['weekly_team', 'monitor_weekly'].includes(code) ? ['weekly'] : code === 'monitor_daily' ? ['digest'] : ['queue_stale', 'review_stale'].includes(code) ? ['twice', 'page'] : ['instant', 'digest', 'page'])
 const PARAM = { top: 'أعلى كام منتج مبيعًا', min_value: 'أو مخزون بقيمة (ريال)', minutes: 'قبل المهلة بـ (دقيقة)', hours: 'بعد (ساعات)' }
 
 // Settings → «الإشعارات»: every kind, who gets it, when, by e-mail or not; managers edit, everyone can mute for themselves
