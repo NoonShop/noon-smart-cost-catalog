@@ -296,7 +296,9 @@ export function computeDays(input) {
     }
     day.deductDays += r.days;
     if (day.halfDays) day.deductDays += day.halfDays;
-    if (day.out != null && day.out > Math.max(sch.end, r.due ?? 0)) day.otMin = day.out - Math.max(sch.end, r.due ?? 0);
+    // الأوفرتايم: اللي فوق ساعات الوردية من وقت حضوره (جه 9 بدل 10 ومشي 7 = ساعة)، واللي جه متأخر: اللي بعد ميعاد الوردية
+    const otFrom = half ? Math.max(sch.end, r.due) : r.due;
+    if (day.out != null && day.out > otFrom) day.otMin = day.out - otFrom;
     if (ex) applyException(day, ex, () => {});
     out.push(day);
   }

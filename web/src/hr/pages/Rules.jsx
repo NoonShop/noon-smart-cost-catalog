@@ -158,7 +158,7 @@ export default function Rules({ me, ctx, reload }) {
           <h2>الأوفرتايم من البصمة</h2>
           <label className="check"><input type="checkbox" checked={!!r.overtime?.enabled} onChange={(e) => setRule('overtime', 'enabled')(e.target.checked)} /> احسب الأوفرتايم لوحده من البصمة</label>
           <div className="grid2">
-            <N label="يبدأ بعد الانصراف بـ (دقيقة)" value={r.overtime.after_min} onChange={setRule('overtime', 'after_min')} />
+            <N label="يبدأ بعد ميعاد انصرافه بـ (دقيقة)" hint="ميعاد انصرافه = وقت حضوره + ساعات الوردية. اللي ييجي ساعة بدري ويمشي في ميعاد الوردية ليه ساعة" value={r.overtime.after_min} onChange={setRule('overtime', 'after_min')} />
             <N label="يتقرّب لأقل (دقيقة)" value={r.overtime.round_to} onChange={setRule('overtime', 'round_to')} />
             <N label="الساعة × (يوم شغل)" step={0.25} value={r.overtime.multiplier} onChange={setRule('overtime', 'multiplier')} />
             <N label="الساعة × (يوم إجازة)" step={0.25} value={r.overtime.off_day_multiplier} onChange={setRule('overtime', 'off_day_multiplier')} />
