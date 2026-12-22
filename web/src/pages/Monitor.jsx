@@ -1,6 +1,6 @@
 // «متابعة الأجهزة» — the «رقيب» dashboard (database 0075 / 0076, Edge Function monitor-shot).
 // Who sees what is decided by the database; the tabs here only hide what would be refused anyway.
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { Fragment, lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { monitor } from '@api'
 import { useLoad, Loading, ErrorBox, Empty, Notice, Stat, go, can } from '../ui.jsx'
 import {
@@ -76,6 +76,12 @@ export default function Monitor({ param, query, profile }) {
 }
 
 // ================================================================ الآن
+const groupRows = (rows) => {
+  const m = new Map()
+  for (const x of rows) m.set(x.group || '', [...(m.get(x.group || '') || []), x])
+  return [...m.entries()].sort((a, b) => (!a[0]) - (!b[0]) || a[0].localeCompare(b[0], 'ar'))
+}
+
 function Live({ access }) {
   const [tick, setTick] = useState(0)
   const { data, error, loading, reload } = useLoad(() => monitor.live(), [tick])
@@ -99,6 +105,7 @@ function Live({ access }) {
     return () => clearInterval(t)
   }, [])
   const [f, setF] = useState('all')
+  const [byGroup, setByGroup] = useState(() => localStorage.getItem('mon.liveGroups') === '1')
   if (error) return <ErrorBox error={error} onRetry={reload} />
   if (!data) return <Loading />
   const onLeave = (x) => !!leaveBy[x.id] && !x.online
@@ -108,26 +115,7 @@ function Live({ access }) {
   const kindNow = (x) => (x.state === 'active' && x.app && !x.on_break ? kindOf(x.app, x.title) : null)
   const unproductive = data.filter((x) => kindNow(x) === 'unproductive').length
   const rows = data.filter((x) => f === 'all' || (f === 'leave' ? onLeave(x) : (x.state === f && !onLeave(x)) || (f === 'online' && x.online) || (f === 'unproductive' && kindNow(x) === 'unproductive')))
-  return (
-    <>
-      <div className="stats">
-        <Stat label="متصلين دلوقتي" value={`${online} / ${data.length}`} onClick={() => setF('online')} />
-        <Stat label="شغّالين" value={n('active')} tone="ok" onClick={() => setF('active')} />
-        <Stat label="خاملين" value={n('idle')} tone="warn" onClick={() => setF('idle')} />
-        {unproductive > 0 && <Stat label="على حاجة غير منتجة" value={unproductive} tone="warn" onClick={() => setF('unproductive')} />}
-        {n('break') > 0 && <Stat label="في استراحة" value={n('break')} onClick={() => setF('break')} />}
-        <Stat label="حركة مشبوهة" value={n('suspicious')} tone={n('suspicious') ? 'bad' : undefined} onClick={() => setF('suspicious')} />
-        <Stat label="مش متصلين" value={n('offline') + n('no_device')} onClick={() => setF('offline')} />
-        {nLeave > 0 && <Stat label="في إجازة" value={nLeave} onClick={() => setF('leave')} />}
-      </div>
-      {holidayToday && <Notice>النهارده إجازة رسمية: <b>{holidayToday.name}</b> (من «شؤون الموظفين») — مفيش غياب ولا تأخير بيتحسب.</Notice>}
-      <div className="toolbar mon-live-bar">
-        {f !== 'all' && <button className="btn btn-sm" onClick={() => setF('all')}>عرض الكل ✕</button>}
-        <span className="muted small">{loading ? 'بيتحدث…' : 'بيتحدث تلقائيًا كل 30 ثانية'}</span>
-      </div>
-      {!rows.length ? <Empty>{data.length ? 'مفيش حد في الفلتر ده.' : 'لسه مفيش موظفين — ضيفهم من «الموظفين والأقسام» وبعدين سطّب البرنامج على أجهزتهم.'}</Empty> : (
-        <div className="mon-live">
-          {rows.map((x) => (
+  const card = (x) => (
             <button key={x.id} type="button" className={`mon-card mon-card-${onLeave(x) ? 'leave' : x.state}`} onClick={() => go(`monitor/day/${x.id}`)}>
               <span className="mon-card-head">
                 <b>{x.name}</b>
@@ -148,7 +136,33 @@ function Live({ access }) {
                 {openBy[x.id] && <span className="badge badge-bad" title={openBy[x.id].map((a) => a.label).join('\n')}>⚠ {openBy[x.id].length} تنبيه</span>}
               </span>
             </button>
-          ))}
+)
+  return (
+    <>
+      <div className="stats">
+        <Stat label="متصلين دلوقتي" value={`${online} / ${data.length}`} onClick={() => setF('online')} />
+        <Stat label="شغّالين" value={n('active')} tone="ok" onClick={() => setF('active')} />
+        <Stat label="خاملين" value={n('idle')} tone="warn" onClick={() => setF('idle')} />
+        {unproductive > 0 && <Stat label="على حاجة غير منتجة" value={unproductive} tone="warn" onClick={() => setF('unproductive')} />}
+        {n('break') > 0 && <Stat label="في استراحة" value={n('break')} onClick={() => setF('break')} />}
+        <Stat label="حركة مشبوهة" value={n('suspicious')} tone={n('suspicious') ? 'bad' : undefined} onClick={() => setF('suspicious')} />
+        <Stat label="مش متصلين" value={n('offline') + n('no_device')} onClick={() => setF('offline')} />
+        {nLeave > 0 && <Stat label="في إجازة" value={nLeave} onClick={() => setF('leave')} />}
+      </div>
+      {holidayToday && <Notice>النهارده إجازة رسمية: <b>{holidayToday.name}</b> (من «شؤون الموظفين») — مفيش غياب ولا تأخير بيتحسب.</Notice>}
+      <div className="toolbar mon-live-bar">
+        {f !== 'all' && <button className="btn btn-sm" onClick={() => setF('all')}>عرض الكل ✕</button>}
+        <span className="muted small">{loading ? 'بيتحدث…' : 'بيتحدث تلقائيًا كل 30 ثانية'}</span>
+        <button className={byGroup ? 'chip active' : 'chip'} aria-pressed={byGroup}
+          onClick={() => { localStorage.setItem('mon.liveGroups', byGroup ? '0' : '1'); setByGroup(!byGroup) }}>حسب القسم</button>
+      </div>
+      {!rows.length ? <Empty>{data.length ? 'مفيش حد في الفلتر ده.' : 'لسه مفيش موظفين — ضيفهم من «الموظفين والأقسام» وبعدين سطّب البرنامج على أجهزتهم.'}</Empty> : (
+        <div className="mon-live">
+          {(byGroup ? groupRows(rows) : [[null, rows]]).map(([g, rs]) => (
+            <Fragment key={g ?? 'all'}>
+              {byGroup && <h3 className="mon-live-group">{g || 'من غير قسم'} <span className="muted small">{rs.filter((x) => x.online).length} متصل من {rs.length}</span></h3>}
+              {rs.map((x) => card(x))}
+            </Fragment>          ))}
         </div>
       )}
     </>

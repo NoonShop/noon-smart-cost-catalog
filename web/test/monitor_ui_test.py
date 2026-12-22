@@ -41,6 +41,9 @@ with sync_playwright() as pw:
     # الآن
     p.goto(URL + "#/monitor"); p.wait_for_selector(".mon-card")
     check(p.locator(".mon-card").count() == 6, "six employees live")
+    p.click(".chip:has-text('حسب القسم')"); p.wait_for_selector(".mon-live-group")
+    check(p.locator(".mon-live-group").count() == 2 and p.locator(".mon-card").count() == 6, "live by section")
+    p.click(".chip:has-text('حسب القسم')"); p.wait_for_function("!document.querySelector('.mon-live-group')")
     p.screenshot(path=f"{OUT}/m01_live.png", full_page=True)
     check(p.locator(".mon-card:has-text('أحمد علي') .mon-kind-tag.k-unproductive").count() == 1, "the current window is unproductive")
     check("منتج 79%" in p.inner_text(".mon-card:has-text('أحمد علي')"), "today's productive share on the card")
