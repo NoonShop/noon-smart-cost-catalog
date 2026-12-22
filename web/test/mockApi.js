@@ -1724,7 +1724,7 @@ const mon = (() => {
     ['idle_long', 'خمول طويل وقت الشغل', false, 'low', { min_minutes: 45 }]]
     .map(([kind, label, enabled, severity, params]) => ({ kind, label, enabled, severity, params, open: alerts.filter((a) => a.kind === kind && a.status === 'open').length }))
   const notes = [{ id: 2, employee_id: 4, day: '2026-12-10', body: 'كان في مشوار للشركة', by: 'Osama', at: '2026-12-10T12:00:00Z', mine: true, can_delete: true }, { id: 1, employee_id: 4, day: today, body: 'اتكلمت معاه عن التأخير', by: 'Osama', at: new Date().toISOString(), mine: true, can_delete: true }]
-  return { notes, today, groups, employees, live, minutes, periods, shots, devices, levels, releases, audit, alerts, rules, cats: [{ match: 'app', pattern: 'excel.exe', kind: 'productive' }, { match: 'title', pattern: 'noon seller', kind: 'productive' }, { match: 'title', pattern: 'youtube', kind: 'unproductive' }, { match: 'title', pattern: 'facebook', kind: 'unproductive' }] }
+  return { mutes: [], notes, today, groups, employees, live, minutes, periods, shots, devices, levels, releases, audit, alerts, rules, cats: [{ match: 'app', pattern: 'excel.exe', kind: 'productive' }, { match: 'title', pattern: 'noon seller', kind: 'productive' }, { match: 'title', pattern: 'youtube', kind: 'unproductive' }, { match: 'title', pattern: 'facebook', kind: 'unproductive' }] }
 })()
 const shotSvg = (id) => `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720"><rect width="1280" height="720" fill="#dfe6f1"/><rect width="1280" height="48" fill="#2b5797"/><rect x="40" y="90" width="760" height="560" fill="#fff"/><g fill="#c8d1de">${Array.from({ length: 14 }, (_, i) => `<rect x="60" y="${110 + i * 38}" width="${300 + ((i * 97 + id.length * 13) % 420)}" height="18"/>`).join('')}</g><rect x="840" y="90" width="400" height="300" fill="#fff"/><text x="860" y="140" font-size="28" fill="#2b5797">${id.slice(-3)}</text></svg>`)}`
 export const monitor = {
@@ -1787,6 +1787,15 @@ export const monitor = {
       out.push({ dow, hour: h, days: 2, active: Math.round(busy * n * 2 * (dow === 4 ? 0.8 : 1)), online: Math.round(58 * n * 2) })
     }
     return delay(out)
+  },
+  alertMutes: () => delay(mon.mutes.slice()),
+  muteAlert: (employeeId, kind, days, note = null) => {
+    mon.mutes = mon.mutes.filter((m) => !(m.employee_id === employeeId && m.kind === kind))
+    if (!days) return delay(null)
+    const d = new Date(`${mon.today}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + days - 1); const until = d.toISOString().slice(0, 10)
+    const rule = mon.rules.find((r) => r.kind === kind)
+    mon.mutes.push({ employee_id: employeeId, employee: mon.employees.find((e) => e.id === employeeId)?.full_name, kind, label: rule?.label || kind, until, note, by: 'Osama' })
+    return delay(until)
   },
   dayNotes: (employeeId, from, to) => delay(mon.notes.filter((x) => x.employee_id === Number(employeeId) && x.day >= from && x.day <= to)),
   addDayNote: (employeeId, day, body) => { const id = Date.now(); mon.notes.unshift({ id, employee_id: Number(employeeId), day, body, by: 'Osama', at: new Date().toISOString(), mine: true, can_delete: true }); return delay(id) },
