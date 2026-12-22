@@ -417,7 +417,7 @@ test('month end: more than two hours is not coverable, future permissions keep t
   const both = on(r10({ settle: true, punches: D('01', '11:00', '19:00') }), '2026-12-01');
   assert.deepEqual([both.deductDays, both.permHours], [0, 1]);
 });
-test('overtime: anything over the shift's hours from the arrival, when the rule is on', () => {
+test('overtime: anything over the shift hours from the arrival, when the rule is on', () => {
   const m = (a, b) => on(r10({ punches: D('01', a, b) }), '2026-12-01').otMin || 0;
   assert.deepEqual([m('10:00', '20:00'), m('10:30', '20:00'), m('09:00', '18:00'), m('09:00', '19:00'), m('09:00', '19:10'), m('10:30', '19:00')], [60, 60, 0, 60, 70, 0]);
   const pay = (enabled) => { const settings = { ...ST, rules: { overtime: { enabled, after_min: 0, round_to: 1, multiplier: 1 } } }; return summarize(r10({ settings, punches: D('01', '10:00', '20:00') }), E, settings).totals.otMin; };
