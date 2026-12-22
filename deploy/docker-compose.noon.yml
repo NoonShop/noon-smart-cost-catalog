@@ -63,7 +63,15 @@ services:
     container_name: noon-caddy
     image: caddy:2
     restart: unless-stopped
+    cpus: 0.5
     mem_limit: 128m
+    memswap_limit: 128m
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     depends_on:
       api-gw:
         condition: service_healthy

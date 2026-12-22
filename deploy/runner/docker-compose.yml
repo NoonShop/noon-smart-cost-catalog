@@ -1,0 +1,32 @@
+# The GitHub Actions runner on our server (noon-runner). Project of its own, so nothing here touches Supabase.
+# Started / updated by deploy/deploy.sh and by .github/workflows/server-runner.yml:
+#   docker compose -p noon-runner -f /opt/noon-catalog/deploy/runner/docker-compose.yml up -d
+# The registration lives in the noon-runner-data volume, so recreating the container keeps it (no new token needed).
+name: noon-runner
+services:
+  runner:
+    container_name: noon-runner
+    image: myoung34/github-runner:ubuntu-noble
+    restart: unless-stopped
+    network_mode: host            # jobs reach the database at 127.0.0.1:54322
+    env_file: /opt/noon-catalog/runner/runner.env
+    volumes:
+      - noon-runner-data:/runner/data
+      - noon-runner-work:/runner/work
+    # a job that loops can never take the whole server (it is shared with other systems)
+    cpus: 1.0
+    mem_limit: 2g
+    memswap_limit: 2g
+    pids_limit: 1024
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    stop_grace_period: 30s
+
+volumes:
+  noon-runner-data:
+    external: true
+  noon-runner-work:
+    external: true

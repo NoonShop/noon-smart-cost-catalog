@@ -38,7 +38,7 @@ avail_mb=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)
 
 # first run only: nothing else on the server may already use our ports or container names
 if [ ! -f "$SB/.env" ] && command -v docker >/dev/null 2>&1; then
-  if docker ps -a --format '{{.Names}}' | grep -qE '^(supabase-|noon-caddy$|realtime-dev\.supabase)'; then
+  if timeout -k 10 30 docker ps -a --format '{{.Names}}' | grep -qE '^(supabase-|noon-caddy$|realtime-dev\.supabase)'; then
     die "this server already has containers named supabase-* / noon-caddy (another project?) — stop, nothing changed"
   fi
 fi

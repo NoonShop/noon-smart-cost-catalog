@@ -19,6 +19,7 @@ jobs:
       SERVER_HOST: ${{ secrets.SERVER_HOST }}
       SERVER_USER: ${{ secrets.SERVER_USER || 'deploy' }}
     steps:
+      - uses: actions/checkout@v4
       - name: Check settings
         env:
           TOKEN: ${{ secrets.RUNNER_TOKEN }}
@@ -36,7 +37,7 @@ jobs:
           chmod 600 ~/.ssh/catalog_server
           ssh-keygen -y -f ~/.ssh/catalog_server >/dev/null || { echo "::error::SERVER_SSH_KEY is not a valid key"; exit 1; }
           if [ -n "$KNOWN" ]; then printf '%s\n' "$KNOWN" >> ~/.ssh/known_hosts; else ssh-keyscan -t ed25519 "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null; fi
-          printf 'Host server\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/catalog_server\n  BatchMode yes\n  ConnectTimeout 25\n  ControlMaster auto\n  ControlPath ~/.ssh/cm-%%r@%%h\n  ControlPersist 15m\n' "$SERVER_HOST" "$SERVER_USER" > ~/.ssh/config
+          printf 'Host server\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/catalog_server\n  BatchMode yes\n  ServerAliveInterval 15\n  ServerAliveCountMax 4\n  ConnectTimeout 25\n  ControlMaster auto\n  ControlPath ~/.ssh/cm-%%r@%%h\n  ControlPersist 15m\n' "$SERVER_HOST" "$SERVER_USER" > ~/.ssh/config
           for i in 1 2 3 4 5; do ssh server true && exit 0; echo "::warning::server didn't answer (try $i)"; sleep $((i * 20)); done; exit 1
       - name: Send the runner settings (token stays out of the command line)
         env:
@@ -52,27 +53,29 @@ jobs:
             echo "CONFIGURED_ACTIONS_RUNNER_FILES_DIR=/runner/data"
             echo "DISABLE_AUTOMATIC_DEREGISTRATION=true"
             echo "NOON_ON_SERVER=1"
-          } | ssh server 'umask 077; mkdir -p /opt/noon-catalog/runner; cat > /opt/noon-catalog/runner/runner.env'
+          } | ssh server 'umask 077; mkdir -p /opt/noon-catalog/runner; timeout 60 cat > /opt/noon-catalog/runner/runner.env'
       - name: Start the runner
         run: |
-          ssh server 'bash -s' <<'SH'
+          # same settings file deploy.sh uses (limits, restart policy, log size); the repo copy is the source
+          ssh server 'mkdir -p /opt/noon-catalog/runner; timeout 60 cat > /opt/noon-catalog/runner/docker-compose.yml' < deploy/runner/docker-compose.yml
+          ssh server 'timeout -k 10 600 bash -s' <<'SH'
           set -e
-          docker rm -f noon-runner >/dev/null 2>&1 || true
-          docker run -d --name noon-runner --restart unless-stopped --network host \
-            --memory 2g --cpus 1.5 \
-            --env-file /opt/noon-catalog/runner/runner.env \
-            -v noon-runner-data:/runner/data \
-            -v noon-runner-work:/runner/work \
-            myoung34/github-runner:ubuntu-noble >/dev/null
-          # the token is only needed to register; once registered it lives in runner/data
+          dk() { local t="$1"; shift; timeout -k 10 "$t" docker "$@"; }
+          rc() { local t="$1"; shift; timeout -k 10 "$t" docker compose -p noon-runner -f /opt/noon-catalog/runner/docker-compose.yml "$@"; }
+          for v in noon-runner-data noon-runner-work; do dk 30 volume create "$v" >/dev/null; done
+          # a container made earlier with `docker run` can't be taken over by compose
+          [ -n "$(dk 15 inspect noon-runner --format '{{index .Config.Labels "com.docker.compose.project"}}' 2>/dev/null || true)" ] \
+            || dk 60 rm -f noon-runner >/dev/null 2>&1 || true
+          rc 300 up -d --force-recreate
+          # the token is only needed to register; once registered it lives in the noon-runner-data volume
           for i in $(seq 1 30); do
-            if docker logs noon-runner 2>&1 | grep -q "Listening for Jobs"; then
+            if dk 10 logs --since 5m noon-runner 2>&1 | grep -q "Listening for Jobs"; then
               echo "Runner registered and listening"; break
             fi
             sleep 3
           done
-          docker logs noon-runner 2>&1 | grep -E "Listening for Jobs|Runner successfully added|error|Error|failed" | grep -v -i token | tail -5
-          docker ps -a --filter name=noon-runner --format '{{.Status}}'
+          dk 15 logs --tail 200 noon-runner 2>&1 | grep -E "Listening for Jobs|Runner successfully added|error|Error|failed" | grep -v -i token | tail -5 || true
+          dk 15 ps -a --filter name=noon-runner --format '{{.Status}}'
           SH
       - name: Summary
         run: echo "# ✅ الـ Runner اتسطب على السيرفر (noon-server)" >> "$GITHUB_STEP_SUMMARY"

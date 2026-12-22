@@ -115,7 +115,7 @@ sudo bash server-setup.sh system.example.com
   cd /opt/noon-catalog/supabase && docker compose ps
   ```
   ```bash
-  cd /opt/noon-catalog/supabase && docker compose logs -f --tail=100 caddy auth functions
+  cd /opt/noon-catalog/supabase && timeout 300 docker compose logs -f --tail=100 caddy auth functions
   ```
 - **النسخ الاحتياطي** فاضل زي ما هو: كل يوم على Google Drive بنفس الـ workflow.
 

@@ -29,33 +29,37 @@ jobs:
           chmod 600 ~/.ssh/catalog_server
           ssh-keygen -y -f ~/.ssh/catalog_server >/dev/null || { echo "::error::SERVER_SSH_KEY is not a valid key"; exit 1; }
           if [ -n "$KNOWN" ]; then printf '%s\n' "$KNOWN" >> ~/.ssh/known_hosts; else ssh-keyscan -t ed25519 "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null; fi
-          printf 'Host server\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/catalog_server\n  BatchMode yes\n  ConnectTimeout 25\n  ControlMaster auto\n  ControlPath ~/.ssh/cm-%%r@%%h\n  ControlPersist 15m\n' "$SERVER_HOST" "$SERVER_USER" > ~/.ssh/config
+          printf 'Host server\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/catalog_server\n  BatchMode yes\n  ServerAliveInterval 15\n  ServerAliveCountMax 4\n  ConnectTimeout 25\n  ControlMaster auto\n  ControlPath ~/.ssh/cm-%%r@%%h\n  ControlPersist 15m\n' "$SERVER_HOST" "$SERVER_USER" > ~/.ssh/config
           for i in 1 2 3 4 5; do ssh server true && exit 0; echo "::warning::server didn't answer (try $i)"; sleep $((i * 20)); done; exit 1
       - name: Mail
         run: |
-          ssh server 'bash -s' <<'SH'
+          ssh server 'timeout -k 10 600 bash -s' <<'SH'
+          # time limits: the whole script (outer timeout) and every docker command — nothing may outlive this step
+          dk() { local t="$1"; shift; timeout -k 10 "$t" docker "$@"; }
+          dc() { local t="$1"; shift; timeout -k 10 "$t" docker compose "$@"; }
+          probe() { local n="noon-probe-$$-$RANDOM" r=0; timeout -k 10 90 docker run --rm --name "$n" "$@" || r=$?; timeout 30 docker rm -f "$n" >/dev/null 2>&1 || true; return $r; }
           cd /opt/noon-catalog/supabase
           envv() { grep "^$1=" .env | tail -1 | cut -d= -f2- | tr -d "'"; }
           host=$(envv SMTP_HOST); port=$(envv SMTP_PORT)
           echo "--- .env: host=[$host] port=[$port] user set=$([ -n "$(envv SMTP_USER)" ] && echo yes || echo no) pass set=$([ -n "$(envv SMTP_PASS)" ] && echo yes || echo no) admin_email set=$([ -n "$(envv SMTP_ADMIN_EMAIL)" ] && echo yes || echo no)"
           printf '%s' "$host" | od -c | head -2
           echo "--- autoconfirm / site: $(grep -E '^(ENABLE_EMAIL_AUTOCONFIRM|SITE_URL|MAILER_URLPATHS_RECOVERY)=' .env | sed 's/=.*@/=***@/')"
-          au=$(docker compose ps -q auth); echo "auth container: ${au:0:12}"
-          docker inspect "$au" --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -E '^GOTRUE_(SMTP_HOST|SMTP_PORT|SMTP_SENDER_NAME|MAILER_AUTOCONFIRM|SITE_URL|EXTERNAL_EMAIL_ENABLED)=' | sed 's/PASS=.*/PASS=***/'
+          au=$(dc 30 ps -q auth); echo "auth container: ${au:0:12}"
+          dk 15 inspect "$au" --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -E '^GOTRUE_(SMTP_HOST|SMTP_PORT|SMTP_SENDER_NAME|MAILER_AUTOCONFIRM|SITE_URL|EXTERNAL_EMAIL_ENABLED)=' | sed 's/PASS=.*/PASS=***/'
           echo "--- reach $host:$port from the auth network"
-          net=$(docker inspect "$au" --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' | awk '{print $1}')
-          docker run --rm --network "$net" alpine:3.20 sh -c "nc -z -w 10 '$host' '$port' && echo reachable || echo NOT reachable; nslookup '$host' 2>&1 | tail -3" || true
+          net=$(dk 15 inspect "$au" --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' | awk '{print $1}')
+          probe --network "$net" alpine:3.20 sh -c "nc -z -w 10 '$host' '$port' && echo reachable || echo NOT reachable; nslookup '$host' 2>&1 | tail -3" || true
           echo "--- functions log, last 2 hours (invite / errors)"
-          docker compose logs --since 2h functions 2>&1 | grep -iE 'invite|error|exception|fail|timeout|status' | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/***@***/g' | tail -40
+          dc 60 logs --no-color --since 2h functions 2>&1 | grep -iE 'invite|error|exception|fail|timeout|status' | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/***@***/g' | tail -40
           echo "--- kong (gateway) log: calls to functions/invite-user"
-          docker compose logs --since 2h kong 2>&1 | grep -E 'invite-user' | sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/x.x.x.x/g' | tail -10
+          dc 60 logs --no-color --since 2h kong 2>&1 | grep -E 'invite-user' | sed -E 's/[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/x.x.x.x/g' | tail -10
           echo "--- sign-in service log, last 2 hours (mail related)"
-          docker compose logs --since 2h auth 2>&1 | grep -iE 'smtp|mail|recover|error|tls|x509|auth fail|535|550|553' | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/***@***/g' | tail -40
+          dc 60 logs --no-color --since 2h auth 2>&1 | grep -iE 'smtp|mail|recover|error|tls|x509|auth fail|535|550|553' | sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/***@***/g' | tail -40
           echo "--- Hestia mail log, last 200 lines about our sender (addresses masked)"
           for f in /var/log/exim4/mainlog /var/log/exim/main.log /var/log/maillog /var/log/mail.log; do
             if [ -r "$f" ]; then L="$f"; elif sudo -n test -r "$f" 2>/dev/null; then L="sudo:$f"; else continue; fi
             echo "log: $f"
-            if [ "${L%%:*}" = sudo ]; then sudo -n tail -n 4000 "$f"; else tail -n 4000 "$f"; fi \
+            if [ "${L%%:*}" = sudo ]; then timeout 30 sudo -n tail -n 4000 "$f"; else timeout 30 tail -n 4000 "$f"; fi \
               | grep -E "$(date -u +%Y-%m-%d)" | grep -iE 'info@|<=|=>|\*\*|==|rejected|defer|spam|dkim|spf|frozen|Completed' \
               | sed -E 's/[A-Za-z0-9._%+-]+@(gmail|yahoo|hotmail|outlook)[A-Za-z0-9.-]*/***@\1/g' | tail -60
             break
@@ -65,10 +69,10 @@ jobs:
           for h in gmail-smtp-in.l.google.com alt1.gmail-smtp-in.l.google.com; do
             timeout 15 bash -c "exec 3<>/dev/tcp/$h/25 && head -c 60 <&3" 2>&1 | head -1 | sed "s/^/$h: /" || echo "$h: NO CONNECTION (port 25 blocked?)"
           done
-          echo "--- mail queue size: $(sudo -n exim -bpc 2>/dev/null || exim -bpc 2>/dev/null || echo 'needs root')"
+          echo "--- mail queue size: $(timeout 20 sudo -n exim -bpc 2>/dev/null || timeout 20 exim -bpc 2>/dev/null || echo 'needs root')"
           d=${host#mail.}
           echo "--- DNS for $d (what Gmail checks)"
-          q() { docker run --rm alpine:3.20 sh -c "apk add -q bind-tools >/dev/null 2>&1; dig +short $1 $2"; }
+          q() { probe alpine:3.20 sh -c "apk add -q bind-tools >/dev/null 2>&1; dig +short $1 $2"; }
           echo "MX:    $(q MX $d | tr '\n' ' ')"
           echo "SPF:   $(q TXT $d | grep -i spf | tr '\n' ' ')"
           echo "DKIM:  $(q TXT mail._domainkey.$d | cut -c1-60)"

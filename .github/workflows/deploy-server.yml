@@ -74,7 +74,7 @@ jobs:
           chmod 600 ~/.ssh/catalog_server
           ssh-keygen -y -f ~/.ssh/catalog_server >/dev/null || { echo "::error::SERVER_SSH_KEY is not a valid key — paste the output of: sudo base64 -w0 /opt/noon-catalog/github-deploy-key"; exit 1; }
           if [ -n "$KNOWN" ]; then printf '%s\n' "$KNOWN" >> ~/.ssh/known_hosts; else ssh-keyscan -t ed25519 "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null; fi
-          printf 'Host server\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/catalog_server\n  BatchMode yes\n  ConnectTimeout 25\n  ControlMaster auto\n  ControlPath ~/.ssh/cm-%%r@%%h\n  ControlPersist 15m\n' "$SERVER_HOST" "$SERVER_USER" > ~/.ssh/config
+          printf 'Host server\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/catalog_server\n  BatchMode yes\n  ServerAliveInterval 15\n  ServerAliveCountMax 4\n  ConnectTimeout 25\n  ControlMaster auto\n  ControlPath ~/.ssh/cm-%%r@%%h\n  ControlPersist 15m\n' "$SERVER_HOST" "$SERVER_USER" > ~/.ssh/config
           # one shared connection for every step (the server drops new SSH connections that come quickly one after
           # another — seen 2026-12-13); open it now, retrying, and the rsync / ssh steps reuse it
           for i in 1 2 3 4 5; do ssh server true && exit 0; echo "::warning::server didn't answer (try $i)"; sleep $((i * 20)); done; exit 1
@@ -113,11 +113,11 @@ jobs:
             echo "SMTP_ADMIN_EMAIL=$from_email"
             echo "SMTP_SENDER_NAME=Noon Smart Cost Catalog"
             echo "HR_DEVICE_TOKEN=$(clean "$HR_DEVICE_TOKEN")"
-          } | ssh server 'umask 077; cat > /opt/noon-catalog/runtime.env'
+          } | ssh server 'umask 077; timeout 60 cat > /opt/noon-catalog/runtime.env'
 
       - name: Deploy on the server
         if: steps.check.outputs.skip == 'false'
-        run: ssh server 'bash /opt/noon-catalog/deploy/deploy.sh'
+        run: ssh server 'timeout -k 30 1500 bash /opt/noon-catalog/deploy/deploy.sh'
 
       - name: Summary
         if: steps.check.outputs.skip == 'false'
