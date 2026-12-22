@@ -56,6 +56,7 @@ function AlertList({ manage }) {
   const [tick, setTick] = useState(0)
   const { data, error, loading, reload } = useLoad(() => monitor.alerts(status, null, null, null, 300), [status, tick])
   const [scan, setScan] = useState(null)
+  const [bulk, setBulk] = useState(null)
   const ex = useExport()
   if (error) return <ErrorBox error={error} onRetry={reload} />
   const rows = (data || []).filter((a) => !sev || a.severity === sev)
@@ -86,6 +87,19 @@ function AlertList({ manage }) {
         )}
         {scan?.n !== undefined && <span className="muted small">{scan.n ? `${scan.n} تنبيه جديد` : 'مفيش جديد'}</span>}
         {scan?.error && <span className="badge badge-bad">{errorText(scan.error)}</span>}
+        {status === 'open' && rows.length > 1 && (
+          <button className="btn btn-sm" disabled={bulk?.busy} onClick={async () => {
+            if (!window.confirm(`تعلّم الـ ${rows.length} تنبيه اللي ظاهرين «شفته»؟`)) return
+            setBulk({ busy: true, done: 0 })
+            let done = 0
+            try {
+              for (const a of rows) { await monitor.handleAlert(a.id, 'acknowledged', ''); done++; setBulk({ busy: true, done }) }
+              setBulk({ done })
+            } catch (e) { setBulk({ done, error: e }) }
+            setTick((t) => t + 1)
+          }}>{bulk?.busy ? `بيتعلّم… ${bulk.done}/${rows.length}` : `علّم الكل «شفته» (${rows.length})`}</button>
+        )}
+        {bulk?.error && <span className="badge badge-bad">{errorText(bulk.error)}</span>}
         <ExportButtons onExport={exportAs} busy={ex.busy} disabled={!rows.length} />
         {ex.error && <span className="badge badge-bad">{errorText(ex.error)}</span>}
       </div>

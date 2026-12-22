@@ -74,6 +74,10 @@ with sync_playwright() as pw:
     xp = f"{OUT}/alerts.xlsx"; dl.value.save_as(xp)
     cells = [c for row in openpyxl.load_workbook(xp).active.iter_rows(values_only=True) for c in row if c is not None]
     check(dl.value.suggested_filename.startswith("monitor-alerts-dismissed") and "كان بيتفرج على فيديو تدريب" in cells and "مش مشكلة" in cells, "alerts export")
+    p.click(".chip:has-text('مفتوحة')"); p.wait_for_selector(".mon-alert")
+    p.once("dialog", lambda d: d.accept()); p.click("button:has-text('علّم الكل')")
+    p.wait_for_function("document.querySelectorAll('.mon-alert').length === 0")
+    check(p.locator(".mon-alert").count() == 0, "all open alerts acknowledged at once")
     p.goto(URL + "#/monitor/alerts/rules"); p.wait_for_selector(".mon-rule")
     check(p.locator(".mon-rule").count() == 14, "fourteen rules")
     check(p.locator(".mon-rule:has-text('مش بيتحدّث')").count() == 1, "the update rule")
