@@ -158,6 +158,7 @@ export function expiringDocs(ctx, days = 30) {
 export function SettlementModal({ emp, ctx, me, reload, onClose }) {
   const [last, setLast] = useState(ctx.today);
   const [bonus, setBonus] = useState(''); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
+  const held = (ctx.assets || []).filter((a) => a.employee_id === emp.id && !a.returned_on);
   const calc = useMemo(() => {
     const e = { ...emp, end_date: last };
     const c = { ...ctx, employees: ctx.employees.map((x) => (x.id === emp.id ? e : x)) };
@@ -195,7 +196,8 @@ export function SettlementModal({ emp, ctx, me, reload, onClose }) {
       <label className="f">ملاحظة<input value={note} onChange={(e) => setNote(e.target.value)} /></label>
       <div className="between" style={{ borderTop: '1px solid #EEF0ED', paddingTop: 8 }}><b>الإجمالي المستحق</b><b style={{ fontSize: 18 }}>{money(calc.total)} ج.م</b></div>
       <div className="muted small">لما تأكد: الموظف بيتوقف، والسُلف بتتقفل، والمرتب بعد آخر يوم مابيتحسبش، وبتطلع ورقة التسوية تطبعها أو تحفظها PDF.</div>
-      <button className="btn primary" disabled={busy} onClick={save}>{busy ? 'بيحفظ…' : 'أكّد التسوية'}</button>
+      {held.length > 0 && <div className="err">لسه عليه عهدة: {held.map((a) => a.name).join('، ')}. سجّل إنها رجعت (أو ضاعت) من تبويب «العهدة» في صفحته، وبعدها أكّد التسوية.</div>}
+      <button className="btn primary" disabled={busy || held.length > 0} onClick={save}>{busy ? 'بيحفظ…' : 'أكّد التسوية'}</button>
     </Modal>
   );
 }

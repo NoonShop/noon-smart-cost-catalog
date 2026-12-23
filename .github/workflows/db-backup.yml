@@ -2,6 +2,8 @@ name: Database backup
 
 # Backup of the site's database (Supabase) — every day 23:31 Cairo (21:31 UTC), from the site's
 # "نسخة احتياطية الآن" button (backup-now function), or by hand: Actions → Database backup → Run workflow.
+# The uploaded HR files (ID cards, contracts, CVs, request attachments: storage bucket hr-attachments) go in a second
+# encrypted file, hr-files-<stamp>.tar.gz.gpg; if that part fails the database copy is still kept.
 # The dump is ENCRYPTED with BACKUP_PASSPHRASE before it leaves the runner.
 # Google Drive (GDRIVE_TOKEN): "Noon Catalog Backups/daily" keeps the newest 7, ".../weekly" keeps only the newest
 # Friday copy; older files are deleted for good. A copy is also kept 7 days as a run artifact.
@@ -88,6 +90,43 @@ jobs:
           "$PG_BIN/pg_restore" --list "noon-catalog-$stamp.dump" > contents.txt
           echo "TABLES=$(grep -c ' TABLE DATA ' contents.txt)" >> "$GITHUB_ENV"
 
+      - name: Uploaded files (HR attachments)
+        id: files
+        continue-on-error: true
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER || 'deploy' }}
+          KEY: ${{ secrets.SERVER_SSH_KEY }}
+          KNOWN: ${{ secrets.SERVER_KNOWN_HOSTS }}
+        run: |
+          set -o pipefail
+          install -d -m 700 ~/.ssh
+          k=$(printf '%s' "$KEY" | tr -d '\r')
+          case "$k" in *"BEGIN OPENSSH PRIVATE KEY"*) printf '%s\n' "$k" ;; *) printf '%s' "$k" | tr -d ' \n' | base64 -d ;; esac > ~/.ssh/catalog_server
+          chmod 600 ~/.ssh/catalog_server
+          if [ -n "$KNOWN" ]; then printf '%s\n' "$KNOWN" >> ~/.ssh/known_hosts; else ssh-keyscan -t ed25519 "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null; fi
+          remote() { ssh -i ~/.ssh/catalog_server -o BatchMode=yes -o ConnectTimeout=25 -o ServerAliveInterval=15 "$SERVER_USER@$SERVER_HOST" 'timeout -k 10 900 bash -s'; }
+          out="hr-files-$STAMP.tar.gz.gpg"
+          # read-only: the storage container packs only the hr-attachments folder (monitor screenshots stay out).
+          # it is encrypted on the way: the plain files never touch this runner's disk
+          remote <<'SH' | gpg --batch --yes --pinentry-mode loopback --symmetric --cipher-algo AES256 --passphrase-fd 3 --output "$out" 3<<< "$BACKUP_PASSPHRASE"
+          set -e
+          cd /opt/noon-catalog/supabase
+          # the program is given with -c and not on stdin; -T and </dev/null: nothing waits for a terminal
+          timeout -k 10 800 docker compose exec -T storage sh -c '
+            root="${FILE_STORAGE_BACKEND_PATH:-${STORAGE_FILE_BACKEND_PATH:-/var/lib/storage}}"; cd "$root"
+            dirs=$(find . -maxdepth 4 -type d -name hr-attachments)
+            if [ -z "$dirs" ]; then echo "no hr-attachments folder under $root" >&2; exit 4; fi
+            tar -czf - $dirs' </dev/null
+          SH
+          # a complete, readable archive with as many files as the database knows about
+          n=$(gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 3 --decrypt "$out" 3<<< "$BACKUP_PASSPHRASE" | tar -tzf - | grep -vc '/$' || true)
+          want=$(psql "$DATABASE_URL" -X -tAc "select count(*) from storage.objects where bucket_id = 'hr-attachments'")
+          echo "files in the archive: $n — in the database: $want"
+          if [ "${n:-0}" -lt "${want:-0}" ]; then echo "::error::the archive has fewer files than the database"; rm -f "$out"; exit 5; fi
+          echo "FILES=$out" >> "$GITHUB_ENV"
+          echo "FILES_N=$want" >> "$GITHUB_ENV"
+
       - name: Encrypt
         run: |
           gpg --batch --yes --pinentry-mode loopback --symmetric --cipher-algo AES256 \
@@ -100,7 +139,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: noon-catalog-db-${{ env.STAMP }}
-          path: ${{ env.FILE }}
+          path: |
+            ${{ env.FILE }}
+            ${{ env.FILES }}
           retention-days: 7
           compression-level: 0
 
@@ -117,8 +158,17 @@ jobs:
           RCLONE_DRIVE_USE_TRASH: "false"
         run: |
           if [ -z "$GDRIVE_TOKEN" ]; then echo "::warning::GDRIVE_TOKEN secret is missing — backup kept on GitHub only"; exit 1; fi
-          curl -fsSL https://rclone.org/install.sh | sudo bash >/dev/null
+          # install.sh ends with code 3 when rclone is already there (our own runner keeps it): that stopped every Drive
+          # upload until 2026-12-23
+          command -v rclone >/dev/null || curl -fsSL https://rclone.org/install.sh | sudo bash >/dev/null
           rclone copyto "$FILE" "gdrive:$DRIVE_DIR/daily/$FILE"
+          if [ -n "${FILES:-}" ]; then
+            rclone copyto "$FILES" "gdrive:$DRIVE_DIR/files/$FILES"
+            rclone lsf "gdrive:$DRIVE_DIR/files" --files-only --include "hr-files-*.tar.gz.gpg" | sort -r \
+              | tail -n +$((KEEP_DAILY + 1)) | while read -r old; do
+                  rclone deletefile "gdrive:$DRIVE_DIR/files/$old" && echo "deleted files/$old"
+                done
+          fi
           # daily: keep the newest $KEEP_DAILY
           rclone lsf "gdrive:$DRIVE_DIR/daily" --files-only --include "noon-catalog-*.dump.gpg" | sort -r \
             | tail -n +$((KEEP_DAILY + 1)) | while read -r old; do
@@ -139,6 +189,7 @@ jobs:
           if [ "${{ job.status }}" = "success" ] && [ -n "${FILE:-}" ]; then
             on_drive=$([ "${{ steps.drive.outcome }}" = "success" ] && echo true || echo false)
             msg=$([ "$on_drive" = true ] && echo "اتحفظت على Google Drive و GitHub" || echo "اتحفظت على GitHub بس — الرفع على Google Drive ما نجحش")
+            msg="$msg$([ -n "${FILES:-}" ] && echo " · ومعاها ${FILES_N:-0} ملف مرفوع" || echo " · الملفات المرفوعة ما اتحفظتش")"
             psql "$DATABASE_URL" -X -q -c "update public.db_backups set status='success', finished_at=now(), file_name='$FILE',
               size_bytes=${SIZE_BYTES:-0}, tables=${TABLES:-0}, on_drive=$on_drive, message='$msg' where id=$BACKUP_ID"
           else
@@ -154,6 +205,7 @@ jobs:
             echo ""
             if [ -n "${FILE:-}" ]; then
               echo "- ✅ اتعملت واتشفّرت: ${TABLES:-?} جدول، الحجم $(numfmt --to=iec "${SIZE_BYTES:-0}")"
+              echo "- الملفات المرفوعة: $([ -n "${FILES:-}" ] && echo "✅ ${FILES_N:-0} ملف" || echo "❌ ما اتحفظتش")"
               echo "- Google Drive: ${{ steps.drive.outcome == 'success' && '✅ اترفعت' || '❌ ما اترفعتش' }}"
               echo "- GitHub: محفوظة 7 أيام في Artifacts تحت التشغيلة دي"
             else

@@ -35,7 +35,7 @@ export default function EmployeeShell({ profile, route, children, app = false, m
     ...(worker ? [['team/mine', 'مهامي', 'tasks']] : []), ...(app ? [] : [['hr/app', 'التطبيق', 'phone']]),
   ]
   const moreGroups = !boss ? [] : [
-    ['شؤون الموظفين', [...(payroll ? [['hr/payroll', 'المرتبات']] : []), ['hr/leave-year', 'رصيد السنة'], ['hr/reports', 'التقارير'], ['hr/forms', 'النماذج والخطابات'], ['hr/shifts', 'الورديات'],
+    ['شؤون الموظفين', [...(payroll ? [['hr/payroll', 'المرتبات']] : []), ['hr/calendar', 'مين موجود'], ['hr/announcements', 'الإعلانات'], ['hr/leave-year', 'رصيد السنة'], ['hr/assets', 'العهد'], ['hr/onboarding', 'موظفين جداد'], ['hr/recruitment', 'التوظيف'], ['hr/reports', 'التقارير'], ['hr/forms', 'النماذج والخطابات'], ['hr/shifts', 'الورديات'],
       ['hr/rules', 'القواعد'], ['hr/devices', 'أجهزة البصمة'], ['hr/audit', 'سجل التعديلات']]],
     ...(linked ? [['بتاعتي أنا', [['hr/me', 'صفحتي'], ['hr/my-attendance', 'حضوري'], ['hr/request', 'طلب جديد'], ['hr/my-pay', 'مرتبي'], ['hr/my-tasks', 'مهامي']]]] : []),
   ]

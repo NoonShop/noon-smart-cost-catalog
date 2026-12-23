@@ -6,6 +6,8 @@ import { dayLabel, timeLabel, ago } from '../lib/format.js';
 import { DayStatus } from '../components/ui.jsx';
 import RequestCard from '../components/Decide.jsx';
 import AppSetup from '../components/AppSetup.jsx';
+import { AppealCard } from '../components/DayActions.jsx';
+import { probationDue } from '../lib/onboarding.js';
 import { expiringDocs, DOC_KINDS } from '../components/PayExtras.jsx';
 
 export default function HrDashboard({ me, ctx, reload }) {
@@ -40,6 +42,7 @@ export default function HrDashboard({ me, ctx, reload }) {
       const n = openYears(ctx, oldYear).length;
       if (n) alerts.push({ c: '#0E3B30', t: `${n} موظف ليهم رصيد إجازات من ${oldYear} لسه ماتقفلش (ترحيل أو فلوس).`, href: '#/hr/leave-year' });
     }
+    for (const e of probationDue(ctx)) alerts.push({ c: '#9A5B00', t: `${e.full_name}: فترة الاختبار ${e.probation_end < ctx.today ? 'خلصت' : 'بتخلص'} ${dayLabel(e.probation_end)}.`, href: '#/hr/onboarding' });
     const seen = new Map();
     for (const p of ctx.punches) { const k = `${p.device_sn}|${p.device_user_id}`; if (!seen.has(k) && !findEmployee(ctx, p.device_sn, p.device_user_id)) seen.set(k, p); }
     if (seen.size) alerts.push({ c: '#1F4E8C', t: `فيه ${seen.size} رقم بصمة مش متربط بموظف. اربطهم من «أجهزة البصمة».`, href: '#/hr/devices' });
@@ -48,6 +51,8 @@ export default function HrDashboard({ me, ctx, reload }) {
   }, [ctx]);
 
   const pending = ctx.requests.filter((r) => r.status === 'pending');
+  const appeals = (ctx.appeals || []).filter((a) => a.status === 'pending');
+  const dayOf = (a) => view.rows.find((r) => r.e.id === a.employee_id)?.p.days.find((d) => d.date === a.day);
   const todayPunches = ctx.punches.filter((p) => p.punched_at.startsWith(ctx.today)).length;
   return (
     <div className="page">
@@ -78,13 +83,14 @@ export default function HrDashboard({ me, ctx, reload }) {
         <div className="stat"><div className="muted">لسه ماحضرش</div><div className="v">{view.c.notYet}</div></div>
         <div className="stat"><div className="muted">إجازة</div><div className="v">{view.c.leave}</div></div>
         {view.c.noPunch > 0 && <div className="stat"><div className="muted">مش على البصمة</div><div className="v">{view.c.noPunch}</div></div>}
-        <div className="stat"><div className="muted">طلبات مستنياك</div><div className="v green">{pending.length}</div></div>
+        <div className="stat"><div className="muted">طلبات مستنياك</div><div className="v green">{pending.length + appeals.length}</div></div>
       </div>
 
       <div className="row">
         <div className="card grow">
           <h2>طلبات مستنية قرارك</h2>
-          {pending.length === 0 && <div className="empty">مفيش طلبات مستنية</div>}
+          {appeals.map((a) => <AppealCard key={a.id} a={a} ctx={ctx} day={dayOf(a)} reload={reload} />)}
+          {pending.length + appeals.length === 0 && <div className="empty">مفيش طلبات مستنية</div>}
           {pending.map((r) => <RequestCard key={r.id} r={r} ctx={ctx} me={me} reload={reload} />)}
         </div>
         <div className="grow2 stack" style={{ gap: 16 }}>

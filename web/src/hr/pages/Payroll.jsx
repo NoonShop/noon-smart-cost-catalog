@@ -6,6 +6,8 @@ import { employeePeriod, punchBelongs } from '../lib/data.js';
 import { periodFor, periodByKey } from '../lib/engine.js';
 import { money, periodLabel, dayLabel } from '../lib/format.js';
 import { toast } from '../components/ui.jsx';
+import PayoutCard, { PAY_METHODS } from '../components/PayoutBar.jsx';
+import PayrollReview, { reviewItems } from '../components/PayrollReview.jsx';
 import PeriodPicker from '../components/PeriodPicker.jsx';
 
 const BASE_COLS = [['base', 'الأساسي'], ['allowances', 'بدلات'], ['overtime', 'أوفرتايم'], ['overtimeAuto', 'أوفرتايم البصمة'], ['commission', 'عمولات'], ['bonus', 'مكافآت'], ['absence', 'خصم غياب'], ['late', 'خصم تأخير وانصراف'], ['penalties', 'جزاءات'], ['otherDeductions', 'خصومات تانية']];
@@ -19,10 +21,17 @@ export default function Payroll({ me, ctx, reload }) {
   const period = periodByKey(key, sd);
   React.useEffect(() => { setRun(undefined); supabase.from('hr_payroll_runs').select('*').eq('period_key', key).maybeSingle().then(({ data }) => setRun(data || null)); }, [key]);
 
-  const live = useMemo(() => ctx.employees.filter((e) => e.active || ctx.punches.some((p) => punchBelongs(e, p) && p.punched_at >= period.from)).map((e) => {
-    const p = employeePeriod(ctx, e, period, true);
-    return { employee_id: e.id, name: e.full_name, code: e.code, ...p.money, statutory_lines: p.statutoryLines, allowance_lines: p.allowanceLines, loan_lines: p.loanLines, absent: p.totals.absent, late_count: p.totals.late, penalty_days: p.totals.penaltyDays };
+  const [payments, setPayments] = useState([]);
+  const loadPayments = React.useCallback(() => supabase.from('hr_salary_payments').select('*').eq('period_key', key).then(({ data }) => setPayments(data || [])), [key]);
+  React.useEffect(() => { setPayments([]); loadPayments(); }, [loadPayments]);
+
+  const calc = useMemo(() => ctx.employees.filter((e) => e.active || ctx.punches.some((p) => punchBelongs(e, p) && p.punched_at >= period.from)).map((e) => {
+    return { e, p: employeePeriod(ctx, e, period, true) };
   }), [ctx, key]);
+  const review = useMemo(() => reviewItems(ctx, calc, period), [ctx, calc, key]);
+  const live = useMemo(() => calc.map(({ e, p }) => {
+    return { employee_id: e.id, name: e.full_name, code: e.code, ...p.money, statutory_lines: p.statutoryLines, allowance_lines: p.allowanceLines, loan_lines: p.loanLines, absent: p.totals.absent, late_count: p.totals.late, penalty_days: p.totals.penaltyDays };
+  }), [calc]);
   const lines = run ? run.data.lines : live;
   // أعمدة الاستقطاعات: من القواعد الشغالة، أو من الشهر المعتمد زي ما اتحفظ
   const stCols = [];
@@ -37,6 +46,8 @@ export default function Payroll({ me, ctx, reload }) {
 
   async function approve() {
     if (incomplete && !confirm('الفترة لسه ماخلصتش. تعتمدها برضه؟')) return;
+    const bad = review.filter((i) => i.level === 'bad');
+    if (bad.length && !confirm(`لسه فيه حاجات محتاجة حل:\n${bad.map((i) => `- ${i.title} (${i.list.length})`).join('\n')}\n\nتعتمد برضه؟`)) return;
     try {
       await must(supabase.from('hr_payroll_runs').upsert({ period_key: key, status: 'approved', approved_by: me.id, approved_at: new Date().toISOString(), data: { lines: live, from: period.from, to: period.to } }));
       await audit(me.id, 'payroll_approve', { key, total: tot.net }); kickPush(true);
@@ -44,6 +55,7 @@ export default function Payroll({ me, ctx, reload }) {
     } catch (e) { toast(e.message); }
   }
   async function reopen() {
+    if (payments.length) return toast(`اتصرف ${payments.length} مرتب من الشهر ده. الغي الصرف الأول`);
     if (!confirm('تفتح الشهر تاني؟ الأرقام هترجع تتحسب من جديد.')) return;
     const { error } = await supabase.from('hr_payroll_runs').delete().eq('period_key', key);
     if (error) return toast(error.message);
@@ -51,7 +63,8 @@ export default function Payroll({ me, ctx, reload }) {
   }
   function exportX() {
     const columns = [['الكود', (l) => l.code], ['الاسم', (l) => l.name], ...COLS.map(([k, h]) => [h, (l) => Math.round(l[k] || 0)]),
-      ['أيام غياب', (l) => l.absent], ['مرات تأخير', (l) => l.late_count], ['أيام جزاء', (l) => l.penalty_days]];
+      ['أيام غياب', (l) => l.absent], ['مرات تأخير', (l) => l.late_count], ['أيام جزاء', (l) => l.penalty_days],
+      ...(payments.length ? [['اتصرف', (l) => { const p = payments.find((x) => x.employee_id === l.employee_id); return p ? `${PAY_METHODS[p.method]} ${p.paid_on}` : ''; }]] : [])];
     downloadExcel({ fileName: `payroll-${key}`, title: `مرتبات ${periodLabel(key)}`, columns, rows: lines }).catch((e) => toast(e.message));
   }
   return (
@@ -68,6 +81,8 @@ export default function Payroll({ me, ctx, reload }) {
         </div>
       </div>
       {tooOld && !run && <div className="err">الفترة دي قبل البيانات المتحملة ({ctx.since}). الأرقام ممكن تكون ناقصة.</div>}
+      {run === null && !tooOld && <PayrollReview ctx={ctx} me={me} reload={reload} items={review} />}
+      {run && <PayoutCard ctx={ctx} periodKey={key} lines={lines} payments={payments} onChange={loadPayments} />}
       <div className="card flat scroll">
         <table className="t">
           <thead><tr><th scope="col">الموظف</th>{COLS.map(([k, h]) => <th scope="col" key={k}>{h}</th>)}</tr></thead>

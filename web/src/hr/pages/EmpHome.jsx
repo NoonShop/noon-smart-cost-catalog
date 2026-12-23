@@ -2,6 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase.js';
 import AppSetup from '../components/AppSetup.jsx';
 import MyWork from '../components/MyWork.jsx';
+import MyAnnouncements from '../components/MyAnnouncements.jsx';
+import { openAssets } from '../components/AssetsBox.jsx';
 import LeaveYearCard from '../components/LeaveYearCard.jsx';
 import { employeePeriod, employeeBalance, teamName, scheduleOf } from '../lib/data.js';
 import { periodFor, mergeRules, computeDays } from '../lib/engine.js';
@@ -129,8 +131,10 @@ export default function EmpHome({ me, ctx, reload }) {
         </div>
       </div></div>
       <div className="page narrow me-page" style={{ paddingTop: 0 }}>
+        <MyAnnouncements ctx={ctx} emp={me} reload={reload} />
         {incomplete && <CompleteInfo me={me} reload={reload} />}
-        <ProfileBody ctx={ctx} emp={me} data={data} reload={reload} canCancel overlap={!incomplete} afterToday={<MyWork />} />
+        <ProfileBody ctx={ctx} emp={me} data={data} reload={reload} canCancel overlap={!incomplete && !(ctx.announcements || []).length} afterToday={<MyWork />} />
+        {openAssets(ctx, me.id).length > 0 && <div className="card"><h3>العهدة اللي معاك</h3>{openAssets(ctx, me.id).map((a) => <div key={a.id}>{a.name}{a.serial ? <span className="muted"> ({a.serial})</span> : null} <span className="muted small">من {dayLabel(a.given_on)}</span></div>)}</div>}
         <AppSetup compact />
       </div>
     </>

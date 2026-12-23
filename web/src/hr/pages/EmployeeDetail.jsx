@@ -10,6 +10,8 @@ import { useEmpData, ProfileBody } from './EmpHome.jsx';
 import { EmployeeForm, useLinks } from './Employees.jsx';
 import { PaySlip } from './MyPay.jsx';
 import { LoansBox, DocumentsBox, SettlementModal, printPayslip } from '../components/PayExtras.jsx';
+import AssetsBox, { openAssets } from '../components/AssetsBox.jsx';
+import { ExceptionButton } from '../components/DayActions.jsx';
 import { LettersList } from './Forms.jsx';
 import { AuditList } from './AuditLog.jsx';
 
@@ -199,14 +201,15 @@ function Detail({ me, ctx, reload, emp }) {
         </div>
         <div className="grow2 card">
           <div className="between"><div className="tabs">
-            {[['att', 'الحضور'], ['pay', 'المرتب'], ['loans', `السُلف (${(ctx.loans || []).filter((l) => l.employee_id === emp.id && !l.closed).length})`], ['docs', `الملفات (${(ctx.documents || []).filter((d) => d.employee_id === emp.id).length})`], ['letters', `الخطابات (${(ctx.letters || []).filter((l) => l.employee_id === emp.id).length})`], ['sched', 'المواعيد'], ['ex', `الاستثناءات (${exList.length})`], ['log', 'السجل']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
+            {[['att', 'الحضور'], ['pay', 'المرتب'], ['loans', `السُلف (${(ctx.loans || []).filter((l) => l.employee_id === emp.id && !l.closed).length})`], ['assets', `العهدة (${openAssets(ctx, emp.id).length})`], ['docs', `الملفات (${(ctx.documents || []).filter((d) => d.employee_id === emp.id).length})`], ['letters', `الخطابات (${(ctx.letters || []).filter((l) => l.employee_id === emp.id).length})`], ['sched', 'المواعيد'], ['ex', `الاستثناءات (${exList.length})`], ['log', 'السجل']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
           </div><PeriodPicker value={key} onChange={setKey} startDay={ctx.settings.payroll_start_day} max={cur} /></div>
-          {tab === 'att' && <><div className="muted small">دوس على أي يوم تضيف بصمة أو تعمله استثناء.</div><DaysTable days={per.days} onDay={setDay} /></>}
+          {tab === 'att' && <><div className="muted small">لو مش عاوز تخصم يوم، دوس «استثناء» قدامه. ودوس على اليوم نفسه تضيف بصمة.</div><DaysTable days={per.days} onDay={setDay} action={(d) => <ExceptionButton d={d} emp={emp} ctx={ctx} me={me} reload={reload} />} /></>}
           {tab === 'pay' && <><PaySlip line={per.money} st={per.statutoryLines} al={per.allowanceLines} />
             <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => printPayslip(emp, key, { ...per.money, statutory_lines: per.statutoryLines, allowance_lines: per.allowanceLines }, ctx.settings.company_name)}>قسيمة PDF</button><h3>أوفرتايم وعمولات وجزاءات الفترة دي</h3><AdjustmentsBox emp={emp} ctx={ctx} me={me} reload={reload} periodKey={key} /></>}
           {tab === 'loans' && <LoansBox emp={emp} ctx={ctx} me={me} reload={reload} />}
           {tab === 'docs' && <DocumentsBox emp={emp} ctx={ctx} me={me} reload={reload} />}
           {tab === 'letters' && <><LettersList ctx={ctx} emp={emp} reload={reload} me={me} /><a className="btn sm" style={{ alignSelf: 'flex-start' }} href={`#/hr/forms?e=${emp.id}`}>اكتب خطاب أو اطبع نموذج</a></>}
+          {tab === 'assets' && <AssetsBox ctx={ctx} emp={emp} reload={reload} />}
           {tab === 'sched' && <><div className="muted small">مواعيده القديمة والمؤقتة. لتغيير مواعيده دوس «تعديل البيانات» واختار من يوم إيه.</div><DatedSchedules ctx={ctx} me={me} reload={reload} emp={emp} /></>}
           {tab === 'log' && <AuditList ctx={ctx} employeeId={emp.id} limit={50} />}
           {tab === 'ex' && (

@@ -20,12 +20,17 @@ import Devices from './pages/Devices.jsx';
 import Forms from './pages/Forms.jsx';
 import Reports from './pages/Reports.jsx';
 import LeaveYear from './pages/LeaveYear.jsx';
+import TeamCalendar from './pages/TeamCalendar.jsx';
+import Announcements from './pages/Announcements.jsx';
+import Assets from './pages/Assets.jsx';
+import Onboarding from './pages/Onboarding.jsx';
+import Recruitment from './pages/Recruitment.jsx';
 import AuditLog from './pages/AuditLog.jsx';
 import AppSetup from './components/AppSetup.jsx';
 import './hr.css';
 
-const HR_TABS = [['', 'الرئيسية'], ['attendance', 'الحضور'], ['requests', 'الطلبات'], ['employees', 'الموظفين'],
-  ['payroll', 'المرتبات', 'payroll'], ['leave-year', 'رصيد السنة'], ['reports', 'التقارير'], ['forms', 'النماذج'], ['shifts', 'الورديات'], ['rules', 'القواعد'], ['devices', 'أجهزة البصمة'], ['audit', 'السجل']];
+const HR_TABS = [['', 'الرئيسية'], ['attendance', 'الحضور'], ['requests', 'الطلبات'], ['calendar', 'مين موجود'], ['employees', 'الموظفين'],
+  ['payroll', 'المرتبات', 'payroll'], ['leave-year', 'رصيد السنة'], ['announcements', 'الإعلانات'], ['assets', 'العهد'], ['onboarding', 'موظفين جداد'], ['recruitment', 'التوظيف'], ['reports', 'التقارير'], ['forms', 'النماذج'], ['shifts', 'الورديات'], ['rules', 'القواعد'], ['devices', 'أجهزة البصمة'], ['audit', 'السجل']];
 const ME_TABS = [['me', 'صفحتي'], ['my-attendance', 'حضوري'], ['request', 'طلب جديد'], ['my-pay', 'مرتبي'], ['app', 'التطبيق']];
 
 export default function HrApp({ param = '', query = '', profile }) {
@@ -71,6 +76,11 @@ export default function HrApp({ param = '', query = '', profile }) {
   else if (route === 'payroll') page = canPay ? <Payroll {...base} me={actor} /> : <div className="page"><div className="card">المرتبات محتاجة صلاحية «شؤون الموظفين: المرتبات».</div></div>;
   else if (route === 'shifts') page = <Shifts {...base} me={actor} />;
   else if (route === 'leave-year') page = <LeaveYear {...base} me={actor} />;
+  else if (route === 'calendar') page = <TeamCalendar {...base} />;
+  else if (route === 'announcements') page = <Announcements {...base} me={actor} />;
+  else if (route === 'assets') page = <Assets {...base} me={actor} />;
+  else if (route === 'onboarding') page = <Onboarding {...base} me={actor} />;
+  else if (route === 'recruitment') page = <Recruitment {...base} me={actor} />;
   else if (route === 'rules') page = <Rules {...base} me={actor} />;
   else if (route === 'devices') page = <Devices {...base} me={actor} />;
   else if (route === 'forms') page = <Forms {...base} me={actor} />;

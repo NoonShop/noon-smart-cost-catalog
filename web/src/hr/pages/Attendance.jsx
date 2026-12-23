@@ -6,6 +6,7 @@ import PeriodPicker from '../components/PeriodPicker.jsx';
 import { parseFile } from '../lib/sheet.js';
 import { dayLabel, timeLabel, ago, periodLabel, money, num } from '../lib/format.js';
 import { DayStatus, dayEffect, toast } from '../components/ui.jsx';
+import { ExceptionButton } from '../components/DayActions.jsx';
 import { DayModal } from './EmployeeDetail.jsx';
 
 function Upload({ ctx, me, reload }) {
@@ -196,15 +197,16 @@ export default function Attendance({ me, ctx, reload, query }) {
       <div className="row">
         <div className="grow2 card flat">
           {view === 'day' && <>
-          <div style={{ padding: '14px 16px 0' }}><h2>{dayLabel(date)}</h2><div className="muted small">دوس على أي موظف تضيف بصمة ناقصة أو تعمل استثناء.</div></div>
+          <div style={{ padding: '14px 16px 0' }}><h2>{dayLabel(date)}</h2><div className="muted small">لو مش عاوز تخصم من حد، دوس «استثناء» قدامه واكتب السبب. ودوس على الموظف نفسه تضيف بصمة ناقصة.</div></div>
           <div className="scroll"><table className="t">
-            <thead><tr><th scope="col">الموظف</th><th scope="col">حضور</th><th scope="col">انصراف</th><th scope="col">ساعات</th><th scope="col">الحالة</th><th scope="col">الأثر</th><th scope="col">ملاحظات</th></tr></thead>
+            <thead><tr><th scope="col">الموظف</th><th scope="col">حضور</th><th scope="col">انصراف</th><th scope="col">ساعات</th><th scope="col">الحالة</th><th scope="col">الأثر</th><th scope="col">ملاحظات</th><th scope="col"></th></tr></thead>
             <tbody>{rows.map(({ e, d }) => d && (
               <tr key={e.id} className="click" onClick={() => setOpen({ e, d })}>
                 <th scope="row" style={{ fontWeight: 600 }}>{e.full_name}</th>
                 <td>{timeLabel(d.in)}</td><td>{timeLabel(d.out)}</td><td>{hours(workedMin(d))}</td><td><DayStatus d={d} /></td>
                 <td className={d.deductDays || d.penaltyDays ? 'red' : 'muted'}>{dayEffect(d) || '—'}</td>
                 <td className="muted">{[d.note, ...d.flags.filter((f) => f !== 'في السماح')].filter(Boolean).join(' · ')}</td>
+                <td><ExceptionButton d={d} emp={e} ctx={ctx} me={me} reload={reload} /></td>
               </tr>
             ))}</tbody>
           </table></div>

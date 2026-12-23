@@ -3,6 +3,7 @@ import { kickPush } from '../../lib/app.js';
 import { supabase, audit } from '../lib/supabase.js';
 import { engineInput } from '../lib/data.js';
 import { periodFor, requestImpact, permissionUse, permHours, hoursLabel, mergeRules, tierDays } from '../lib/engine.js';
+import { teamOverlap } from '../lib/plan.js';
 import { num } from '../lib/format.js';
 import { reqTitle, reqWhen, toast, ReqStatus } from './ui.jsx';
 
@@ -32,6 +33,7 @@ export default function RequestCard({ r, ctx, me, reload }) {
   const [busy, setBusy] = useState(false);
   const imp = useMemo(() => (emp && r.status === 'pending' ? impactText(ctx, emp, r) : null), [ctx, emp, r]);
   async function decide(status, isException = false) {
+    if (status === 'approved' && clash.some((c) => c.r.status === 'approved') && !window.confirm(`${clash.filter((c) => c.r.status === 'approved').map((c) => c.e.full_name).join(' و ')} من نفس الفريق إجازة في نفس الأيام. توافق برضه؟`)) return;
     setBusy(true);
     const { error } = await supabase.from('hr_requests').update({ status, is_exception: isException, decided_by: me.id, decided_at: new Date().toISOString(), decision_note: note || null }).eq('id', r.id);
     setBusy(false);
@@ -45,6 +47,7 @@ export default function RequestCard({ r, ctx, me, reload }) {
     if (error) toast(error.message); else window.open(data.signedUrl, '_blank');
   }
   if (!emp) return null;
+  const clash = r.status === 'pending' ? teamOverlap(ctx, r) : [];
   return (
     <div className="stack" style={{ border: '1px solid #E7EAE6', borderRadius: 12, padding: 12, gap: 8 }}>
       <div className="between"><a className="bold" href={`#/hr/employee/${emp.id}`}>{emp.full_name}</a>{r.status !== 'pending' && <ReqStatus r={r} />}</div>
@@ -53,6 +56,7 @@ export default function RequestCard({ r, ctx, me, reload }) {
       {r.status !== 'pending' && (r.decided_by_name || r.decision_note) && <div className="small muted">{r.status === 'approved' ? 'وافق' : r.status === 'rejected' ? 'رفض' : 'اتلغى'}{r.decided_by_name ? `: ${r.decided_by_name}` : ''}{r.decided_at ? ` · ${new Date(r.decided_at).toLocaleString('ar-EG', { dateStyle: 'short', timeStyle: 'short' })}` : ''}{r.decision_note ? ` · «${r.decision_note}»` : ''}</div>}
       {r.attachment_url && <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={openFile}>افتح المرفق</button>}
       {imp && <div className={`small ${imp.bad ? 'amber' : 'green'}`}>لو اتوافق: {imp.text}</div>}
+      {clash.length > 0 && <div className="small amber">⚠️ من نفس فريق {clash[0].team} في نفس الأيام: {clash.map((c) => `${c.e.full_name} (${reqWhen(c.r)}${c.r.status === 'pending' ? '، لسه مستني' : ''})`).join('، ')}</div>}
       {r.status === 'pending' && (
         <>
           <input className="in" placeholder="ملاحظة للموظف (اختياري)" value={note} onChange={(e) => setNote(e.target.value)} />

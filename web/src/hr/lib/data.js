@@ -33,6 +33,14 @@ export async function loadContext(since) {
     soft(supabase.from('hr_holiday_swaps').select('*')),
     soft(supabase.from('hr_leave_years').select('*')),
   ]);
+  // جداول 0122
+  const [appeals, announcements, announcementReads, assets, onboarding] = await Promise.all([
+    soft(supabase.from('hr_appeals').select('*').order('created_at', { ascending: false })),
+    soft(supabase.from('hr_announcements').select('*').order('created_at', { ascending: false }).limit(50)),
+    soft(supabase.from('hr_announcement_reads').select('*').order('read_at', { ascending: false })),
+    soft(supabase.from('hr_assets').select('*').order('given_on')),
+    soft(supabase.from('hr_onboarding').select('employee_id,step')),
+  ]);
   const [punches, requests, exceptions, adjustments, firstPunches] = await Promise.all([
     fetchAll(() => supabase.from('hr_punches').select('id,device_sn,device_user_id,punched_at,source,note').gte('punched_at', start).order('punched_at')),
     fetchAll(() => supabase.from('hr_requests').select('*').gte('end_date', start).order('created_at', { ascending: false })),
@@ -41,7 +49,7 @@ export async function loadContext(since) {
     // 0105: لو التحديث لسه ما اتطبقش ترجع null والغياب يتحسب زي الأول
     supabase.rpc('hr_first_punches').then((r) => (r.error ? null : r.data || []), () => null),
   ]);
-  return { today, since: start, access, settings, shifts, holidays, employees, teams, loans, salaryChanges, documents, letters, assignments, seasons, swaps, leaveYears, punches, requests, exceptions, adjustments, firstPunches, devices, deviceUsers };
+  return { today, since: start, access, settings, shifts, holidays, employees, teams, loans, salaryChanges, documents, letters, assignments, seasons, swaps, leaveYears, appeals, announcements, announcementReads, assets, onboarding, punches, requests, exceptions, adjustments, firstPunches, devices, deviceUsers };
 }
 
 // رقم الموظف على جهاز البصمة، والجهاز اللي متسجل عليه (نفس الرقم ممكن يتكرر على جهازين)

@@ -39,13 +39,13 @@ export function dayEffect(d) {
   return parts.join(' + ');
 }
 
-export function DaysTable({ days, onDay }) {
+export function DaysTable({ days, onDay, action = null }) {
   const shown = days.filter((d) => d.status !== 'future').slice().reverse();
   if (!shown.length) return <div className="empty">مفيش أيام لسه في الفترة دي</div>;
   return (
     <div className="scroll">
       <table className="t">
-        <thead><tr><th scope="col">اليوم</th><th scope="col">حضور</th><th scope="col">انصراف</th><th scope="col">الحالة</th><th scope="col">الأثر</th><th scope="col">ملاحظات</th></tr></thead>
+        <thead><tr><th scope="col">اليوم</th><th scope="col">حضور</th><th scope="col">انصراف</th><th scope="col">الحالة</th><th scope="col">الأثر</th><th scope="col">ملاحظات</th>{action && <th scope="col"></th>}</tr></thead>
         <tbody>
           {shown.map((d) => (
             <tr key={d.date} className={onDay ? 'click' : ''} onClick={onDay ? () => onDay(d) : undefined}>
@@ -54,6 +54,7 @@ export function DaysTable({ days, onDay }) {
               <td><DayStatus d={d} /></td>
               <td className={d.deductDays || d.penaltyDays || d.permissionDays ? 'red' : 'muted'}>{dayEffect(d) || '—'}</td>
               <td className="muted">{[d.note, ...d.flags.filter((f) => f !== 'في السماح')].filter(Boolean).join(' · ')}</td>
+              {action && <td>{action(d)}</td>}
             </tr>
           ))}
         </tbody>

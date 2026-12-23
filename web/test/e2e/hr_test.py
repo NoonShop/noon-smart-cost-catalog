@@ -9,7 +9,7 @@ from playwright.sync_api import sync_playwright
 URL = "http://127.0.0.1:4180/"
 DB = os.environ["E2E_DB"]
 CHROME = os.environ.get("CHROME")
-HR_TABS = ["", "attendance", "requests", "employees", "payroll", "leave-year", "reports", "forms", "shifts", "rules", "devices", "audit"]
+HR_TABS = ["", "attendance", "requests", "employees", "payroll", "leave-year", "calendar", "announcements", "assets", "onboarding", "recruitment", "reports", "forms", "shifts", "rules", "devices", "audit"]
 ME_TABS = ["me", "my-attendance", "request", "my-pay", "app"]
 failures, passed = [], []
 
@@ -240,6 +240,79 @@ with sync_playwright() as pw:
     row.locator("button:has-text('إلغاء')").click(); hr.wait_for_timeout(2500)
     check("leave balance: undone", sql("select count(*) from public.hr_adjustments") == "0" and sql("select count(*) from public.hr_leave_years") == "0")
     page_ok(hr, "leave-year after")
+
+    # ---------- 0122 ----------
+    # the review before approving, and an exception right there
+    open_hr(hr, "payroll")
+    body = hr.inner_text("body")
+    check("payroll review: lists what needs a look", "المراجعة قبل الاعتماد" in body, body[:600]); shot(hr, "review")
+    # paying the approved month
+    hr.click("button[aria-label='الفترة اللي قبلها']"); hr.wait_for_selector("h2:has-text('صرف المرتبات')", timeout=10000)
+    pc = hr.locator(".card", has=hr.locator("h2:has-text('صرف المرتبات')"))
+    pc.locator("label.f:has-text('الطريقة') select").select_option("instapay")
+    pc.locator(".between", has=hr.locator("b:text-is('أحمد')")).last.locator("button:has-text('اتصرف')").click(); hr.wait_for_timeout(1200)
+    check("payout: one employee, the approved net", sql("select amount || '|' || method from public.hr_salary_payments") == "6000.00|instapay", sql("select * from public.hr_salary_payments"))
+    pc.locator("button:has-text('اتصرف للكل')").click(); hr.wait_for_timeout(1500)
+    check("payout: the rest at once (not the zero net)", sql("select count(*) from public.hr_salary_payments") == sql("select count(*) from public.hr_payroll_runs r, jsonb_array_elements(r.data->'lines') l where (l->>'net')::numeric > 0")); shot(hr, "payout")
+    hr.click("button:has-text('افتح الشهر تاني')"); hr.wait_for_timeout(600)
+    check("payout: a paid month stays closed", sql("select count(*) from public.hr_payroll_runs") == "1")
+    open_hr(emp, "my-pay"); check("payout: the employee sees it", "اتصرف InstaPay" in emp.inner_text("body"), emp.inner_text("body")[:400])
+    check("payout: he is notified", sql("select count(*) from public.notifications where code = 'hr_paid' and title like '%مرتبك اتصرف%'") == "1")
+
+    # an appeal on a missing punch, and a quick exception
+    day1 = sql(f"select max(punched_at::date) from public.hr_punches where device_user_id = '101' and punched_at::date < '{today}'")
+    if day1 > prev_to:
+        sql(f"delete from public.hr_punches where device_user_id = '101' and punched_at::date = '{day1}' and punched_at::time > '12:00'")
+        open_hr(emp, "my-attendance"); emp.locator("tr:has-text('بصمة ناقصة') button:has-text('اعترض')").first.click()
+        emp.locator(".modal textarea").fill("نسيت أبصم انصراف"); emp.locator(".modal label.f:has-text('مشيت') input").fill("19:00"); shot(emp, "appeal", False)
+        emp.locator(".modal button:has-text('ابعت الاعتراض')").click(); emp.wait_for_selector("text=اعتراضك مستني الرد", timeout=10000)
+        open_hr(hr, "requests"); shot(hr, "appeals", False)
+        hr.locator("button:has-text('ضيف البصمة دي')").click(); hr.wait_for_timeout(1500)
+        check("appeal: HR adds the punch he asked for", sql(f"select count(*) from public.hr_punches where device_user_id = '101' and punched_at = '{day1} 19:00'") == "1")
+        open_hr(emp, "my-attendance"); check("appeal: he sees it accepted", "اتقبل اعتراضك" in emp.inner_text("body")); page_ok(emp, "my attendance after")
+        sql(f"delete from public.hr_punches where device_user_id = '103' and punched_at::date = '{day1}'")
+        open_hr(hr, f"attendance?d={day1}"); r = hr.locator("table.t tbody tr", has=hr.locator("th:text-is('منى')"))
+        check("quick exception: only in front of who needs it", hr.locator("table.t tbody button:text-is('استثناء')").count() == 1, str(hr.locator("table.t tbody button:text-is('استثناء')").count()))
+        r.locator("button:text-is('استثناء')").click(); hr.locator(".modal label.f:has-text('أو اكتب السبب') input").fill("كانت تعبانة"); shot(hr, "exception", False)
+        hr.locator(".modal button:has-text('ماتخصمش اليوم ده')").click(); hr.wait_for_timeout(1500)
+        check("quick exception: saved with its reason", sql(f"select reason || waive_deduction from public.hr_exceptions where day = '{day1}'") == "كانت تعبانةtrue" and "كانت تعبانة" in r.inner_text(), r.inner_text())
+
+    # announcements
+    open_hr(hr, "announcements"); hr.locator("label.f:has-text('العنوان') input").fill("اجتماع بكرة"); hr.locator("label.f:has-text('التفاصيل') textarea").fill("الساعة 10 في المعرض")
+    hr.click("button:has-text('ابعت الإعلان')"); hr.wait_for_selector("text=قراه 0 من", timeout=10000)
+    open_hr(emp, "me"); emp.click("button:has-text('قريته')"); emp.wait_for_timeout(1200)
+    check("announcement: read by the employee", sql("select count(*) from public.hr_announcement_reads") == "1"); shot(emp, "me_ann")
+    open_hr(hr, "announcements"); check("announcement: HR sees who read it", "قراه 1 من" in hr.inner_text("body")); shot(hr, "announcements")
+
+    # custody blocks the settlement
+    open_hr(hr, "assets"); hr.locator("label.f:has-text('الموظف') select").select_option(label="كريم"); hr.locator("label.f:has-text('العهدة') input").fill("لابتوب ديل"); hr.click("button:has-text('سجّل العهدة')"); hr.wait_for_timeout(1200)
+    check("custody saved", sql("select name from public.hr_assets") == "لابتوب ديل"); shot(hr, "assets")
+    open_hr(hr, f"employee/{kid}"); hr.click("button:has-text('تسوية')"); hr.wait_for_timeout(300)
+    check("custody: settlement waits for it", hr.locator(".modal button:has-text('أكّد التسوية')").is_disabled() and "لابتوب ديل" in hr.locator(".modal").inner_text())
+    hr.click("button[aria-label='قفل']"); hr.click(".tabs button:has-text('العهدة')"); hr.click("button:text-is('رجّعها')"); hr.click("button:text-is('رجعت')"); hr.wait_for_timeout(1000)
+    check("custody returned", sql("select outcome from public.hr_assets") == "returned")
+
+    # hiring → a new employee with his steps and probation
+    open_hr(hr, "recruitment"); hr.click("button:has-text('+ متقدم جديد')"); m = hr.locator(".modal")
+    m.locator("label.f:has-text('الاسم') input").fill("سارة محمود"); m.locator("label.f:has-text('الوظيفة') input").fill("خدمة عملاء"); m.locator("label.f:has-text('ميعاد المقابلة') input").fill(f"{today}T14:30")
+    m.locator("button:text-is('احفظ')").click(); hr.wait_for_selector("text=سارة محمود", timeout=8000)
+    check("candidate: goes to interview", sql("select stage from public.hr_candidates") == "interview" and "2:30 م" in hr.inner_text("body")); shot(hr, "recruitment", False)
+    hr.click("button:text-is('عيّنه')"); hr.wait_for_function("location.hash.includes('/hr/employee/')", timeout=15000); hr.wait_for_timeout(500)
+    check("hired: she has an employee file", sql("select job_title from public.hr_employees where full_name = 'سارة محمود'") == "خدمة عملاء"); page_ok(hr, "new employee's page")
+    open_hr(hr, "onboarding"); hr.locator("button:has-text('خطوة')").first.click(); hr.locator("label.check").first.click(); hr.wait_for_timeout(1000)
+    hr.locator("button:text-is('احفظ')").first.click(); hr.wait_for_timeout(1000)
+    check("onboarding: a step ticked and the probation date saved", sql("select count(*) from public.hr_onboarding") == "1" and sql("select probation_end is not null from public.hr_employees where full_name = 'سارة محمود'") == "t"); shot(hr, "onboarding")
+
+    # two of one team on leave the same day
+    sql("update public.hr_employees set team_id = (select id from public.hr_teams order by id limit 1) where code in ('102', '103')")
+    sql(f"insert into public.hr_requests (employee_id, type, start_date, end_date, status) select id, 'annual', '{work}', '{work}', case code when '102' then 'approved' else 'pending' end from public.hr_employees where code in ('102', '103')")
+    open_hr(hr, "requests"); check("team overlap: warned", "من نفس فريق" in hr.inner_text("body"), hr.inner_text("body")[:500])
+    open_hr(hr, "calendar"); hr.click("button[aria-label='الأسبوع اللي بعده']"); hr.wait_for_timeout(300)
+    if work.isoformat() > (t0 + datetime.timedelta(days=(5 - t0.weekday()) % 7 + 6)).isoformat(): hr.click("button[aria-label='الأسبوع اللي بعده']"); hr.wait_for_timeout(300)
+    body = hr.inner_text("body"); check("calendar: the leave and the waiting one", "إجازة اعتيادية" in body or "إجازة سنوية" in body and "مستني الموافقة" in body, body[-600:]); shot(hr, "calendar")
+    sql("delete from public.hr_requests where status = 'pending'")
+    for t in ["", "payroll", "calendar"]: open_hr(hr, t); page_ok(hr, f"HR «{t or 'home'}» after")
+    shot(hr, "tabs", False)
 
     # January: the employee's card
     emp.clock.set_fixed_time(datetime.datetime(year + 1, 1, 5, 9, 0)); open_hr(emp, "me")

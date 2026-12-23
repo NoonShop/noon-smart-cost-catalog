@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase.js';
-import { periodLabel, money, num } from '../lib/format.js';
+import { periodLabel, money, num, dayLabel } from '../lib/format.js';
 import { useEmpData } from './EmpHome.jsx';
+import { PAY_METHODS } from '../components/PayoutBar.jsx';
 import { payslipRows, printPayslip } from '../components/PayExtras.jsx';
 
 export function PaySlip({ line, st, al }) {
@@ -17,6 +18,8 @@ export function PaySlip({ line, st, al }) {
 export default function MyPay({ me, ctx }) {
   const data = useEmpData(ctx, me);
   const [slips, setSlips] = useState([]);
+  const [paid, setPaid] = useState([]);
+  useEffect(() => { supabase.from('hr_salary_payments').select('period_key,method,paid_on').eq('employee_id', me.id).then(({ data }) => setPaid(data || [])); }, [me.id]);
   useEffect(() => { supabase.rpc('hr_my_payslips').then(({ data }) => setSlips(data || [])); }, []);
   return (
     <div className="page narrow">
@@ -30,7 +33,7 @@ export default function MyPay({ me, ctx }) {
       <h3>المرتبات المعتمدة</h3>
       {slips.length === 0 && <div className="card"><div className="empty">لسه مفيش شهور معتمدة</div></div>}
       {slips.map((s) => (
-        <div className="card" key={s.period_key}><div className="between"><h3>{periodLabel(s.period_key)}</h3><span className="chip c-green">معتمد</span></div><PaySlip line={s.line} />
+        <div className="card" key={s.period_key}><div className="between"><h3>{periodLabel(s.period_key)}</h3>{(() => { const p = paid.find((x) => x.period_key === s.period_key); return p ? <span className="chip c-green">اتصرف {PAY_METHODS[p.method]} · {dayLabel(p.paid_on, false)}</span> : <span className="chip c-amber">معتمد، لسه مااتصرفش</span>; })()}</div><PaySlip line={s.line} />
           <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => printPayslip(me, s.period_key, s.line, ctx.settings.company_name)}>نزّل القسيمة PDF</button></div>
       ))}
     </div>
