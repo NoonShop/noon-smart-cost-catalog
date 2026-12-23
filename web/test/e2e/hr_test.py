@@ -311,6 +311,15 @@ with sync_playwright() as pw:
     if work.isoformat() > (t0 + datetime.timedelta(days=(5 - t0.weekday()) % 7 + 6)).isoformat(): hr.click("button[aria-label='الأسبوع اللي بعده']"); hr.wait_for_timeout(300)
     body = hr.inner_text("body"); check("calendar: the leave and the waiting one", "إجازة اعتيادية" in body or "إجازة سنوية" in body and "مستني الموافقة" in body, body[-600:]); shot(hr, "calendar")
     sql("delete from public.hr_requests where status = 'pending'")
+    open_hr(hr, "devices"); shot(hr, "nav", False)
+    top = [t.strip() for t in hr.locator(".hr-tabs:not(.hr-subtabs) a").all_inner_texts()]; sub = [t.strip() for t in hr.locator(".hr-subtabs a").all_inner_texts()]
+    check("menu: 7 sections in one row, the pages inside", len(top) == 7 and sub == ["القواعد", "الورديات", "أجهزة البصمة", "السجل"] and hr.locator(".hr-tabs a.on").all_inner_texts()[0].strip() == "الإعدادات", f"{top} {sub}")
+    reach = set()
+    for i in range(len(top)):
+        hr.locator(".hr-tabs:not(.hr-subtabs) a").nth(i).click(); hr.wait_for_timeout(400)
+        reach |= {hr.evaluate("location.hash")} | set(hr.locator(".hr-subtabs a").evaluate_all("l => l.map(a => a.getAttribute('href'))"))
+    want = {"#/hr" + (f"/{t}" if t else "") for t in HR_TABS + ME_TABS}
+    check("menu: every page can be reached", want <= reach, str(want - reach))
     for t in ["", "payroll", "calendar"]: open_hr(hr, t); page_ok(hr, f"HR «{t or 'home'}» after")
     shot(hr, "tabs", False)
 

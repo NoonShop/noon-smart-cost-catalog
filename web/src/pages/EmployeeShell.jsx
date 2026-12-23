@@ -3,6 +3,7 @@
 import { Suspense, lazy, useEffect, useState } from 'react'
 import { auth, teamSectionsInfo } from '@api'
 import { Loading } from '../ui.jsx'
+import { navGroups } from '../hr/lib/menu.js'
 import './employee-shell.css'
 const NotificationBell = lazy(() => import('./NotificationBell.jsx'))
 
@@ -34,9 +35,9 @@ export default function EmployeeShell({ profile, route, children, app = false, m
     ['hr/me', 'صفحتي', 'home'], ['hr/my-attendance', 'حضوري', 'clock'], ['hr/request', 'طلب جديد', 'plus'], ['hr/my-pay', 'مرتبي', 'wallet'],
     ...(worker ? [['team/mine', 'مهامي', 'tasks']] : []), ...(app ? [] : [['hr/app', 'التطبيق', 'phone']]),
   ]
+  // «المزيد»: نفس أقسام الموقع، من غير الصفحات اللي في الشريط تحت
   const moreGroups = !boss ? [] : [
-    ['شؤون الموظفين', [...(payroll ? [['hr/payroll', 'المرتبات']] : []), ['hr/calendar', 'مين موجود'], ['hr/announcements', 'الإعلانات'], ['hr/leave-year', 'رصيد السنة'], ['hr/assets', 'العهد'], ['hr/onboarding', 'موظفين جداد'], ['hr/recruitment', 'التوظيف'], ['hr/reports', 'التقارير'], ['hr/forms', 'النماذج والخطابات'], ['hr/shifts', 'الورديات'],
-      ['hr/rules', 'القواعد'], ['hr/devices', 'أجهزة البصمة'], ['hr/audit', 'سجل التعديلات']]],
+    ...navGroups({ manage: true, payroll, linked: false }).map((g) => [g.label, g.pages.map(([p, l]) => [p ? `hr/${p}` : 'hr', l]).filter(([p]) => !tabs.some(([t]) => t === p))]).filter(([, l]) => l.length),
     ...(linked ? [['بتاعتي أنا', [['hr/me', 'صفحتي'], ['hr/my-attendance', 'حضوري'], ['hr/request', 'طلب جديد'], ['hr/my-pay', 'مرتبي'], ['hr/my-tasks', 'مهامي']]]] : []),
   ]
   const r = route.split('?')[0]

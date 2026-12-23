@@ -1,6 +1,7 @@
 // شؤون الموظفين جوه الموقع: كل الصفحات تحت #/hr/...
 // اللي معاه صلاحية hr_manage بيشوف كل الصفحات، والموظف المربوط بحسابه بيشوف صفحته وحضوره ومرتبه ويقدّم طلبات.
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { navGroups } from './lib/menu.js';
 import { loadContext } from './lib/data.js';
 import { Toaster, Loading, ErrorBox } from './components/ui.jsx';
 import EmpHome from './pages/EmpHome.jsx';
@@ -29,9 +30,6 @@ import AuditLog from './pages/AuditLog.jsx';
 import AppSetup from './components/AppSetup.jsx';
 import './hr.css';
 
-const HR_TABS = [['', 'الرئيسية'], ['attendance', 'الحضور'], ['requests', 'الطلبات'], ['calendar', 'مين موجود'], ['employees', 'الموظفين'],
-  ['payroll', 'المرتبات', 'payroll'], ['leave-year', 'رصيد السنة'], ['announcements', 'الإعلانات'], ['assets', 'العهد'], ['onboarding', 'موظفين جداد'], ['recruitment', 'التوظيف'], ['reports', 'التقارير'], ['forms', 'النماذج'], ['shifts', 'الورديات'], ['rules', 'القواعد'], ['devices', 'أجهزة البصمة'], ['audit', 'السجل']];
-const ME_TABS = [['me', 'صفحتي'], ['my-attendance', 'حضوري'], ['request', 'طلب جديد'], ['my-pay', 'مرتبي'], ['app', 'التطبيق']];
 
 export default function HrApp({ param = '', query = '', profile }) {
   const [ctx, setCtx] = useState(null);
@@ -88,13 +86,20 @@ export default function HrApp({ param = '', query = '', profile }) {
   else if (route === 'audit') page = <AuditLog {...base} me={actor} />;
   else page = <HrDashboard {...base} me={actor} />;
 
-  const tabs = [...(isHr ? HR_TABS.filter((t) => t[2] !== 'payroll' || canPay) : []), ...(myEmp ? ME_TABS : [])];
+  const groups = navGroups({ manage: isHr, payroll: canPay, linked: !!myEmp });
   const cur = route === 'employee' ? 'employees' : route;
+  const group = groups.find((g) => g.pages.some(([p]) => p === cur)) || groups.find((g) => g.pages.some(([p]) => p === 'requests')) || groups[0];
+  const waiting = isHr ? ctx.requests.filter((r) => r.status === 'pending').length + (ctx.appeals || []).filter((a) => a.status === 'pending').length : 0;
+  const href = (p) => `#/hr${p ? '/' + p : ''}`;
   return (
     <div className="hr-app" dir="rtl">
-      <div className="hr-tabs" role="navigation" aria-label="شؤون الموظفين">
-        {tabs.map(([p, l]) => <a key={p} href={`#/hr${p ? '/' + p : ''}`} className={`${cur === p ? 'on' : ''}${p === 'me' && isHr ? ' me-first' : ''}`}>{l}</a>)}
-      </div>
+      {groups.length > 1 && <div className="hr-tabs" role="navigation" aria-label="شؤون الموظفين">
+        {groups.map((g) => <a key={g.label} href={href(g.pages[0][0])} className={`${g === group ? 'on' : ''}${g.me ? ' me-first' : ''}`} aria-current={g === group ? 'true' : undefined}>
+          {g.label}{waiting > 0 && g.pages.some(([p]) => p === 'requests') && <span className="hr-count">{waiting}</span>}</a>)}
+      </div>}
+      {group?.pages.length > 1 && <div className="hr-tabs hr-subtabs" role="navigation" aria-label={group.label}>
+        {group.pages.map(([p, l]) => <a key={p} href={href(p)} className={cur === p ? 'on' : ''} aria-current={cur === p ? 'page' : undefined}>{l}</a>)}
+      </div>}
       {error && <div className="page"><ErrorBox error={error} /></div>}
       {page}
       <Toaster />
