@@ -5,6 +5,7 @@ import { useLoad, Loading, ErrorBox, StatusBadge, Empty, Notice, go, can } from 
 import Candidates from './Candidates.jsx'
 import PackQty from './PackQty.jsx'
 import './Review.css'
+import { useKept } from '../lib/kept.js'
 
 const HELP = {
   no_barcode: 'أضف الباركود في ملف Noon وأعد الاستيراد.',
@@ -22,7 +23,7 @@ const VIEWS = [['', 'محتاج مراجعة'], ['pinned', 'مثبتة'], ['qty'
 
 export default function Review({ profile }) {
   const [view, setView] = useState(() => (window.location.hash.includes('pinned') ? 'pinned' : window.location.hash.includes('qty') ? 'qty' : ''))
-  const [status, setStatus] = useState('')
+  const [status, setStatus] = useKept('Review.status', '')
   const [open, setOpen] = useState(null)
   const [msg, setMsg] = useState(null)
   const [busy, setBusy] = useState('')

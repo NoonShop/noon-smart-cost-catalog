@@ -210,6 +210,10 @@ export async function setTeamCapacity(userId, capacity) {
 export async function noonProductSales(sku, from, to) {
   return check(await sb.rpc('noon_product_sales', { p_sku: sku, p_from: from, p_to: to }))
 }
+// the same period's money and returns, read like «صافي الربح» (0123): settled pieces, Noon's fees, refunds, net (managers)
+export async function noonProductMoney(sku, from, to) {
+  return check(await sb.rpc('noon_product_money', { p_sku: sku, p_from: from, p_to: to }))
+}
 // «فحص المنتجات»: what's wrong with each of these products (codes: Noon SKU, partner SKU or barcode; database 0055)
 export async function productsCheck(codes) {
   return check(await sb.rpc('products_check', { p_codes: codes }))

@@ -3,6 +3,7 @@ import { noonProblems } from '@api'
 import { useLoad, Loading, ErrorBox, Empty, go } from '../ui.jsx'
 import { count, dateTime } from '../lib/format.js'
 import './NoonProblems.css'
+import { useKept } from '../lib/kept.js'
 
 const GROUP_TONE = { 'مخزون': 'bad', 'السعر': 'warn', 'محتوى': 'warn', 'علامة تجارية': 'warn', 'حالة المنتج': 'bad', 'مخزون غير قابل للبيع': 'info', 'نون': 'warn' }
 const SRC = { offer: 'من حالة المنتج على نون', content: 'من فحص المحتوى في نون', stock: 'من تقرير مخزون FBN' }
@@ -38,8 +39,8 @@ export function ProblemList({ problems, compact = false }) {
 // «مشاكل نون»: every product with a problem, filtered by kind
 export default function NoonProblems() {
   const { data, error, loading, reload } = useLoad(() => noonProblems(), [])
-  const [kind, setKind] = useState('')
-  const [q, setQ] = useState('')
+  const [kind, setKind] = useKept('NoonProblems.kind', '')
+  const [q, setQ] = useKept('NoonProblems.q', '')
   const kinds = useMemo(() => {
     const m = new Map()
     for (const r of data || []) for (const x of r.problems) {

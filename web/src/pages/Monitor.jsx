@@ -10,6 +10,7 @@ import { ExportButtons, useExport } from './toolkit.jsx'
 import { n as xn, t as xt } from '../lib/exporter.js'
 import './Monitor.css'
 import { dateTime } from '../lib/format.js'
+import { useKept } from '../lib/kept.js'
 
 const Admin = lazy(() => import('./monitor/MonitorAdmin.jsx'))
 const Alerts = lazy(() => import('./monitor/MonitorAlerts.jsx'))
@@ -560,8 +561,8 @@ function Attendance({ from: f0, to: t0 }) {
   const today = cairoToday()
   const from = f0 || weekStart(today); const to = t0 || today
   const groups = useLoad(() => monitor.groups(), [])
-  const [group, setGroup] = useState('')
-  const [view, setView] = useState('people')
+  const [group, setGroup] = useKept('Attendance.group', '')
+  const [view, setView] = useKept('Attendance.view', 'people')
   const { data, error, loading, reload } = useLoad(() => monitor.attendance(from, to, group ? Number(group) : null), [from, to, group])
   const ot = useLoad(() => monitor.overtime(from, to, group ? Number(group) : null), [from, to, group])
   const otBy = useMemo(() => new Map((ot.data || []).map((o) => [`${o.employee_id}-${o.day}`, o])), [ot.data])
@@ -800,7 +801,7 @@ function Apps({ from: f0, to: t0, employeeId, access }) {
 /** words in the window title (youtube, noon seller): they win over the program */
 function TitleWords({ cats, manage, onSet }) {
   const [word, setWord] = useState('')
-  const [kind, setKind] = useState('unproductive')
+  const [kind, setKind] = useKept('TitleWords.kind', 'unproductive')
   const rows = (cats.data || []).filter((c) => c.match === 'title')
   const add = async (e) => {
     e.preventDefault()

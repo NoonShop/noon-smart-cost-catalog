@@ -15,6 +15,7 @@ import PricingPanel from './PricingPanel.jsx'
 import MovementPanel from './MovementPanel.jsx'
 import ProductJump from './ProductJump.jsx'
 import './Product.css'
+import { useKept } from '../lib/kept.js'
 
 export default function Product({ sku, profile }) {
   const { data, error, loading, reload } = useLoad(async () => {
@@ -26,8 +27,8 @@ export default function Product({ sku, profile }) {
   // one field is edited at a time; the pencil opens it, save/cancel closes it
   const [editing, setEditing] = useState(null)
   const [flash, setFlash] = useState('')
-  const [tab, setTab] = useState('overview')
-  const [logView, setLogView] = useState('cost')
+  const [tab, setTab] = useKept('Product.tab', 'overview')
+  const [logView, setLogView] = useKept('Product.logView', 'cost')
   useEffect(() => {   // other parts of the page open a tab: the header's «ابعت لمهمة», the decision bar's «جرّب»
     const on = (e) => setTab(e.detail)
     window.addEventListener('product-tab', on)

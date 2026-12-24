@@ -3,6 +3,7 @@ import { packQtyList, packQtyDecide } from '@api'
 import { money } from '../lib/format.js'
 import { useLoad, Loading, ErrorBox, Notice, Empty, go, can } from '../ui.jsx'
 import './ProductsCheck.css'
+import { useKept } from '../lib/kept.js'
 
 // «عدد القطع»: pieces read from Noon's name. Clear cases were applied already; the unclear ones wait here.
 // Whatever is decided here is pinned: nothing automatic changes it afterwards.
@@ -14,7 +15,7 @@ const highlight = (name, tokens) => {
 
 export default function PackQty({ profile }) {
   const { data, error, loading, reload } = useLoad(() => packQtyList(), [])
-  const [tab, setTab] = useState('pending')
+  const [tab, setTab] = useKept('PackQty.tab', 'pending')
   const [qty, setQty] = useState({})
   const [picked, setPicked] = useState(() => new Set())
   const [busy, setBusy] = useState(false)

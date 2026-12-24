@@ -9,6 +9,7 @@ import { useSendToTeam } from './SendToTeam.jsx'
 import { Liquidation, NewProducts, Expiry } from './StockTools.jsx'
 import './NoonTools.css'
 import NoonProblems from './NoonProblems.jsx'
+import { useKept } from '../lib/kept.js'
 
 const TABS = [
   ['overview', 'نظرة عامة'],
@@ -72,7 +73,7 @@ function StockExcel({ ex }) {
 
 const SPANS = [[30, '30'], [90, '90 يوم'], [365, 'سنة']]
 function Overview({ ov }) {
-  const [days, setDays] = useState(90)
+  const [days, setDays] = useKept('Overview.days', 90)
   const inv = useLoad(() => noonInventory(days), [days])
   const o = ov.data
   const j = inv.data
@@ -240,9 +241,9 @@ const RESTOCK_FILTERS = [
 
 function Restock({ profile, settings }) {
   const [all, setAll] = useState(false)
-  const [filter, setFilter] = useState('all')
-  const [q, setQ] = useState('')
-  const [sort, setSort] = useState('value')
+  const [filter, setFilter] = useKept('Restock.filter', 'all')
+  const [q, setQ] = useKept('Restock.q', '')
+  const [sort, setSort] = useKept('Restock.sort', 'value')
   const list = useLoad(() => restockList(all), [all, settings.data])
   const ex = useExport()
   const [picked, setPicked] = useState(new Set())
@@ -394,7 +395,7 @@ function StatusChip({ x }) {
 
 // ---------------------------------------------------------------- 2. Noon stock value
 function Stock() {
-  const [days, setDays] = useState(90)
+  const [days, setDays] = useKept('Stock.days', 90)
   const inv = useLoad(() => noonInventory(days), [days])
   const ex = useExport()
   const j = inv.data
@@ -550,7 +551,7 @@ function LineChart({ points }) {
 // ---------------------------------------------------------------- 3. shortage
 function Shortage({ profile, settings }) {
   const list = useLoad(() => noonShortage(), [settings.data])
-  const [dir, setDir] = useState('short')
+  const [dir, setDir] = useKept('Shortage.dir', 'short')
   const ex = useExport()
   const rows = useMemo(() => (list.data || []).filter((r) => (dir === 'short' ? Number(r.gap) < 0 : Number(r.gap) > 0))
     .sort((a, b) => (dir === 'short' ? (Number(b.gap_value) || 0) - (Number(a.gap_value) || 0) : Number(b.gap) - Number(a.gap))), [list.data, dir])

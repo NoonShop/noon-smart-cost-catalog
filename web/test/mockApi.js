@@ -1461,6 +1461,16 @@ export const notifyMute = (code, mute) => {
 }
 
 // ------------------------------------------------------------------ sales for any period, pinned costs (mirrors 0052)
+export const noonProductMoney = (sku, from, to) => {
+  if (!(Date.parse(to) >= Date.parse(from))) return fail('الفترة غلط')
+  const n = sku === 'N40292817A' ? 28 : 0
+  const sales = n * 32.2, fees = -Math.round(n * 12.4 * 100) / 100, adj = n ? -21.5 : 0, cost = n * 13.32, ads = Math.round(sales * 0.04 * 100) / 100
+  return delay({ from, to, fees_until: '2026-11-25', estimated_from: n ? '2026-11-26' : null, settled_units: n,
+    sales: Math.round(sales * 100) / 100, fees, referral_fee: Math.round(fees * 0.3 * 100) / 100, fulfillment_fee: Math.round(fees * 0.7 * 100) / 100,
+    adjustments: adj, fee_pct: n ? Math.round(-100 * (fees + adj) / sales * 10) / 10 : null, manager: true,
+    cost: Math.round(cost * 100) / 100, ads, net: Math.round((sales + fees + adj - cost - ads) * 100) / 100, no_cost: false,
+    orders: { items: n + 5, cancelled: n ? 3 : 0, returned: n ? 2 : 0 } })
+}
 export const noonProductSales = (sku, from, to) => {
   const a = Date.parse(from); const b = Date.parse(to)
   if (!(b >= a)) return fail('الفترة غلط')

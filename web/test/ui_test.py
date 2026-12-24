@@ -1087,6 +1087,24 @@ with sync_playwright() as pw:
     p.goto(URL + "#/review"); p.wait_for_selector("tr.rv-row"); p.locator("tr.rv-row").first.click(); p.wait_for_selector(".rv-cand")
     p.screenshot(path=f"{OUT}/61_review.png", full_page=True)
     p.on("dialog", lambda d: d.accept()); p.locator(".rv-cand .rv-approve").first.click(); wait_text(p, ".alert", "اتعتمدت تكلفة")
+    # the product page: the period's Noon fees, the net and the returns beside the revenue (0123)
+    p.goto(URL + "#/product/N40292817A"); go_tab(p, "نون"); p.wait_for_selector(".range-sum")
+    wait_text(p, ".range-sum", "عمولة ورسوم نون"); wait_text(p, ".range-sum", "صافي الربح"); wait_text(p, ".range-sum", "مرتجع 2")
+    p.screenshot(path=f"{OUT}/63_product_money.png")
+    # any page: filter, scroll down, open a product, come back → the same filter and the same place
+    pk = page_with(b, {}, h=600); pk.goto(URL + "#/noon-tools/restock"); pk.wait_for_selector("table tbody tr")
+    pk.click(".chips button:has-text('خلص مخزونها')"); pk.wait_for_timeout(200)
+    n_out = pk.locator("table tbody tr").count()
+    pk.evaluate("window.scrollTo(0, 250)"); pk.wait_for_timeout(300)
+    y0 = pk.evaluate("window.scrollY"); assert y0 > 50, f"page tall enough to scroll ({y0})"
+    pk.evaluate("location.hash = '#/product/N40292817A'"); pk.wait_for_selector(".prod-head")
+    assert pk.evaluate("window.scrollY") < 5, "a new page starts at the top"
+    pk.go_back(); pk.wait_for_selector("table tbody tr")
+    pk.wait_for_function(f"Math.abs(window.scrollY - {y0}) < 6", timeout=5000)
+    assert pk.locator(".chips button.active:has-text('خلص مخزونها'), .chips button[aria-pressed=true]:has-text('خلص مخزونها'), .chips button.on:has-text('خلص مخزونها')").count() == 1 \
+        or pk.locator("table tbody tr").count() == n_out, "the filter is kept"
+    assert pk.locator("table tbody tr").count() == n_out, "same rows after coming back"
+    pk.screenshot(path=f"{OUT}/64_back_keeps_place.png")
     b.close()
 srv.shutdown()
 real = [e for e in errors if "ERR_FAILED" not in e]  # blocked web-font requests

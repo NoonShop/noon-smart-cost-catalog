@@ -7,6 +7,7 @@ import { n, t, d } from '../lib/exporter.js'
 import { readTable } from '../lib/importer.js'
 import { ExportButtons, useExport, rowLink, ltr, sum, usePicker, PickCell, PickAll } from './toolkit.jsx'
 import { useSendToTeam } from './SendToTeam.jsx'
+import { useKept } from '../lib/kept.js'
 
 const pctTxt = (v) => (v === null || v === undefined ? '—' : ltr(`${Number(v).toFixed(1)}%`))
 
@@ -15,7 +16,7 @@ const LIQ_FILTERS = [['all', 'الكل'], ['discount', 'خصم'], ['pull', 'بي
 export function Liquidation({ profile }) {
   const list = useLoad(() => liquidationList(), [])
   const [f, setF] = useState('all')
-  const [q, setQ] = useState('')
+  const [q, setQ] = useKept('Liquidation.q', '')
   const ex = useExport()
   const picker = usePicker()
   const canSend = can(profile, 'team_send')
@@ -101,7 +102,7 @@ export function Liquidation({ profile }) {
 // ================================================================ المنتجات الجديدة اللي ماباعتش
 const REASONS = [['all', 'الكل'], ['not_live', 'مش Live'], ['buy_box', 'الـ Buy Box'], ['price', 'السعر عالي'], ['no_visits', 'مفيش زيارات'], ['no_conversion', 'زيارات من غير بيع']]
 export function NewProducts({ profile }) {
-  const [days, setDays] = useState(14)
+  const [days, setDays] = useKept('NewProducts.days', 14)
   const list = useLoad(() => newProductsFollowup(days), [days])
   const [f, setF] = useState('all')
   const ex = useExport()

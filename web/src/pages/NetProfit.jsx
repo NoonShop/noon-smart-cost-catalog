@@ -4,6 +4,7 @@ import { useLoad, Loading, ErrorBox, Empty } from '../ui.jsx'
 import { n, t } from '../lib/exporter.js'
 import { ExportButtons, useExport, rowLink, ltr } from './toolkit.jsx'
 import './NetProfit.css'
+import { useKept } from '../lib/kept.js'
 
 // صافي الربح: what Noon actually paid on what was sold, minus the goods, minus ads (database 0065/0066).
 // The bar is the page's one loud element: of every 100 riyals sold, where each part went — the yellow part stays.
@@ -32,8 +33,8 @@ function rangeOf(key, last, custom) {
 }
 
 export default function NetProfit() {
-  const [key, setKey] = useState('30')
-  const [custom, setCustom] = useState({ from: '', to: '' })
+  const [key, setKey] = useKept('NetProfit.key', '30')
+  const [custom, setCustom] = useKept('NetProfit.custom', { from: '', to: '' })
   const [last, setLast] = useState(null)       // the last day with sales, learned from the first answer
   const range = rangeOf(key, last, custom)
   const ready = key !== 'custom' || (custom.from && custom.to)
@@ -278,10 +279,10 @@ function Daily({ d }) {
 const FILTERS = [['all', 'الكل'], ['loss', 'بيخسر'], ['fees', 'رسوم نون أعلى من العقد'], ['nocost', 'مالوش تكلفة']]
 
 function Products({ d }) {
-  const [f, setF] = useState('all')
-  const [by, setBy] = useState('product')
-  const [q, setQ] = useState('')
-  const [all, setAll] = useState(false)
+  const [f, setF] = useKept('Products.f', 'all')
+  const [by, setBy] = useKept('Products.by', 'product')
+  const [q, setQ] = useKept('Products.q', '')
+  const [all, setAll] = useKept('Products.all', false)
   const ex = useExport()
   const list = d.products || []
   const over = Number(d.contract_pct) + 3

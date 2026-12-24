@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { auth, myProfile, arrivedByInvite, navCounts, getWorkHours, hrAccess } from '@api'
 import { setWorkCalendar } from './lib/team.js'
+import { scrollBack } from './lib/scrollBack.js'
 import { Loading, ErrorBox, can } from './ui.jsx'
 import AuthScreen, { SetPassword } from './pages/AuthScreen.jsx'
 import Dashboard from './pages/Dashboard.jsx'
@@ -55,14 +56,54 @@ function useNavCounts(enabled) {
   return c
 }
 
+// Every page comes back where it was left: each step in the browser's history gets a number, its height is noted
+// while the person scrolls, and going back (or forward, or reloading) to that step puts the window back there.
+// A new step (a link, a menu item) starts at the top. The pages keep their own filters (lib/kept.js).
+const SCROLL = 'scroll.v1:'
+const stepOf = () => (window.history.state && Number.isInteger(window.history.state.step) ? window.history.state.step : null)
+function newStep() {
+  let n = 0
+  try { n = Number(sessionStorage.getItem('scroll.v1.next') || 0) + 1; sessionStorage.setItem('scroll.v1.next', String(n)) } catch { n = Date.now() }
+  try { window.history.replaceState({ ...(window.history.state || {}), step: n }, '') } catch { /* sandboxed */ }
+  return n
+}
+const savedY = (step) => { try { return Number(sessionStorage.getItem(SCROLL + step) || 0) } catch { return 0 } }
+
 function useHashRoute() {
   const read = () => window.location.hash.replace(/^#\/?/, '')
   const [route, setRoute] = useState(read)
   useEffect(() => {
-    try { window.history.scrollRestoration = 'manual' } catch { /* old browsers */ }   // lists put their own place back
-    const on = () => { setRoute(read()); window.scrollTo(0, 0) }
+    try { window.history.scrollRestoration = 'manual' } catch { /* old browsers */ }   // we put the place back ourselves
+    let step = stepOf()
+    let restoring = null      // while a place is being put back, the page's own early heights aren't news
+    const restore = (s) => {
+      restoring?.()
+      let finished = false
+      const token = () => cancel()
+      const cancel = scrollBack(savedY(s), { onDone: () => { finished = true; if (restoring === token) restoring = null } })
+      restoring = finished ? null : token
+    }
+    if (step === null) step = newStep()
+    else restore(step)        // a reload: back to where it was
+    let queued = false
+    const onScroll = () => {
+      if (queued) return
+      queued = true
+      requestAnimationFrame(() => {
+        queued = false
+        if (restoring) return
+        try { sessionStorage.setItem(SCROLL + step, String(Math.round(window.scrollY))) } catch { /* full */ }
+      })
+    }
+    const on = () => {
+      setRoute(read())
+      const s = stepOf()
+      if (s === null) { restoring?.(); restoring = null; step = newStep(); window.scrollTo(0, 0) }   // somewhere new
+      else { step = s; restore(s) }                                                                  // back / forward
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
     window.addEventListener('hashchange', on)
-    return () => window.removeEventListener('hashchange', on)
+    return () => { window.removeEventListener('hashchange', on); window.removeEventListener('scroll', onScroll); restoring?.() }
   }, [])
   return route
 }

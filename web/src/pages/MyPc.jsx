@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { monitor } from '@api'
 import { useLoad, Loading, ErrorBox, Stat } from '../ui.jsx'
 import { cairoToday, addDays, dayShortLabel, clock, dur, since } from './monitor/shared.jsx'
+import { useKept } from '../lib/kept.js'
 
 const WEEK = ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت']
 const sum = (rows, k) => rows.reduce((a, r) => a + (r[k] || 0), 0)
@@ -10,7 +11,7 @@ const sum = (rows, k) => rows.reduce((a, r) => a + (r[k] || 0), 0)
 // Only my own data; never screenshots.
 export default function MyPc() {
   const today = cairoToday()
-  const [days, setDays] = useState(14)
+  const [days, setDays] = useKept('MyPc.days', 14)
   const { data, error, loading, reload } = useLoad(() => monitor.me(addDays(today, -(days - 1)), today), [days])
   if (error) return <ErrorBox error={error} onRetry={reload} />
   if (loading && !data) return <Loading />

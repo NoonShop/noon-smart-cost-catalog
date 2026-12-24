@@ -4,6 +4,7 @@ import { useLoad, Loading, ErrorBox, Empty, Stat } from '../ui.jsx'
 import { dateTime, errorText, count, pct } from '../lib/format.js'
 import { download, t as txt, n as num, d as dt } from '../lib/exporter.js'
 import { deadlineOf, isLate, isOpen, duration, eventText } from '../lib/team.js'
+import { useKept } from '../lib/kept.js'
 
 const DAY = 864e5
 const ymd = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
@@ -37,7 +38,7 @@ function metrics(tasks, a, b) {
 // ================================================================ التقارير
 export function TeamReports({ openTasks, ctx }) {
   const [preset, setPreset] = useState('7')
-  const [range, setRange] = useState(PRESETS[2][2]())
+  const [range, setRange] = useKept('TeamReports.range', PRESETS[2][2]())
   const [cmp, setCmp] = useState(true)
   const [a, b] = range
   const span = b - a + 1
@@ -319,11 +320,11 @@ const KINDS = [
   ['reopen', 'فتح تاني', ['reopen']], ['deleted', 'مسح', ['deleted']],
 ]
 export function TeamLog({ ctx }) {
-  const [from, setFrom] = useState(ymd(Date.now() - 13 * DAY))
-  const [to, setTo] = useState(ymd(Date.now()))
-  const [who, setWho] = useState('')
-  const [kind, setKind] = useState('')
-  const [q, setQ] = useState('')
+  const [from, setFrom] = useKept('TeamLog.from', ymd(Date.now() - 13 * DAY))
+  const [to, setTo] = useKept('TeamLog.to', ymd(Date.now()))
+  const [who, setWho] = useKept('TeamLog.who', '')
+  const [kind, setKind] = useKept('TeamLog.kind', '')
+  const [q, setQ] = useKept('TeamLog.q', '')
   const [ex, setEx] = useState({ busy: '', error: null })
   const a = Date.parse(`${from}T00:00:00`); const b = Date.parse(`${to}T23:59:59`)
   const bad = !from || !to || b < a || b - a > 400 * DAY

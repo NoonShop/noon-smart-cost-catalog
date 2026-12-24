@@ -5,6 +5,7 @@ import { useLoad, Loading, ErrorBox, Empty } from '../ui.jsx'
 import { money } from '../lib/format.js'
 import { n, t } from '../lib/exporter.js'
 import { ExportButtons, useExport, rowLink, ltr } from './toolkit.jsx'
+import { useKept } from '../lib/kept.js'
 
 // «العروض» (database 0072): every product whose final price on Noon is under its own price — a sale the store set,
 // or a campaign / Noon discount — with the profit at that price; plus offers that just ended and sales coming up.
@@ -26,8 +27,8 @@ const FILTERS = [
 
 export default function Offers() {
   const { data, loading, error, reload } = useLoad(() => runningOffers(), [])
-  const [f, setF] = useState('running')
-  const [q, setQ] = useState('')
+  const [f, setF] = useKept('Offers.f', 'running')
+  const [q, setQ] = useKept('Offers.q', '')
   const ex = useExport()
   const list = data || []
   const counts = useMemo(() => Object.fromEntries(FILTERS.map(([k, , fn]) => [k, list.filter(fn).length])), [list])

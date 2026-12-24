@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
-import { noonProduct, noonProductSales } from '@api'
+import { noonProduct, noonProductSales, noonProductMoney } from '@api'
 import {
   money, count, pct, day, change, noonValue, BUY_BOX, BUY_BOX_TONE, NOON_FIELD, NOON_FIELD_GROUPS,
 } from '../lib/format.js'
 import { NOON_CHANGES_COLUMNS, download } from '../lib/exporter.js'
 import { useLoad, Loading, ErrorBox, Empty } from '../ui.jsx'
+import { useKept } from '../lib/kept.js'
 
 const SHOW = 60
 
@@ -160,13 +161,16 @@ const back = (dayStr, n) => { const d = new Date(`${dayStr}T00:00:00Z`); d.setUT
 /** Sales for a period: units (bars), Buy Box (strip), FBN stock (line), with the period's totals against the one before. */
 function SalesChart({ sku, daily, lastDay }) {
   const last = lastDay || daily[daily.length - 1]?.day || iso(new Date())
-  const [range, setRange] = useState('90')
-  const [from, setFrom] = useState(back(last, 29))
-  const [to, setTo] = useState(last)
+  const [range, setRange] = useKept('SalesChart.range', '90')
+  const [from, setFrom] = useKept('SalesChart.from', back(last, 29))
+  const [to, setTo] = useKept('SalesChart.to', last)
   const span = range === 'custom' ? [from, to] : [back(last, Number(range) - 1), last]
   const key = `${span[0]}|${span[1]}`
-  const r = useLoad(() => (span[0] && span[1] && span[1] >= span[0] ? noonProductSales(sku, span[0], span[1]) : Promise.resolve(null)), [sku, key])
+  const ok = span[0] && span[1] && span[1] >= span[0]
+  const r = useLoad(() => (ok ? noonProductSales(sku, span[0], span[1]) : Promise.resolve(null)), [sku, key])
+  const mo = useLoad(() => (ok ? noonProductMoney(sku, span[0], span[1]) : Promise.resolve(null)), [sku, key])
   const d = r.data
+  const m = mo.data
   const ch = d ? change(d.total.units, d.prev.units) : null
   const label = range === 'custom' ? `${day(span[0])} ← ${day(span[1])}` : RANGES.find(([k]) => k === range)[1]
   return (
@@ -190,8 +194,10 @@ function SalesChart({ sku, daily, lastDay }) {
         <>
           <div className="range-sum">
             <div><span className="stat-label">اتباع</span><b>{count(d.total.units)}</b>
-              <small className={`trend-${ch.tone}`}>{ch.text} <span className="muted">عن الفترة اللي قبلها ({count(d.prev.units)})</span></small></div>
+              <small className={`trend-${ch.tone}`}>{ch.text} <span className="muted">عن الفترة اللي قبلها ({count(d.prev.units)})</span></small>
+              {m && <small className="muted">مرتجع {count(m.orders.returned)} · اتلغى {count(m.orders.cancelled)}</small>}</div>
             <div><span className="stat-label">الإيراد</span><b>{money(d.total.revenue)}</b></div>
+            <MoneyTiles m={m} loading={mo.loading} error={mo.error} />
             <div><span className="stat-label">أيام فيها بيع</span><b>{count(d.total.days_sold)}</b><small className="muted">من {count(d.days)} يوم</small></div>
             <div><span className="stat-label">متوسط في اليوم</span><b>{(Number(d.total.units) / d.days).toFixed(1)}</b></div>
             <div><span className="stat-label">التحويل</span><b>{d.total.conversion === null || d.total.conversion === undefined ? '—' : `${d.total.conversion}%`}</b><small className="muted">{count(d.total.visitors)} زيارة</small></div>
@@ -202,6 +208,29 @@ function SalesChart({ sku, daily, lastDay }) {
         </>
       )}
     </div>
+  )
+}
+
+/** Noon's commission + fees and the net for the same period, read like «صافي الربح» (the net for managers only). */
+function MoneyTiles({ m, loading, error }) {
+  if (error) return <div><span className="stat-label">عمولة ورسوم نون</span><b>—</b><small className="muted">ماقدرناش نقرا الرسوم</small></div>
+  if (!m) return loading ? <div><span className="stat-label">عمولة ورسوم نون</span><b>…</b></div> : null
+  const est = m.estimated_from ? `من ${day(m.estimated_from)} تقديري` : null
+  return (
+    <>
+      <div><span className="stat-label">عمولة ورسوم نون</span><b>{money(Number(m.fees) + Number(m.adjustments))}</b>
+        {m.fee_pct !== null && m.fee_pct !== undefined && <small className="muted">{m.fee_pct}% من المبيعات</small>}
+        <small className="muted">عمولة {money(m.referral_fee)}</small>
+        <small className="muted">FBN {money(m.fulfillment_fee)}</small>
+        {Number(m.adjustments) ? <small className="muted">مرتجعات وتسويات {money(m.adjustments)}</small> : null}</div>
+      {m.manager && (
+        <div><span className="stat-label">صافي الربح</span>
+          <b className={m.net === null ? '' : Number(m.net) < 0 ? 'trend-bad' : 'trend-ok'}>{m.net === null ? '—' : money(m.net)}</b>
+          <small className="muted">{m.no_cost ? 'مفيش تكلفة للمنتج' : `لـ ${count(m.settled_units)} قطعة اتحاسبت`}</small>
+          <small className="muted">بعد الرسوم والتكلفة والإعلانات</small>
+          {est && <small className="muted" title="تقرير رسوم نون لسه ماوصلش للأيام دي، فالرسوم محسوبة بنسبة العقد">{est}</small>}</div>
+      )}
+    </>
   )
 }
 
@@ -249,8 +278,8 @@ function Bars({ rows, weekly, label, best }) {
 
 /** The product's history on Noon (like "سجل المنتج"): what changed, from → to, which day. */
 function NoonHistory({ sku, productName, changes }) {
-  const [group, setGroup] = useState('')
-  const [show, setShow] = useState(SHOW)
+  const [group, setGroup] = useKept('NoonHistory.group', '')
+  const [show, setShow] = useKept('NoonHistory.show', SHOW)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState(null)
   const fields = NOON_FIELD_GROUPS.find(([k]) => k === group)?.[2]

@@ -11,6 +11,13 @@ const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'ماي�
 const AR_DIGITS = /[٠-٩]/g
 const state = new WeakMap()       // table → { col, dir }
 const watched = new WeakSet()
+// the chosen order is also remembered per page and table (its column names), so coming back to a page keeps it
+const SAVED = 'tablesort.v1:'
+const sig = (ths) => `${window.location.hash}|${ths.map((th) => th.textContent.replace(/[▲▼↕]/g, '').trim()).join('|')}`
+function loadSort(ths) {
+  try { const v = JSON.parse(sessionStorage.getItem(SAVED + sig(ths)) || 'null'); return v && Number.isInteger(v.col) && v.col < ths.length ? v : null } catch { return null }
+}
+function saveSort(ths, st) { try { sessionStorage.setItem(SAVED + sig(ths), JSON.stringify(st)) } catch { /* full */ } }
 
 const EMPTY = new Set(['', '—', '-', '–', '…'])
 
@@ -72,6 +79,8 @@ function decorate(table) {
   const ths = eligible(table)
   if (!ths) return
   const ok = !!simpleRows(table, ths.length)
+  let restored = false
+  if (ok && !state.has(table)) { const sv = loadSort(ths); if (sv) { state.set(table, sv); restored = true } }
   const st = state.get(table)
   ths.forEach((th, i) => {
     const can = ok && !th.querySelector('input, button, select, a') && th.textContent.trim() !== ''
@@ -83,6 +92,7 @@ function decorate(table) {
     if (th.getAttribute('aria-sort') !== aria) th.setAttribute('aria-sort', aria)
   })
   if (!watched.has(table)) watch(table)
+  if (restored) apply(table)
 }
 
 function apply(table) {
@@ -126,7 +136,10 @@ function onActivate(e) {
   const table = th.closest('table')
   const col = [...th.parentElement.cells].indexOf(th)
   const st = state.get(table)
-  state.set(table, { col, dir: st && st.col === col && st.dir === 'asc' ? 'desc' : 'asc' })
+  const next = { col, dir: st && st.col === col && st.dir === 'asc' ? 'desc' : 'asc' }
+  state.set(table, next)
+  const ths = headerCells(table)
+  if (ths) saveSort(ths, next)
   apply(table); decorate(table)
 }
 

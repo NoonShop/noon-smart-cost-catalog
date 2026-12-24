@@ -13,6 +13,7 @@ import NetProfit from './NetProfit.jsx'
 import Offers from './Offers.jsx'
 import './NetProfit.css'
 import './NoonTools.css'
+import { useKept } from '../lib/kept.js'
 
 const TABS = [['net', 'صافي الربح'], ['offers', 'العروض'], ['campaign', 'فحص أسعار الحملات'], ['profit', 'الربح الحقيقي'], ['returns', 'المرتجعات'], ['costs', 'زيادة التكلفة']]
 const pctTxt = (v) => (v === null || v === undefined ? '—' : ltr(`${Number(v).toFixed(1)}%`))
@@ -177,9 +178,9 @@ function Campaign({ profile }) {
 // ================================================================ الربح الحقيقي
 const PERIODS = [[7, '7 أيام'], [30, '30 يوم'], [90, '90 يوم'], [180, '180 يوم']]
 function Profit() {
-  const [days, setDays] = useState(30)
+  const [days, setDays] = useKept('Profit.days', 30)
   const [f, setF] = useState('all')
-  const [q, setQ] = useState('')
+  const [q, setQ] = useKept('Profit.q', '')
   const list = useLoad(() => productProfit(days), [days])
   const ex = useExport()
   const all = list.data || []
@@ -248,7 +249,7 @@ function Profit() {
 
 // ================================================================ المرتجعات
 function Returns() {
-  const [days, setDays] = useState(90)
+  const [days, setDays] = useKept('Returns.days', 90)
   const [unusual, setUnusual] = useState(false)
   const list = useLoad(() => returnsReport(days), [days])
   const ex = useExport()
@@ -307,7 +308,7 @@ function Returns() {
 
 // ================================================================ زيادة التكلفة
 function Costs({ profile }) {
-  const [days, setDays] = useState(90)
+  const [days, setDays] = useKept('Costs.days', 90)
   const list = useLoad(() => costAlerts(days), [days])
   const ex = useExport()
   const picker = usePicker()

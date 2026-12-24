@@ -12,6 +12,7 @@ import NoonStockImport from './NoonStockImport.jsx'
 import { workCtx, Mine, Distribute, SectionBoard, Rules, WorkReports } from './TeamWork.jsx'
 import { MyBoard, ManagerBoard } from './TeamDash.jsx'
 import './TeamTasks.css'
+import { useKept } from '../lib/kept.js'
 
 // [key, label, who sees it]
 const ALL_TABS = [['mine', 'شغلي'], ['me', 'لوحتي', 'worker'], ['tasks', 'مهام عامة'], ['boss', 'لوحة المدير', 'boss'], ['distribute', 'التوزيع والمراجعة', 'sup'], ['monitor', 'المتابعة', 'follow'],
@@ -151,7 +152,7 @@ function Work({ tasks, ctx, initialView, initialSt, onCompose }) {
   const [st, setSt] = useState(STATUS_CHIPS.some(([k]) => k === initialSt) ? initialSt : 'open')
   const [layout, setLayoutState] = useState(() => (lsGet('teamTasks.layout') === 'board' ? 'board' : 'list'))
   const [pop, setPop] = useState(null)   // 'search' | 'filters' | 'csv'
-  const [q, setQ] = useState('')
+  const [q, setQ] = useKept('Work.q', '')
   const [f, setF] = useState(EMPTY_F)
   const [ex, setEx] = useState({ busy: '', error: null })
   const archive = useLoad(() => (view === 'archive'

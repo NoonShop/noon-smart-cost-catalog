@@ -6,6 +6,7 @@ import { teamKpiMe, teamKpiTeam, teamManagerBoard, teamAuditList, teamAuditDecid
 import { useLoad, Loading, ErrorBox, Empty, Stat, go } from '../ui.jsx'
 import { dateTime, errorText } from '../lib/format.js'
 import { ITEM_STATUS, OUTCOME } from '../lib/work.js'
+import { useKept } from '../lib/kept.js'
 
 export const PARTS = [
   ['achievement', 'الإنجاز', 'اللي اتقفل بنجاح ÷ سعتك اليومية × أيام الشغل'],
@@ -100,7 +101,7 @@ export function MyBoard() {
 
 // ================================================================ لوحة المدير
 export function ManagerBoard({ ctx }) {
-  const [view, setView] = useState('team')
+  const [view, setView] = useKept('ManagerBoard.view', 'team')
   const board = useLoad(() => teamManagerBoard(), [])
   const views = [['team', 'الفريق والمؤشر'], ['sections', 'الأقسام'], ['sample', `العينة الأسبوعية${board.data?.audit_pending ? ` (${board.data.audit_pending})` : ''}`],
     ['owners', 'أصحاب المنتجات'], ['settings', 'إعدادات المؤشر']]
