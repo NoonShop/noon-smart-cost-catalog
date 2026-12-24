@@ -5,6 +5,7 @@ import { n, t } from '../lib/exporter.js'
 import { ExportButtons, useExport, rowLink, ltr } from './toolkit.jsx'
 import './NetProfit.css'
 import { useKept } from '../lib/kept.js'
+import { useBarcodeSkus, matches } from '../lib/codeSearch.js'
 
 // صافي الربح: what Noon actually paid on what was sold, minus the goods, minus ads (database 0065/0066).
 // The bar is the page's one loud element: of every 100 riyals sold, where each part went — the yellow part stays.
@@ -283,6 +284,7 @@ function Products({ d }) {
   const [by, setBy] = useKept('Products.by', 'product')
   const [q, setQ] = useKept('Products.q', '')
   const [all, setAll] = useKept('Products.all', false)
+  const codes = useBarcodeSkus(q)
   const ex = useExport()
   const list = d.products || []
   const over = Number(d.contract_pct) + 3
@@ -294,7 +296,7 @@ function Products({ d }) {
     const s = q.trim().toLowerCase()
     let r = list.filter((x) => (f === 'all' || (f === 'loss' && x.net !== null && x.net < 0) || (f === 'nocost' && x.net === null)
         || (f === 'fees' && x.fee_pct !== null && x.fee_pct > over && x.units >= 3))
-      && (!s || [x.sku, x.name, x.category].some((v) => String(v || '').toLowerCase().includes(s))))
+      && matches(s, codes, x.sku, x.name, x.category))
     if (by === 'category') {
       const m = new Map()
       for (const x of r) {
@@ -308,7 +310,7 @@ function Products({ d }) {
       r = [...m.values()].map((g) => ({ ...g, fee_pct: g.sales ? (-g.fees / g.sales) * 100 : null })).sort((a, b) => b.net - a.net)
     }
     return r
-  }, [list, f, q, by, over])
+  }, [list, f, q, by, over, codes])
   const shown = all ? rows : rows.slice(0, 150)
   const marginOf = (x) => (x.net === null || !Number(x.sales) ? null : (Number(x.net) / Number(x.sales)) * 100)
 
@@ -338,7 +340,7 @@ function Products({ d }) {
             <button key={k} type="button" className={f === k ? 'chip active' : 'chip'} onClick={() => setF(k)}>{l} <span className="chip-n">{int.format(counts[k])}</span></button>
           ))}
         </div>
-        <input className="search" type="search" placeholder="SKU أو اسم أو تصنيف…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="بحث" />
+        <input className="search" type="search" placeholder="SKU أو باركود أو اسم أو تصنيف…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="بحث" />
         <ExportButtons onExport={exportAs} busy={ex.busy} disabled={!rows.length} />
       </div>
       <ErrorBox error={ex.error} />

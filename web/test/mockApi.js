@@ -673,6 +673,10 @@ const colSortMock = (sort) => {
     return dir === 'asc' ? c : -c
   }
 }
+export const skusForBarcode = (code) => {
+  const c = String(code || '').replace(/[^0-9]/g, '')
+  return delay(c.length < 5 ? [] : products.filter((p) => String(p.barcode || '').includes(c)).map((p) => p.sku))
+}
 export const searchProducts = (f, { page = 0, pageSize = 50, sort = 'sku' } = {}) => {
   const num = (v, nullsLast = -1e9) => (v === null || v === undefined ? nullsLast : Number(v))
   const by = {

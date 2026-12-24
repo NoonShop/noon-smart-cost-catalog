@@ -6,6 +6,7 @@ import { money } from '../lib/format.js'
 import { n, t } from '../lib/exporter.js'
 import { ExportButtons, useExport, rowLink, ltr } from './toolkit.jsx'
 import { useKept } from '../lib/kept.js'
+import { useBarcodeSkus, matches } from '../lib/codeSearch.js'
 
 // «العروض» (database 0072): every product whose final price on Noon is under its own price — a sale the store set,
 // or a campaign / Noon discount — with the profit at that price; plus offers that just ended and sales coming up.
@@ -31,12 +32,13 @@ export default function Offers() {
   const [q, setQ] = useKept('Offers.q', '')
   const ex = useExport()
   const list = data || []
+  const codes = useBarcodeSkus(q)
   const counts = useMemo(() => Object.fromEntries(FILTERS.map(([k, , fn]) => [k, list.filter(fn).length])), [list])
   const rows = useMemo(() => {
     const fn = FILTERS.find(([k]) => k === f)[2]
     const s = q.trim().toLowerCase()
-    return list.filter((x) => fn(x) && (!s || [x.sku, x.product_name, x.category].some((v) => String(v || '').toLowerCase().includes(s))))
-  }, [list, f, q])
+    return list.filter((x) => fn(x) && matches(s, codes, x.sku, x.product_name, x.category))
+  }, [list, f, q, codes])
 
   function exportAs(format) {
     ex.run(format, { fileName: `offers-${f}`, title: 'العروض', rows,
@@ -64,7 +66,7 @@ export default function Offers() {
             </button>
           ))}
         </div>
-        <input className="search" type="search" placeholder="SKU أو اسم أو تصنيف…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="بحث" />
+        <input className="search" type="search" placeholder="SKU أو باركود أو اسم أو تصنيف…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="بحث" />
         <ExportButtons onExport={exportAs} busy={ex.busy} disabled={!rows.length} />
       </div>
       <ErrorBox error={ex.error} />

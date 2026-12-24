@@ -410,6 +410,13 @@ export async function listProducts({ search, category, filter, page = 0, pageSiz
 }
 
 // Combined filters (same in the catalog, the reports and the exports) — database function search_products
+// the SKUs whose barcode contains these digits (the lists' search boxes find products by barcode with it)
+export async function skusForBarcode(code) {
+  const c = String(code || '').replace(/[^0-9]/g, '')
+  if (c.length < 5) return []
+  const rows = check(await sb.from('products').select('sku').ilike('barcode', `%${c}%`).limit(500)) || []
+  return rows.map((r) => r.sku)
+}
 export async function searchProducts(filters, { page = 0, pageSize = 50, sort = 'sku' } = {}) {
   const rows = check(await sb.rpc('search_products', {
     p_filters: filters || {}, p_limit: pageSize, p_offset: page * pageSize, p_sort: sort,

@@ -10,6 +10,7 @@ import { Liquidation, NewProducts, Expiry } from './StockTools.jsx'
 import './NoonTools.css'
 import NoonProblems from './NoonProblems.jsx'
 import { useKept } from '../lib/kept.js'
+import { useBarcodeSkus, matches } from '../lib/codeSearch.js'
 
 const TABS = [
   ['overview', 'نظرة عامة'],
@@ -244,6 +245,7 @@ function Restock({ profile, settings }) {
   const [filter, setFilter] = useKept('Restock.filter', 'all')
   const [q, setQ] = useKept('Restock.q', '')
   const [sort, setSort] = useKept('Restock.sort', 'value')
+  const codes = useBarcodeSkus(q)
   const list = useLoad(() => restockList(all), [all, settings.data])
   const ex = useExport()
   const [picked, setPicked] = useState(new Set())
@@ -257,10 +259,10 @@ function Restock({ profile, settings }) {
     if (filter === 'buy') r = r.filter((x) => x.buy_qty > 0)
     if (filter === 'po') r = r.filter((x) => x.po_packs > 0)
     const s = q.trim().toLowerCase()
-    if (s) r = r.filter((x) => [x.sku, x.product_name, x.barcode].some((v) => String(v || '').toLowerCase().includes(s)))
+    if (s) r = r.filter((x) => matches(s, codes, x.sku, x.product_name, x.barcode))
     const key = { value: (x) => -(Number(x.need_value) || 0), cover: (x) => Number(x.cover_days ?? 0), rate: (x) => -Number(x.daily_rate) }[sort]
     return [...r].sort((a, b) => key(a) - key(b))
-  }, [list.data, filter, q, sort])
+  }, [list.data, filter, q, sort, codes])
 
   const need = (list.data || []).filter((x) => x.status !== 'ok' && x.need_max > 0)
   const st = settings.data?.restock

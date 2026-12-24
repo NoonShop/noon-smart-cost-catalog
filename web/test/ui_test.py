@@ -1105,6 +1105,12 @@ with sync_playwright() as pw:
         or pk.locator("table tbody tr").count() == n_out, "the filter is kept"
     assert pk.locator("table tbody tr").count() == n_out, "same rows after coming back"
     pk.screenshot(path=f"{OUT}/64_back_keeps_place.png")
+    # the lists' search boxes find products by barcode too (the barcode of N40292817A/B)
+    pk.goto(URL + "#/noon-tools/problems"); pk.wait_for_selector(".npp-table tbody tr")
+    pk.fill("input.npp-q", "6281000000011")
+    pk.wait_for_function("(() => { const r = [...document.querySelectorAll('.npp-table tbody tr')].filter(x => /N\\d{8}[A-Z]/.test(x.innerText)); return r.length > 0 && r.every(x => /N40292817[AB]/.test(x.innerText)) })()", timeout=5000)
+    pk.fill("input.npp-q", "9999999999999"); pk.wait_for_timeout(600)
+    assert pk.locator(".npp-table tbody tr:has-text('N40292817')").count() == 0, "an unknown barcode finds nothing"
     b.close()
 srv.shutdown()
 real = [e for e in errors if "ERR_FAILED" not in e]  # blocked web-font requests

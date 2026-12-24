@@ -14,6 +14,7 @@ import Offers from './Offers.jsx'
 import './NetProfit.css'
 import './NoonTools.css'
 import { useKept } from '../lib/kept.js'
+import { useBarcodeSkus, matches } from '../lib/codeSearch.js'
 
 const TABS = [['net', 'صافي الربح'], ['offers', 'العروض'], ['campaign', 'فحص أسعار الحملات'], ['profit', 'الربح الحقيقي'], ['returns', 'المرتجعات'], ['costs', 'زيادة التكلفة']]
 const pctTxt = (v) => (v === null || v === undefined ? '—' : ltr(`${Number(v).toFixed(1)}%`))
@@ -184,11 +185,12 @@ function Profit() {
   const list = useLoad(() => productProfit(days), [days])
   const ex = useExport()
   const all = list.data || []
+  const codes = useBarcodeSkus(q)
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase()
     return all.filter((x) => (f === 'all' || (f === 'loss' && x.profit < 0) || (f === 'nocost' && x.profit === null))
-      && (!s || [x.sku, x.product_name].some((v) => String(v || '').toLowerCase().includes(s))))
-  }, [all, f, q])
+      && matches(s, codes, x.sku, x.product_name))
+  }, [all, f, q, codes])
   const priced = all.filter((x) => x.profit !== null)
   const rev = sum(priced, (x) => x.revenue); const prof = sum(priced, (x) => x.profit)
   function exportAs(format) {
@@ -202,7 +204,7 @@ function Profit() {
       <p className="muted small">من تقرير مبيعات نون اليومي: اللي اتشحن فعلًا وبكام اتباع (متوسط السعر)، وبعدين المكسب في القطعة بحاسبة التسعير (التكلفة + عقد 25% + الإعلانات والتخزين وباقي الرسوم) × عدد القطع.</p>
       <div className="toolbar">
         <div className="chips">{PERIODS.map(([v, l]) => <button key={v} type="button" className={days === v ? 'chip active' : 'chip'} onClick={() => setDays(v)}>{l}</button>)}</div>
-        <input className="search" type="search" placeholder="ابحث بالـ SKU أو الاسم…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="بحث" />
+        <input className="search" type="search" placeholder="ابحث بالـ SKU أو الباركود أو الاسم…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="بحث" />
         <ExportButtons onExport={exportAs} busy={ex.busy} disabled={!rows.length} />
       </div>
       {list.error && <ErrorBox error={list.error} onRetry={list.reload} />}

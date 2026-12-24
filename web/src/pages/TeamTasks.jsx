@@ -13,6 +13,7 @@ import { workCtx, Mine, Distribute, SectionBoard, Rules, WorkReports } from './T
 import { MyBoard, ManagerBoard } from './TeamDash.jsx'
 import './TeamTasks.css'
 import { useKept } from '../lib/kept.js'
+import { useBarcodeSkus, matches } from '../lib/codeSearch.js'
 
 // [key, label, who sees it]
 const ALL_TABS = [['mine', 'شغلي'], ['me', 'لوحتي', 'worker'], ['tasks', 'مهام عامة'], ['boss', 'لوحة المدير', 'boss'], ['distribute', 'التوزيع والمراجعة', 'sup'], ['monitor', 'المتابعة', 'follow'],
@@ -166,14 +167,15 @@ function Work({ tasks, ctx, initialView, initialSt, onCompose }) {
     if (view === 'sent') return tasks.filter((t) => t.from_user === ctx.me)
     return tasks
   }, [view, tasks, archive.data, ctx.me])
+  const codes = useBarcodeSkus(q || f.text)
   const filtered = useMemo(() => {
     const s = (q || f.text).trim().toLowerCase(); const fType = f.type.trim()
     const from = f.from ? Date.parse(`${f.from}T00:00:00`) : null; const to = f.to ? Date.parse(`${f.to}T23:59:59`) : null
     return base.filter((t) => (!fType || t.type === fType) && (!f.who || t.to_user === f.who || t.from_user === f.who)
       && (!from || Date.parse(t.created_at) >= from) && (!to || Date.parse(t.created_at) <= to)
       && (!s || t.type.toLowerCase().includes(s) || (t.note || '').toLowerCase().includes(s)
-        || t.items.some((i) => i.sku.toLowerCase().includes(s) || (i.product_name || '').toLowerCase().includes(s) || (i.reason || '').toLowerCase().includes(s))))
-  }, [base, q, f])
+        || t.items.some((i) => matches(s, codes, i.sku, i.product_name, i.reason))))
+  }, [base, q, f, codes])
   const rows = view === 'archive' || layout === 'board' ? filtered : filtered.filter(filterOf[st])
   const nFilters = Object.values(f).filter(Boolean).length
   const types = [...new Set([...TASK_TYPES, ...tasks.map((t) => t.type)])]
@@ -229,7 +231,7 @@ function Work({ tasks, ctx, initialView, initialSt, onCompose }) {
       )}
       {pop === 'search' && (
         <div className="pop-panel">
-          <input type="search" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="اكتب الـ SKU: المنتج ده فين دلوقتي؟" aria-label="بحث بالـ SKU" />
+          <input type="search" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="اكتب الـ SKU أو الباركود: المنتج ده فين دلوقتي؟" aria-label="بحث بالـ SKU أو الباركود" />
           {q.trim() && <SkuWhere q={q.trim()} tasks={view === 'archive' ? base : tasks} ctx={ctx} />}
         </div>
       )}
@@ -262,8 +264,9 @@ function Work({ tasks, ctx, initialView, initialSt, onCompose }) {
 // «المنتج ده فين دلوقتي؟»: the latest task on each matching SKU
 function SkuWhere({ q, tasks, ctx }) {
   const s = q.toLowerCase()
+  const codes = useBarcodeSkus(q)
   const hits = []
-  for (const t of tasks) for (const i of t.items) if (i.sku.toLowerCase().includes(s) || (i.product_name || '').toLowerCase().includes(s)) hits.push({ t, i })
+  for (const t of tasks) for (const i of t.items) if (matches(s, codes, i.sku, i.product_name)) hits.push({ t, i })
   hits.sort((a, b) => b.t.created_at.localeCompare(a.t.created_at))
   const seen = new Set(); const latest = hits.filter(({ i }) => !seen.has(i.sku.toUpperCase()) && seen.add(i.sku.toUpperCase())).slice(0, 12)
   if (!latest.length) return <p className="muted small">مفيش مهام على الـ SKU ده.</p>

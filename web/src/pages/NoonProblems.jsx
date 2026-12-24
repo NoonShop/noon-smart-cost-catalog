@@ -4,6 +4,7 @@ import { useLoad, Loading, ErrorBox, Empty, go } from '../ui.jsx'
 import { count, dateTime } from '../lib/format.js'
 import './NoonProblems.css'
 import { useKept } from '../lib/kept.js'
+import { useBarcodeSkus, matches } from '../lib/codeSearch.js'
 
 const GROUP_TONE = { 'مخزون': 'bad', 'السعر': 'warn', 'محتوى': 'warn', 'علامة تجارية': 'warn', 'حالة المنتج': 'bad', 'مخزون غير قابل للبيع': 'info', 'نون': 'warn' }
 const SRC = { offer: 'من حالة المنتج على نون', content: 'من فحص المحتوى في نون', stock: 'من تقرير مخزون FBN' }
@@ -49,8 +50,9 @@ export default function NoonProblems() {
     }
     return [...m.values()].sort((a, b) => b.products - a.products)
   }, [data])
+  const codes = useBarcodeSkus(q)
   const rows = (data || []).filter((r) => (!kind || r.problems.some((x) => x.k === kind))
-    && (!q.trim() || `${r.sku} ${r.product_name || ''}`.toLowerCase().includes(q.trim().toLowerCase())))
+    && matches(q, codes, r.sku, r.product_name))
   if (error) return <ErrorBox error={error} onRetry={reload} />
   if (loading && !data) return <Loading />
   if (!data?.length) return <Empty>مفيش مشاكل من نون على أي منتج دلوقتي.</Empty>
@@ -65,7 +67,7 @@ export default function NoonProblems() {
           </button>
         ))}
       </div>
-      <input className="search npp-q" type="search" placeholder="ابحث بالـ SKU أو الاسم" value={q} onChange={(e) => setQ(e.target.value)} />
+      <input className="search npp-q" type="search" placeholder="ابحث بالـ SKU أو الباركود أو الاسم" value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="table-wrap npp-wrap">
         <table className="table npp-table no-sort">
           <thead><tr><th>المنتج</th><th>على نون</th><th>المخزون</th><th>المشاكل (اضغط للتفاصيل)</th></tr></thead>

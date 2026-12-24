@@ -8,6 +8,7 @@ import { readTable } from '../lib/importer.js'
 import { ExportButtons, useExport, rowLink, ltr, sum, usePicker, PickCell, PickAll } from './toolkit.jsx'
 import { useSendToTeam } from './SendToTeam.jsx'
 import { useKept } from '../lib/kept.js'
+import { useBarcodeSkus, matches } from '../lib/codeSearch.js'
 
 const pctTxt = (v) => (v === null || v === undefined ? '—' : ltr(`${Number(v).toFixed(1)}%`))
 
@@ -20,10 +21,11 @@ export function Liquidation({ profile }) {
   const ex = useExport()
   const picker = usePicker()
   const canSend = can(profile, 'team_send')
+  const codes = useBarcodeSkus(q)
   const rows = useMemo(() => {
     const s = q.trim().toLowerCase()
-    return (list.data || []).filter((x) => (f === 'all' || x.action_code === f) && (!s || [x.sku, x.product_name].some((v) => String(v || '').toLowerCase().includes(s))))
-  }, [list.data, f, q])
+    return (list.data || []).filter((x) => (f === 'all' || x.action_code === f) && matches(s, codes, x.sku, x.product_name))
+  }, [list.data, f, q, codes])
   const all = list.data || []
   const team = useSendToTeam()
   function send() {
@@ -60,7 +62,7 @@ export function Liquidation({ profile }) {
         <Stat label="مش Live" value={count(all.filter((x) => x.action_code === 'fix').length)} onClick={() => setF('fix')} />
       </div>
       <div className="toolbar">
-        <input className="search" type="search" placeholder="ابحث بالـ SKU أو الاسم…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="بحث" />
+        <input className="search" type="search" placeholder="ابحث بالـ SKU أو الباركود أو الاسم…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="بحث" />
         <ExportButtons onExport={exportAs} busy={ex.busy} disabled={!rows.length} />
         {canSend && <button type="button" className="btn btn-primary" disabled={!picker.picked.size} onClick={send}>ابعت لمهام الفريق{picker.picked.size ? ` (${picker.picked.size})` : ''}</button>}
       </div>
