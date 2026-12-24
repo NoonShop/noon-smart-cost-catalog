@@ -417,6 +417,16 @@ export async function skusForBarcode(code) {
   const rows = check(await sb.from('products').select('sku').ilike('barcode', `%${c}%`).limit(500)) || []
   return rows.map((r) => r.sku)
 }
+// SKU → barcode for a sheet's rows (every export puts the barcode beside the SKU)
+export async function barcodesForSkus(skus) {
+  const map = new Map()
+  const list = [...new Set((skus || []).flatMap((k) => [String(k), String(k).toUpperCase()]))]
+  for (let i = 0; i < list.length; i += 150) {
+    const rows = check(await sb.from('products').select('sku,barcode').in('sku', list.slice(i, i + 150))) || []
+    for (const r of rows) if (r.barcode) map.set(String(r.sku).toUpperCase(), String(r.barcode).trim())
+  }
+  return map
+}
 export async function searchProducts(filters, { page = 0, pageSize = 50, sort = 'sku' } = {}) {
   const rows = check(await sb.rpc('search_products', {
     p_filters: filters || {}, p_limit: pageSize, p_offset: page * pageSize, p_sort: sort,

@@ -431,7 +431,8 @@ with sync_playwright() as pw:
     with p.expect_download() as dl: p.click("[aria-label='سجل المنتج على نون'] button:has-text('Excel')")
     fh = f"{OUT}/noon_history_product.xlsx"; dl.value.save_as(fh)
     hd = list(openpyxl.load_workbook(fh)["Data"].values)
-    assert list(hd[0]) == ["SKU", "Product Name", "Day", "Item", "From", "To"] and len(hd) == 4 and hd[1][0] == "N40292817A", hd
+    assert list(hd[0]) == ["SKU", "الباركود", "Product Name", "Day", "Item", "From", "To"] and len(hd) == 4 and hd[1][0] == "N40292817A", hd
+    assert hd[1][1] == "6281000000011", "every sheet: the barcode beside the SKU"
     go_tab(p, "نون"); p.wait_for_selector(".noon-chart svg g:nth-of-type(85)")
     p.hover(".noon-chart svg g:nth-of-type(85)"); wait_text(p, ".chart-tip", "اتباع")
     assert "عن الفترة اللي قبلها" in p.inner_text(".range-sum")

@@ -4,6 +4,7 @@ import {
   STATUS, CHANGE_TYPE, DISCOUNT_TYPE, PRICE_SOURCE, PROBLEM, BUY_BOX, NOON_FIELD, noonValue,
 } from './format.js'
 import { GROWTH, STAG } from './movement.js'
+import { barcodesForSkus } from '@api'
 
 export const n = (v) => (v === null || v === undefined || v === '' ? null : Number(v))
 export const d = (v) => (v ? new Date(v) : null)
@@ -117,7 +118,36 @@ function filtersSheet(filters, title) {
 
 const stamp = () => new Date().toISOString().slice(0, 10)
 
-export async function downloadExcel({ fileName, title, columns, rows, filters = [] }) {
+// Every sheet that has a SKU column gets the product's barcode right beside it: the row's own barcode when it has
+// one, otherwise looked up from the catalog. A sheet that already has a barcode column gets it moved next to the SKU.
+const isSku = (h) => /^sku$/i.test(String(h).trim())
+const isBarcode = (h) => /باركود|barcode/i.test(String(h))
+export async function withBarcode(columns, rows) {
+  const si = columns.findIndex(([h]) => isSku(h))
+  if (si < 0) return columns
+  const bi = columns.findIndex(([h]) => isBarcode(h))
+  if (bi >= 0) {
+    if (bi === si + 1) return columns
+    const cols = columns.filter((_, i) => i !== bi)
+    cols.splice(cols.findIndex(([h]) => isSku(h)) + 1, 0, columns[bi])
+    return cols
+  }
+  const getSku = columns[si][1]
+  const skus = [...new Set(rows.map((r) => getSku(r)).filter(Boolean).map(String))]
+  let map = new Map()
+  try { map = await barcodesForSkus(skus) } catch { /* the sheet still downloads, the column stays empty */ }
+  const col = ['الباركود', (r) => {
+    if (r && r.barcode) return String(r.barcode).trim()
+    const k = getSku(r)
+    return k ? map.get(String(k).toUpperCase()) ?? null : null
+  }]
+  const cols = [...columns]
+  cols.splice(si + 1, 0, col)
+  return cols
+}
+
+export async function downloadExcel({ fileName, title, columns: cols0, rows, filters = [] }) {
+  const columns = await withBarcode(cols0, rows)
   const { default: writeExcelFile } = await import('write-excel-file/browser')   // loads only when exporting
   await writeExcelFile([
     { data: sheetRows(rows, columns), sheet: 'Data', columns: columns.map(() => ({ width: 18 })),
@@ -139,7 +169,8 @@ export function toCsv(rows, columns) {
   return '﻿' + lines.join('\r\n')      // BOM so Excel shows Arabic correctly
 }
 
-export function downloadCsv({ fileName, columns, rows }) {
+export async function downloadCsv({ fileName, columns: cols0, rows }) {
+  const columns = await withBarcode(cols0, rows)
   const blob = new Blob([toCsv(rows, columns)], { type: 'text/csv;charset=utf-8' })
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob)
@@ -150,6 +181,6 @@ export function downloadCsv({ fileName, columns, rows }) {
 }
 
 export async function download(format, opts) {
-  if (format === 'csv') downloadCsv(opts)
+  if (format === 'csv') await downloadCsv(opts)
   else await downloadExcel(opts)
 }

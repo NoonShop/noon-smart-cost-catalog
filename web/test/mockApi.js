@@ -673,6 +673,10 @@ const colSortMock = (sort) => {
     return dir === 'asc' ? c : -c
   }
 }
+export const barcodesForSkus = async (skus) => {
+  const want = new Set((skus || []).map((k) => String(k).toUpperCase()))
+  return new Map(products.filter((p) => p.barcode && want.has(p.sku.toUpperCase())).map((p) => [p.sku.toUpperCase(), p.barcode]))
+}
 export const skusForBarcode = (code) => {
   const c = String(code || '').replace(/[^0-9]/g, '')
   return delay(c.length < 5 ? [] : products.filter((p) => String(p.barcode || '').includes(c)).map((p) => p.sku))
