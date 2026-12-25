@@ -303,7 +303,7 @@ with sync_playwright() as pw:
     check(p4.locator(".mon-tl-m.k-productive").count() > 0, "productive minutes in the timeline")
     check(p4.locator(".stat:has-text('وقت منتج')").count() == 1, "productive share of the day")
     p4.screenshot(path=f"{OUT}/m09_day_narrow.png", full_page=True)
-    p4.goto(URL + "#/monitor/day/1?d=" + p4.evaluate("new Date(Date.now() - 7 * 864e5).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' })"))
+    p4.goto(URL + "#/monitor/day/1?d=" + p4.evaluate("[7, 6].map((n) => new Date(Date.now() - n * 864e5).toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' })).find((d) => new Date(d).getUTCDay() !== 5)"))   # not a Friday: nobody works then in the test data
     p4.wait_for_selector(".mon-tl-m")
     p4.wait_for_selector(".stat:has-text('إضافي'), .stat:has-text('شغل في يوم إجازة')")
     b.close()
