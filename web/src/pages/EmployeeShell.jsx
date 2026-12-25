@@ -38,10 +38,10 @@ export default function EmployeeShell({ profile, route, children, app = false, m
   // «المزيد»: نفس أقسام الموقع، من غير الصفحات اللي في الشريط تحت
   const moreGroups = !boss ? [] : [
     ...navGroups({ manage: true, payroll, linked: false }).map((g) => [g.label, g.pages.map(([p, l]) => [p ? `hr/${p}` : 'hr', l]).filter(([p]) => !tabs.some(([t]) => t === p))]).filter(([, l]) => l.length),
-    ...(linked ? [['بتاعتي أنا', [['hr/me', 'صفحتي'], ['hr/my-attendance', 'حضوري'], ['hr/request', 'طلب جديد'], ['hr/my-pay', 'مرتبي'], ['hr/my-tasks', 'مهامي']]]] : []),
+    ...(linked ? [['بتاعتي أنا', [['hr/me', 'صفحتي'], ['hr/my-attendance', 'حضوري'], ['hr/request', 'إجازة أو إذن'], ['hr/my-services', 'خدماتي'], ['hr/my-pay', 'مرتبي'], ['hr/my-file', 'ملفي'], ['hr/my-tasks', 'مهامي']]]] : []),
   ]
   const r = route.split('?')[0]
-  const active = boss ? (/^hr\/employee(\/|$)/.test(r) ? 'hr/employees' : tabs.find(([p]) => r === p)?.[0] || null) : tabs.find(([p]) => r === p || (p === 'team/mine' && r.startsWith('team')))?.[0] || (r === 'hr' || r === '' || r === 'hr/my-tasks' ? 'hr/me' : null)
+  const active = boss ? (/^hr\/employee(\/|$)/.test(r) ? 'hr/employees' : tabs.find(([p]) => r === p)?.[0] || null) : tabs.find(([p]) => r === p || (p === 'team/mine' && r.startsWith('team')))?.[0] || (r === 'hr' || r === '' || ['hr/my-tasks', 'hr/my-services', 'hr/my-file'].includes(r) ? 'hr/me' : null)
   const first = (profile.full_name || '').trim().split(/\s+/)[0]
   return (
     <div className="es">

@@ -6,6 +6,8 @@ import { addDays } from '../lib/engine.js';
 import { teamName, scheduleOf, setSchedule } from '../lib/data.js';
 import { EmployeeDeductions } from '../components/Deductions.jsx';
 import { AllowancesEditor } from '../components/PayExtras.jsx';
+import { exportEmployees, ImportModal } from '../components/EmployeesSheet.jsx';
+import { missingOf } from '../lib/info.js';
 import { listUsers, setUserAccess, inviteUser } from '@api';
 import { ROLE, DEFAULT_EDITOR_PERMISSIONS } from '../../lib/format.js';
 import { PermissionPicker, AccountEditor, ROLE_HINT } from '../../pages/AccountTools.jsx';
@@ -336,14 +338,15 @@ function BulkSchedule({ ids, ctx, me, onClose, reload }) {
   );
 }
 
-export default function Employees({ me, ctx, reload }) {
+export default function Employees({ me, ctx, reload, query }) {
+  const [imp, setImp] = useState(false);
   const [q, setQ] = useState(''); const [edit, setEdit] = useState(null); const [sel, setSel] = useState([]); const [bulk, setBulk] = useState(false);
-  const [showOld, setShowOld] = useState(false); const [team, setTeam] = useState(''); const [teams, setTeams] = useState(false);
+  const [showOld, setShowOld] = useState(false); const [team, setTeam] = useState(query?.get('f') === 'missing' ? 'missing' : ''); const [teams, setTeams] = useState(false);
   const [links, reloadLinks] = useLinks(true);
   const reloadAll = async () => { await reload(); reloadLinks(); };
   const fresh = ctx.employees.filter((e) => e.needs_review && e.active);
   const list = ctx.employees.filter((e) => (showOld || e.active)
-    && (team === '' || (team === 'new' ? e.needs_review : team === 'none' ? !e.team_id : e.team_id === +team))
+    && (team === '' || (team === 'new' ? e.needs_review : team === 'missing' ? missingOf(ctx, e).missing.length > 0 : team === 'none' ? !e.team_id : e.team_id === +team))
     && (!q || [e.full_name, e.code, e.phone, e.email, e.department, e.odoo_name, teamName(ctx, e.team_id)].join(' ').toLowerCase().includes(q.toLowerCase())));
   const toggle = (id) => setSel(sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]);
   return (
@@ -352,6 +355,8 @@ export default function Employees({ me, ctx, reload }) {
         <h1>الموظفين ({ctx.employees.filter((e) => e.active).length})</h1>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {sel.length > 0 && <button className="btn" onClick={() => setBulk(true)}>حدد مواعيد {sel.length} موظف</button>}
+          <button className="btn" onClick={() => exportEmployees(ctx, list)}>صدّر Excel</button>
+          <button className="btn" onClick={() => setImp(true)}>كمّل البيانات من Excel</button>
           <button className="btn" onClick={() => setTeams(true)}>الفرق</button>
           <button className="btn primary" onClick={() => setEdit({})}>+ موظف جديد</button>
         </div>
@@ -363,6 +368,7 @@ export default function Employees({ me, ctx, reload }) {
         <button className={`pill ${team === '' ? 'on' : ''}`} onClick={() => setTeam('')}>الكل</button>
         {(ctx.teams || []).filter((t) => t.active).map((t) => <button key={t.id} className={`pill ${team === String(t.id) ? 'on' : ''}`} onClick={() => setTeam(String(t.id))}>{t.name} ({ctx.employees.filter((e) => e.active && e.team_id === t.id).length})</button>)}
         <button className={`pill ${team === 'none' ? 'on' : ''}`} onClick={() => setTeam('none')}>من غير فريق</button>
+        <button className={`pill ${team === 'missing' ? 'on' : ''}`} onClick={() => setTeam('missing')}>ملفهم ناقص ({ctx.employees.filter((e) => e.active && missingOf(ctx, e).missing.length).length})</button>
         {fresh.length > 0 && <button className={`pill ${team === 'new' ? 'on' : ''}`} onClick={() => setTeam('new')}>جداد ({fresh.length})</button>}
       </div>
       <div className="between"><input className="in" style={{ maxWidth: 360 }} placeholder="دوّر بالاسم أو الكود أو الموبايل" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -378,7 +384,7 @@ export default function Employees({ me, ctx, reload }) {
             return (
               <tr key={e.id} className={e.active ? '' : 'hl'}>
                 <td><input type="checkbox" aria-label={`اختار ${e.full_name}`} checked={sel.includes(e.id)} onChange={() => toggle(e.id)} /></td>
-                <th scope="row"><a href={`#/hr/employee/${e.id}`} className="bold">{e.full_name}</a>{!e.active && <span className="chip c-gray" style={{ marginInlineStart: 6 }}>ساب</span>}{e.needs_review && e.active && <span className="chip c-amber" style={{ marginInlineStart: 6 }}>جديد</span>}</th>
+                <th scope="row"><a href={`#/hr/employee/${e.id}`} className="bold">{e.full_name}</a>{!e.active && <span className="chip c-gray" style={{ marginInlineStart: 6 }}>ساب</span>}{e.needs_review && e.active && <span className="chip c-amber" style={{ marginInlineStart: 6 }}>جديد</span>}{team === 'missing' && <div className="amber small" style={{ whiteSpace: 'normal', fontWeight: 400 }}>ناقص: {missingOf(ctx, e).missing.join('، ')}</div>}</th>
                 <td>{e.code || <span className="amber">مالوش كود</span>}{e.device_user_id && e.device_user_id !== e.code ? <span className="muted"> · بصمة {e.device_user_id}</span> : ''}{e.device_sn ? <span className="muted"> · {ctx.devices.find((d) => d.serial === e.device_sn)?.name || e.device_sn}</span> : ''}</td>
                 <td>{teamName(ctx, e.team_id) || '—'}{e.odoo_name ? <div className="muted small" dir="auto">Odoo: {e.odoo_name}</div> : null}</td>
                 <td>{timeLabel(sch.start)} – {timeLabel(sch.end)}{sch.season || temp ? <span className="chip c-amber" style={{ marginInlineStart: 6 }}>{sch.season || 'مؤقت'}</span> : custom ? <span className="chip c-blue" style={{ marginInlineStart: 6 }}>خاص</span> : ''}</td>
@@ -394,6 +400,7 @@ export default function Employees({ me, ctx, reload }) {
         {list.length === 0 && <div className="empty">مفيش موظفين لسه. دوس «+ موظف جديد».</div>}
       </div>
       {edit && <EmployeeForm emp={edit.id ? edit : null} ctx={ctx} me={me} reload={reloadAll} link={links[edit.id]} onClose={() => setEdit(null)} />}
+      {imp && <ImportModal ctx={ctx} reload={reload} onClose={() => setImp(false)} />}
       {teams && <Teams ctx={ctx} me={me} reload={reload} onClose={() => setTeams(false)} />}
       {bulk && <BulkSchedule ids={sel} ctx={ctx} me={me} reload={reload} onClose={() => { setBulk(false); setSel([]); }} />}
     </div>

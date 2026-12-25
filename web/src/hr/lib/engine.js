@@ -503,6 +503,9 @@ export function summarize(days, emp, settings, adjustments = [], extras = {}) {
   // الصافي مابيقلش عن صفر: الخصومات اللي أكتر من المرتب مابتتاخدش (cut)، ومابتتنقلش للشهر اللي بعده
   money.cut = money.net < 0 ? -money.net : 0;
   money.net = Math.max(0, money.net);
+  // مصروفات دفعها للشغل: بترجعله كاملة، من غير ضرايب ولا تأمينات ولا خصومات
+  money.expenses = sum('expense');
+  money.net += money.expenses;
   for (const k of Object.keys(money)) money[k] = Math.round(money[k] * 100) / 100;
   return {
     totals: t, money,

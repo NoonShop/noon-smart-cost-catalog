@@ -30,7 +30,66 @@ env:
   KEEP_DAILY: "7"
 
 jobs:
+  # the uploaded files are packed over ssh by a job of its own: the working deploy key belongs to the «server»
+  # environment (same as deploy-server.yml); without it the step stopped with «base64: invalid input»
+  files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    continue-on-error: true
+    environment:
+      name: server
+    steps:
+      - name: Pack and encrypt the uploaded files (HR attachments)
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER || 'deploy' }}
+          KEY: ${{ secrets.SERVER_SSH_KEY }}
+          KNOWN: ${{ secrets.SERVER_KNOWN_HOSTS }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -o pipefail
+          [ -n "$BACKUP_PASSPHRASE" ] || { echo "::error::BACKUP_PASSPHRASE secret is missing"; exit 1; }
+          install -d -m 700 ~/.ssh
+          k=$(printf '%s' "$KEY" | tr -d '\r')
+          case "$k" in *"BEGIN OPENSSH PRIVATE KEY"*) printf '%s\n' "$k" ;; *) printf '%s' "$k" | tr -d ' \n' | base64 -d ;; esac > ~/.ssh/catalog_server
+          chmod 600 ~/.ssh/catalog_server
+          if [ -n "$KNOWN" ]; then printf '%s\n' "$KNOWN" >> ~/.ssh/known_hosts; else ssh-keyscan -t ed25519 "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null; fi
+          # the server sometimes doesn't answer on port 22 for a moment
+          for i in 1 2 3 4; do
+            if ssh -i ~/.ssh/catalog_server -o BatchMode=yes -o ConnectTimeout=25 "$SERVER_USER@$SERVER_HOST" true; then break; fi
+            [ "$i" -lt 4 ] || { echo "::error::the server did not answer"; exit 1; }; sleep $((i * 20))
+          done
+          remote() { ssh -i ~/.ssh/catalog_server -o BatchMode=yes -o ConnectTimeout=25 -o ServerAliveInterval=15 "$SERVER_USER@$SERVER_HOST" 'timeout -k 10 900 bash -s'; }
+          out="hr-files.tar.gz.gpg"
+          # read-only: the storage container packs only the hr-attachments folder (monitor screenshots stay out).
+          # it is encrypted on the way: the plain files never touch this runner's disk
+          remote <<'SH' | gpg --batch --yes --pinentry-mode loopback --symmetric --cipher-algo AES256 --passphrase-fd 3 --output "$out" 3<<< "$BACKUP_PASSPHRASE"
+          set -e
+          cd /opt/noon-catalog/supabase
+          # the program is given with -c and not on stdin; -T and </dev/null: nothing waits for a terminal
+          timeout -k 10 800 docker compose exec -T storage sh -c '
+            root="${FILE_STORAGE_BACKEND_PATH:-${STORAGE_FILE_BACKEND_PATH:-/var/lib/storage}}"; cd "$root"
+            dirs=$(find . -maxdepth 4 -type d -name hr-attachments)
+            if [ -z "$dirs" ]; then echo "no hr-attachments folder under $root" >&2; exit 4; fi
+            tar -czf - $dirs' </dev/null
+          SH
+          # a complete, readable archive with as many files as the database knows about
+          n=$(gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 3 --decrypt "$out" 3<<< "$BACKUP_PASSPHRASE" | tar -tzf - | grep -vc '/$' || true)
+          echo "$n" > hr-files.count
+          echo "files in the archive: $n"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hr-files-${{ github.run_attempt }}
+          path: |
+            hr-files.tar.gz.gpg
+            hr-files.count
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
   backup:
+    needs: files
+    if: ${{ !cancelled() }}
     runs-on: [self-hosted, noon-server]   # on our server, next to the database
     timeout-minutes: 45
     env:
@@ -90,42 +149,25 @@ jobs:
           "$PG_BIN/pg_restore" --list "noon-catalog-$stamp.dump" > contents.txt
           echo "TABLES=$(grep -c ' TABLE DATA ' contents.txt)" >> "$GITHUB_ENV"
 
+      - uses: actions/download-artifact@v4
+        id: files_dl
+        continue-on-error: true
+        with:
+          name: hr-files-${{ github.run_attempt }}
+
       - name: Uploaded files (HR attachments)
         id: files
         continue-on-error: true
-        env:
-          SERVER_HOST: ${{ secrets.SERVER_HOST }}
-          SERVER_USER: ${{ secrets.SERVER_USER || 'deploy' }}
-          KEY: ${{ secrets.SERVER_SSH_KEY }}
-          KNOWN: ${{ secrets.SERVER_KNOWN_HOSTS }}
         run: |
-          set -o pipefail
-          install -d -m 700 ~/.ssh
-          k=$(printf '%s' "$KEY" | tr -d '\r')
-          case "$k" in *"BEGIN OPENSSH PRIVATE KEY"*) printf '%s\n' "$k" ;; *) printf '%s' "$k" | tr -d ' \n' | base64 -d ;; esac > ~/.ssh/catalog_server
-          chmod 600 ~/.ssh/catalog_server
-          if [ -n "$KNOWN" ]; then printf '%s\n' "$KNOWN" >> ~/.ssh/known_hosts; else ssh-keyscan -t ed25519 "$SERVER_HOST" >> ~/.ssh/known_hosts 2>/dev/null; fi
-          remote() { ssh -i ~/.ssh/catalog_server -o BatchMode=yes -o ConnectTimeout=25 -o ServerAliveInterval=15 "$SERVER_USER@$SERVER_HOST" 'timeout -k 10 900 bash -s'; }
+          [ -s hr-files.tar.gz.gpg ] || { echo "::error::the uploaded files were not packed (see the «files» job)"; exit 1; }
           out="hr-files-$STAMP.tar.gz.gpg"
-          # read-only: the storage container packs only the hr-attachments folder (monitor screenshots stay out).
-          # it is encrypted on the way: the plain files never touch this runner's disk
-          remote <<'SH' | gpg --batch --yes --pinentry-mode loopback --symmetric --cipher-algo AES256 --passphrase-fd 3 --output "$out" 3<<< "$BACKUP_PASSPHRASE"
-          set -e
-          cd /opt/noon-catalog/supabase
-          # the program is given with -c and not on stdin; -T and </dev/null: nothing waits for a terminal
-          timeout -k 10 800 docker compose exec -T storage sh -c '
-            root="${FILE_STORAGE_BACKEND_PATH:-${STORAGE_FILE_BACKEND_PATH:-/var/lib/storage}}"; cd "$root"
-            dirs=$(find . -maxdepth 4 -type d -name hr-attachments)
-            if [ -z "$dirs" ]; then echo "no hr-attachments folder under $root" >&2; exit 4; fi
-            tar -czf - $dirs' </dev/null
-          SH
-          # a complete, readable archive with as many files as the database knows about
-          n=$(gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 3 --decrypt "$out" 3<<< "$BACKUP_PASSPHRASE" | tar -tzf - | grep -vc '/$' || true)
+          n=$(cat hr-files.count)
           want=$(psql "$DATABASE_URL" -X -tAc "select count(*) from storage.objects where bucket_id = 'hr-attachments'")
           echo "files in the archive: $n — in the database: $want"
-          if [ "${n:-0}" -lt "${want:-0}" ]; then echo "::error::the archive has fewer files than the database"; rm -f "$out"; exit 5; fi
+          if [ "${n:-0}" -lt "${want:-0}" ]; then echo "::error::the archive has fewer files than the database"; rm -f hr-files.*; exit 5; fi
+          mv hr-files.tar.gz.gpg "$out"; rm -f hr-files.count
           echo "FILES=$out" >> "$GITHUB_ENV"
-          echo "FILES_N=$want" >> "$GITHUB_ENV"
+          echo "FILES_N=$n" >> "$GITHUB_ENV"
 
       - name: Encrypt
         run: |

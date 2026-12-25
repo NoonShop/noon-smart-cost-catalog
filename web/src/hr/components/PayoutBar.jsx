@@ -3,6 +3,7 @@ import { kickPush } from '../../lib/app.js';
 import { supabase } from '../lib/supabase.js';
 import { dayLabel, money } from '../lib/format.js';
 import { toast } from './ui.jsx';
+import { infoOf } from '../lib/info.js';
 
 export const PAY_METHODS = { cash: 'كاش', instapay: 'InstaPay', transfer: 'تحويل بنكي' };
 
@@ -35,7 +36,7 @@ export default function PayoutCard({ ctx, periodKey, lines, payments, onChange }
       <div className="stack" style={{ gap: 8 }}>
         {lines.map((l) => { const p = paid.get(l.employee_id); return (
           <div key={l.employee_id} className="between" style={{ flexWrap: 'wrap', gap: 6 }}>
-            <span><b>{l.name}</b> · {money(l.net)} ج.م</span>
+            <span><b>{l.name}</b> · {money(l.net)} ج.م{!p && infoOf(ctx, l.employee_id).pay_method ? <span className="muted small"> · بيقبض {PAY_METHODS[infoOf(ctx, l.employee_id).pay_method]}{infoOf(ctx, l.employee_id).pay_account ? <> <bdi dir="ltr">{infoOf(ctx, l.employee_id).pay_account}</bdi></> : null}</span> : null}</span>
             {p ? <span><span className="chip c-green">اتصرف {PAY_METHODS[p.method]} · {dayLabel(p.paid_on, false)}</span> <button className="btn sm" onClick={() => undo(l)}>إلغاء</button></span>
               : l.net > 0 ? <button className="btn sm" disabled={busy} onClick={() => pay([l.employee_id])}>اتصرف ({PAY_METHODS[method]})</button> : <span className="muted small">صافي صفر</span>}
           </div>); })}

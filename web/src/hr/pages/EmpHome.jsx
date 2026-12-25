@@ -4,6 +4,8 @@ import AppSetup from '../components/AppSetup.jsx';
 import MyWork from '../components/MyWork.jsx';
 import MyAnnouncements from '../components/MyAnnouncements.jsx';
 import { openAssets } from '../components/AssetsBox.jsx';
+import { MyPolicies } from './MyFile.jsx';
+import { missingOf, policyRead } from '../lib/info.js';
 import LeaveYearCard from '../components/LeaveYearCard.jsx';
 import { employeePeriod, employeeBalance, teamName, scheduleOf } from '../lib/data.js';
 import { periodFor, mergeRules, computeDays } from '../lib/engine.js';
@@ -118,8 +120,17 @@ function CompleteInfo({ me, reload }) {
   );
 }
 
+// مدخل واحد لكل اللي الموظف محتاجه من شؤون الموظفين
+function Tiles({ ctx, me }) {
+  const wait = (ctx.services || []).filter((s) => s.employee_id === me.id && s.status === 'pending').length;
+  const file = missingOf(ctx, me); const own = file.missing.filter((m) => ['الرقم القومي', 'تاريخ الميلاد', 'العنوان', 'رقم للطوارئ', 'طريقة صرف المرتب'].includes(m)).length;
+  const T = [['#/hr/request', '🌴', 'إجازة أو إذن'], ['#/hr/my-services', '💵', 'سلفة أو مصروفات', wait ? `${wait} مستني` : ''], ['#/hr/my-services', '📄', 'شهادة أو شكوى'], ['#/hr/my-file', '👤', 'ملفي', own ? 'كمّل بياناتك' : '']];
+  return <div className="me-tiles">{T.map(([h, i, l, s]) => <a key={l} href={h}><span aria-hidden="true">{i}</span><b>{l}</b>{s && <span className="amber small">{s}</span>}</a>)}</div>;
+}
+
 export default function EmpHome({ me, ctx, reload }) {
   const data = useEmpData(ctx, me);
+  const newPolicy = (ctx.policies || []).some((p) => p.active && !policyRead(ctx, p, me.id));
   const incomplete = !me.phone || me.full_name.includes('@');
   return (
     <>
@@ -132,8 +143,9 @@ export default function EmpHome({ me, ctx, reload }) {
       </div></div>
       <div className="page narrow me-page" style={{ paddingTop: 0 }}>
         <MyAnnouncements ctx={ctx} emp={me} reload={reload} />
+        <MyPolicies ctx={ctx} me={me} reload={reload} onlyNew />
         {incomplete && <CompleteInfo me={me} reload={reload} />}
-        <ProfileBody ctx={ctx} emp={me} data={data} reload={reload} canCancel overlap={!incomplete && !(ctx.announcements || []).length} afterToday={<MyWork />} />
+        <ProfileBody ctx={ctx} emp={me} data={data} reload={reload} canCancel overlap={!incomplete && !newPolicy && !(ctx.announcements || []).length} afterToday={<><Tiles ctx={ctx} me={me} /><MyWork /></>} />
         {openAssets(ctx, me.id).length > 0 && <div className="card"><h3>العهدة اللي معاك</h3>{openAssets(ctx, me.id).map((a) => <div key={a.id}>{a.name}{a.serial ? <span className="muted"> ({a.serial})</span> : null} <span className="muted small">من {dayLabel(a.given_on)}</span></div>)}</div>}
         <AppSetup compact />
       </div>

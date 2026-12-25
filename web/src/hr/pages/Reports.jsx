@@ -3,6 +3,9 @@ import { downloadExcel } from '../../lib/exporter.js';
 import { employeePeriod, teamName } from '../lib/data.js';
 import { periodFor, periodByKey, shiftPeriodKey } from '../lib/engine.js';
 import { money, num, periodLabel } from '../lib/format.js';
+import { employeeBalance } from '../lib/data.js';
+import { loanLeft, daysBetween } from '../lib/engine.js';
+import { LABELS, infoOf } from '../lib/info.js';
 import { toast } from '../components/ui.jsx';
 import PeriodPicker from '../components/PeriodPicker.jsx';
 
@@ -118,21 +121,59 @@ function Months({ ctx, cur }) {
   );
 }
 
+// القوى العاملة: العدد، الداخلين والخارجين، والدوران (اللي سابوا ÷ متوسط العدد)
+function Workforce({ ctx }) {
+  const act = ctx.employees.filter((e) => e.active); const y = ctx.today.slice(0, 4);
+  const months = Array.from({ length: 12 }, (_, i) => { const d = new Date(Date.UTC(+y, +ctx.today.slice(5, 7) - 12 + i, 1)); return d.toISOString().slice(0, 7); });
+  const inn = (m) => ctx.employees.filter((e) => e.hire_date?.startsWith(m)); const out = (m) => ctx.employees.filter((e) => e.end_date?.startsWith(m));
+  const hired = months.reduce((s, m) => s + inn(m).length, 0); const left = months.reduce((s, m) => s + out(m).length, 0); const avg = act.length + (left - hired) / 2;
+  const ten = act.filter((e) => e.hire_date); const avgTen = ten.length ? ten.reduce((s, e) => s + daysBetween(e.hire_date, ctx.today), 0) / ten.length / 365 : 0;
+  const count = (f) => Object.entries(act.reduce((a, e) => { const k = f(e) || 'مش متحدد'; a[k] = (a[k] || 0) + 1; return a; }, {})).sort((a, b) => b[1] - a[1]);
+  const Block = ({ t, l }) => <div className="stack" style={{ gap: 8 }}><h3>{t}</h3>{l.map(([k, n]) => <div key={k} className="stack" style={{ gap: 4 }}><div className="between small"><span>{k}</span><b>{n}</b></div><div className="bar"><div style={{ width: `${(n / (act.length || 1)) * 100}%` }} /></div></div>)}</div>;
+  const nohire = act.length - ten.length;
+  return (
+    <div className="card">
+      <h2>القوى العاملة</h2>
+      <div className="stats">{[['موظفين دلوقتي', act.length], ['اتعيّنوا في 12 شهر', hired], ['سابوا في 12 شهر', left], ['معدل الدوران', avg > 0 ? `${Math.round((left / avg) * 100)}%` : '—'], ['متوسط مدة الشغل', ten.length ? `${num(Math.round(avgTen * 10) / 10)} سنة` : '—']].map(([l, v]) => <div key={l} className="stat" style={{ background: '#F7F8F6' }}><div className="muted">{l}</div><div className="v">{v}</div></div>)}</div>
+      {nohire > 0 && <div className="amber small">{nohire} موظف مالهمش تاريخ تعيين، فالأرقام دي ناقصة لحد ما يتكتب.</div>}
+      <div className="grid3" style={{ gap: 20, alignItems: 'start' }}><Block t="حسب الفريق" l={count((e) => teamName(ctx, e.team_id))} /><Block t="حسب نوع العقد" l={count((e) => LABELS.contract_type[infoOf(ctx, e.id).contract_type])} /><Block t="حسب النوع" l={count((e) => LABELS.gender[infoOf(ctx, e.id).gender])} /></div>
+      <div className="scroll"><table className="t"><thead><tr><th scope="col">الشهر</th><th scope="col">اتعيّنوا</th><th scope="col">سابوا</th></tr></thead><tbody>{months.filter((m) => inn(m).length || out(m).length).reverse().map((m) => <tr key={m}><th scope="row">{periodLabel(m)}</th><td>{inn(m).map((e) => e.full_name).join('، ') || '—'}</td><td>{out(m).map((e) => e.full_name).join('، ') || '—'}</td></tr>)}</tbody></table></div>
+    </div>
+  );
+}
+
+// رصيد الإجازات والسلف لكل موظف
+function Balances({ ctx }) {
+  const cur = periodFor(ctx.today, ctx.settings.payroll_start_day).key;
+  const rows = useMemo(() => ctx.employees.filter((e) => e.active).map((e) => ({ e, b: employeeBalance(ctx, e), loan: (ctx.loans || []).filter((l) => l.employee_id === e.id && !l.closed).reduce((s, l) => s + Math.max(0, loanLeft(l, cur)), 0), assets: (ctx.assets || []).filter((a) => a.employee_id === e.id && !a.returned_on).length })), [ctx]);
+  function exportX() { downloadExcel({ fileName: 'hr-balances', title: 'أرصدة الإجازات والسلف', rows, columns: [['الكود', (r) => r.e.code], ['الاسم', (r) => r.e.full_name], ['الفريق', (r) => teamName(ctx, r.e.team_id)], ['رصيد السنة', (r) => r.b.entitlement], ['فاضل', (r) => r.b.remaining], ['باقي السلف', (r) => Math.round(r.loan)], ['عهد معاه', (r) => r.assets]] }).catch((e) => toast(e.message)); }
+  return (
+    <div className="card">
+      <div className="between"><h2>الأرصدة والسلف</h2><button className="btn sm" onClick={exportX}>Excel</button></div>
+      <div className="scroll"><table className="t"><thead><tr><th scope="col">الموظف</th><th scope="col">الفريق</th><th scope="col">رصيد السنة</th><th scope="col">اتاخد</th><th scope="col">فاضل</th><th scope="col">باقي السلف</th><th scope="col">عهد</th></tr></thead>
+        <tbody>{rows.map((r) => <tr key={r.e.id} className="click" onClick={() => { location.hash = `#/hr/employee/${r.e.id}`; }}><th scope="row">{r.e.full_name}</th><td className="muted">{teamName(ctx, r.e.team_id) || '—'}</td><td>{num(r.b.entitlement)}</td><td>{num(r.b.entitlement - r.b.remaining)}</td><td className="bold">{num(r.b.remaining)}</td><td>{r.loan ? money(r.loan) : '—'}</td><td>{r.assets || '—'}</td></tr>)}</tbody>
+        <tfoot><tr><th scope="row">الإجمالي</th><td /><td>{num(rows.reduce((s, r) => s + r.b.entitlement, 0))}</td><td /><td>{num(rows.reduce((s, r) => s + r.b.remaining, 0))}</td><td>{money(rows.reduce((s, r) => s + r.loan, 0))}</td><td>{rows.reduce((s, r) => s + r.assets, 0)}</td></tr></tfoot></table></div>
+    </div>
+  );
+}
+
 export default function Reports({ ctx }) {
   const cur = periodFor(ctx.today, ctx.settings.payroll_start_day).key;
   const [pkey, setPkey] = useState(cur);
   const [tab, setTab] = useState('discipline');
-  const rows = useMemo(() => (tab === 'months' ? [] : rowsFor(ctx, pkey)), [ctx, pkey, tab]);
+  const rows = useMemo(() => (!['discipline', 'cost'].includes(tab) ? [] : rowsFor(ctx, pkey)), [ctx, pkey, tab]);
   return (
     <div className="page">
       <div className="between"><h1>التقارير</h1>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <div className="pills">{[['discipline', 'الانضباط'], ['cost', 'تكلفة الفرق'], ['months', 'مقارنة الشهور']].map(([k, l]) => <button key={k} className={`pill ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>
-          {tab !== 'months' && <PeriodPicker value={pkey} onChange={setPkey} startDay={ctx.settings.payroll_start_day} max={cur} />}
+          <div className="pills">{[['discipline', 'الانضباط'], ['cost', 'تكلفة الفرق'], ['months', 'مقارنة الشهور'], ['people', 'القوى العاملة'], ['balances', 'الأرصدة والسلف']].map(([k, l]) => <button key={k} className={`pill ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>
+          {['discipline', 'cost'].includes(tab) && <PeriodPicker value={pkey} onChange={setPkey} startDay={ctx.settings.payroll_start_day} max={cur} />}
         </div>
       </div>
       {tab === 'discipline' && <Discipline ctx={ctx} rows={rows} pkey={pkey} />}
       {tab === 'cost' && <TeamCost rows={rows} pkey={pkey} />}
+      {tab === 'people' && <Workforce ctx={ctx} />}
+      {tab === 'balances' && <Balances ctx={ctx} />}
       {tab === 'months' && <Months ctx={ctx} cur={cur} />}
     </div>
   );

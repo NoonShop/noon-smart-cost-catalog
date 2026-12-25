@@ -38,6 +38,7 @@ export default function Payroll({ me, ctx, reload }) {
   for (const l of lines) for (const x of l.statutory_lines || []) if (!stCols.some(([k]) => k === `st_${x.id}`)) stCols.push([`st_${x.id}`, x.name]);
   const used = BASE_COLS.filter(([k]) => ['base', 'absence', 'late', 'penalties'].includes(k) || lines.some((l) => l[k]));
   const loanCol = lines.some((l) => l.loans) ? [['loans', 'أقساط السُلف']] : [];
+  if (lines.some((l) => l.expenses)) loanCol.push(['expenses', 'مصروفات']);
   const COLS = stCols.length ? [...used, ['gross', 'المستحق'], ...stCols, ...loanCol, ['net', 'الصافي'], ['employerShare', 'حصة الشركة (تأمينات)']] : [...used, ...loanCol, ['net', 'الصافي']];
   const NEG = [...NEG0, ...stCols.map(([k]) => k)];
   const tot = Object.fromEntries(COLS.map(([k]) => [k, lines.reduce((s, l) => s + (l[k] || 0), 0)]));
@@ -89,7 +90,7 @@ export default function Payroll({ me, ctx, reload }) {
           <tbody>{lines.map((l) => (
             <tr key={l.employee_id} className="click" onClick={() => { window.location.hash = `/hr/employee/${l.employee_id}`; }}>
               <th scope="row" style={{ fontWeight: 600 }}>{l.name}</th>
-              {COLS.map(([k]) => <td key={k} className={k === 'net' ? 'bold' : NEG.includes(k) && l[k] ? 'red' : ['overtime', 'commission', 'bonus'].includes(k) && l[k] ? 'green' : ''}>{l[k] ? `${NEG.includes(k) ? '-' : ''}${money(l[k])}` : '—'}</td>)}
+              {COLS.map(([k]) => <td key={k} className={k === 'net' ? 'bold' : NEG.includes(k) && l[k] ? 'red' : ['overtime', 'commission', 'bonus', 'expenses'].includes(k) && l[k] ? 'green' : ''}>{l[k] ? `${NEG.includes(k) ? '-' : ''}${money(l[k])}` : '—'}</td>)}
             </tr>
           ))}</tbody>
           <tfoot><tr><th scope="row">الإجمالي</th>{COLS.map(([k]) => <td key={k}>{tot[k] ? `${NEG.includes(k) ? '-' : ''}${money(tot[k])}` : '—'}</td>)}</tr></tfoot>

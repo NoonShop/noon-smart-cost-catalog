@@ -9,6 +9,7 @@ const TABLES = {
   hr_documents: 'ملف', hr_settlements: 'تسوية نهاية خدمة', hr_letters: 'خطاب', hr_teams: 'فريق',
   hr_shift_assignments: 'مواعيد بتاريخ', hr_season_hours: 'مواعيد مؤقتة', hr_holiday_swaps: 'بدل إجازة رسمية', hr_leave_years: 'رصيد السنة', hr_holidays_skipped: 'إجازة مش محسوبة',
   hr_salary_payments: 'صرف مرتب', hr_appeals: 'اعتراض', hr_announcements: 'إعلان', hr_assets: 'عهدة', hr_onboarding: 'خطوة موظف جديد', hr_candidates: 'متقدم لوظيفة',
+  hr_employee_info: 'بيانات شخصية', hr_services: 'طلب خدمة', hr_policies: 'لايحة', hr_reviews: 'تقييم', hr_trainings: 'تدريب',
 };
 const OPS = { insert: 'أضاف', update: 'عدّل', delete: 'مسح' };
 const FIELDS = {
@@ -22,6 +23,9 @@ const FIELDS = {
   from_date: 'من', to_date: 'لـ', custom_start: 'بيبدأ', custom_end: 'بيخلص', custom_past_midnight: 'بعد نص الليل', past_midnight: 'بعد نص الليل', day: 'اليوم', official_day: 'اليوم الأصلي', tentative: 'متوقع',
   holiday_day: 'الإجازة', taken_on: 'اتاخدت يوم', year: 'السنة', choice: 'اختياره', remaining: 'الرصيد', carry_days: 'اترحّل', cash_days: 'أيام بفلوس', cash_amount: 'المبلغ', period_key: 'شهر',
   method: 'الطريقة', paid_on: 'اتصرف يوم', action: 'القرار', serial: 'السيريال', given_on: 'استلمها', returned_on: 'رجعت', outcome: 'النتيجة', step: 'الخطوة', stage: 'المرحلة', job: 'الوظيفة', interview_at: 'المقابلة', probation_end: 'آخر الاختبار', probation_result: 'نتيجة الاختبار',
+  national_id: 'الرقم القومي', birth_date: 'تاريخ الميلاد', gender: 'النوع', marital_status: 'الحالة الاجتماعية', address: 'العنوان', qualification: 'المؤهل', military_status: 'التجنيد', insurance_no: 'الرقم التأميني',
+  emergency_name: 'الطوارئ', emergency_phone: 'رقم الطوارئ', emergency_relation: 'صلته', contract_type: 'نوع العقد', contract_start: 'بداية العقد', contract_end: 'نهاية العقد', manager_id: 'المدير المباشر',
+  pay_method: 'طريقة الصرف', pay_account: 'حساب المرتب', subtype: 'النوع', on_date: 'اليوم', decided_amount: 'المبلغ المعتمد', version: 'النسخة', total: 'النتيجة', start_on: 'من', end_on: 'لـ', provider: 'مقدّم التدريب', cost: 'التكلفة',
 };
 const ACTIONS = {
   employee_update: 'عدّل بيانات موظف', employee_create: 'أضاف موظف', request_approved: 'وافق على طلب', request_rejected: 'رفض طلب',

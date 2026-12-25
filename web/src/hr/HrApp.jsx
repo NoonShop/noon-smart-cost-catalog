@@ -26,6 +26,14 @@ import Announcements from './pages/Announcements.jsx';
 import Assets from './pages/Assets.jsx';
 import Onboarding from './pages/Onboarding.jsx';
 import Recruitment from './pages/Recruitment.jsx';
+import Services from './pages/Services.jsx';
+import MyServices from './pages/MyServices.jsx';
+import MyFile from './pages/MyFile.jsx';
+import Complaints from './pages/Complaints.jsx';
+import Policies from './pages/Policies.jsx';
+import Reviews from './pages/Reviews.jsx';
+import Trainings from './pages/Trainings.jsx';
+import OrgChart from './pages/OrgChart.jsx';
 import AuditLog from './pages/AuditLog.jsx';
 import AppSetup from './components/AppSetup.jsx';
 import './hr.css';
@@ -56,12 +64,14 @@ export default function HrApp({ param = '', query = '', profile }) {
   const base = { ctx, reload, isHr, query: q, param: sub || null };
 
   let page = null;
-  const selfPage = ['me', 'my-attendance', 'my-pay'].includes(route) || (route === 'request' && !sub);
+  const selfPage = ['me', 'my-attendance', 'my-pay', 'my-services', 'my-file'].includes(route) || (route === 'request' && !sub);
   if (selfPage && !myEmp) {
     page = <div className="page"><div className="card"><h2>حسابك مش مربوط بموظف</h2><div className="muted">عشان تشوف حضورك ومرتبك، اربط حسابك بسجلك من صفحة «الموظفين».</div></div></div>;
   } else if (route === 'me') page = <EmpHome {...base} me={myEmp} />;
   else if (route === 'my-attendance') page = <MyAttendance {...base} me={myEmp} />;
   else if (route === 'my-pay') page = <MyPay {...base} me={myEmp} />;
+  else if (route === 'my-services') page = <MyServices {...base} me={myEmp} />;
+  else if (route === 'my-file') page = <MyFile {...base} me={myEmp} />;
   else if (route === 'my-tasks') page = <MyTasks />;
   else if (route === 'request') page = <NewRequest {...base} me={myEmp} />;
   else if (route === 'app') page = <div className="page narrow form-page"><h1>التطبيق والإشعارات</h1><AppSetup /></div>;
@@ -79,6 +89,12 @@ export default function HrApp({ param = '', query = '', profile }) {
   else if (route === 'assets') page = <Assets {...base} me={actor} />;
   else if (route === 'onboarding') page = <Onboarding {...base} me={actor} />;
   else if (route === 'recruitment') page = <Recruitment {...base} me={actor} />;
+  else if (route === 'services') page = <Services {...base} me={actor} />;
+  else if (route === 'org') page = <OrgChart {...base} />;
+  else if (route === 'reviews') page = <Reviews {...base} />;
+  else if (route === 'training') page = <Trainings {...base} />;
+  else if (route === 'policies') page = <Policies {...base} />;
+  else if (route === 'complaints') page = <Complaints {...base} />;
   else if (route === 'rules') page = <Rules {...base} me={actor} />;
   else if (route === 'devices') page = <Devices {...base} me={actor} />;
   else if (route === 'forms') page = <Forms {...base} me={actor} />;
@@ -89,7 +105,7 @@ export default function HrApp({ param = '', query = '', profile }) {
   const groups = navGroups({ manage: isHr, payroll: canPay, linked: !!myEmp });
   const cur = route === 'employee' ? 'employees' : route;
   const group = groups.find((g) => g.pages.some(([p]) => p === cur)) || groups.find((g) => g.pages.some(([p]) => p === 'requests')) || groups[0];
-  const waiting = isHr ? ctx.requests.filter((r) => r.status === 'pending').length + (ctx.appeals || []).filter((a) => a.status === 'pending').length : 0;
+  const waiting = isHr ? ctx.requests.filter((r) => r.status === 'pending').length + (ctx.appeals || []).filter((a) => a.status === 'pending').length + (ctx.services || []).filter((s) => s.status === 'pending').length : 0;
   const href = (p) => `#/hr${p ? '/' + p : ''}`;
   return (
     <div className="hr-app" dir="rtl">

@@ -9,8 +9,8 @@ from playwright.sync_api import sync_playwright
 URL = "http://127.0.0.1:4180/"
 DB = os.environ["E2E_DB"]
 CHROME = os.environ.get("CHROME")
-HR_TABS = ["", "attendance", "requests", "employees", "payroll", "leave-year", "calendar", "announcements", "assets", "onboarding", "recruitment", "reports", "forms", "shifts", "rules", "devices", "audit"]
-ME_TABS = ["me", "my-attendance", "request", "my-pay", "app"]
+HR_TABS = ["", "attendance", "requests", "employees", "payroll", "leave-year", "calendar", "announcements", "assets", "onboarding", "recruitment", "services", "org", "reviews", "training", "policies", "complaints", "reports", "forms", "shifts", "rules", "devices", "audit"]
+ME_TABS = ["me", "my-attendance", "request", "my-services", "my-pay", "my-file", "app"]
 failures, passed = [], []
 
 
@@ -75,7 +75,7 @@ with sync_playwright() as pw:
         check("home: no «مش على البصمة» counter on a day off", "مش على البصمة" not in stats, str(stats))
     else:
         check("home: كريم and the admin counted «مش على البصمة», nobody absent", stats.get("مش على البصمة") == "2" and stats.get("غايب") == "0", str(stats))
-    check("home: 5 employees (4 + the admin's account)", "من 5" in stats.get("حاضر", ""), str(stats))
+    check("home: counted out of who should be here", ("من 0" if is_friday else "من 3") in stats.get("حاضر", ""), str(stats))
     if not is_friday:
         check("home: the 3 who punched today are present", stats.get("حاضر", "").startswith("3 "), str(stats))
 
@@ -313,7 +313,7 @@ with sync_playwright() as pw:
     sql("delete from public.hr_requests where status = 'pending'")
     open_hr(hr, "devices"); shot(hr, "nav", False)
     top = [t.strip() for t in hr.locator(".hr-tabs:not(.hr-subtabs) a").all_inner_texts()]; sub = [t.strip() for t in hr.locator(".hr-subtabs a").all_inner_texts()]
-    check("menu: 7 sections in one row, the pages inside", len(top) == 7 and sub == ["القواعد", "الورديات", "أجهزة البصمة", "السجل"] and hr.locator(".hr-tabs a.on").all_inner_texts()[0].strip() == "الإعدادات", f"{top} {sub}")
+    check("menu: 9 sections in one row, the pages inside", len(top) == 9 and sub == ["القواعد", "الورديات", "أجهزة البصمة", "السجل"] and hr.locator(".hr-tabs a.on").all_inner_texts()[0].strip() == "الإعدادات", f"{top} {sub}")
     reach = set()
     for i in range(len(top)):
         hr.locator(".hr-tabs:not(.hr-subtabs) a").nth(i).click(); hr.wait_for_timeout(400)
@@ -322,6 +322,75 @@ with sync_playwright() as pw:
     check("menu: every page can be reached", want <= reach, str(want - reach))
     for t in ["", "payroll", "calendar"]: open_hr(hr, t); page_ok(hr, f"HR «{t or 'home'}» after")
     shot(hr, "tabs", False)
+
+    # ---------- 0124: services, file, complaints, policies, reviews, training, org, Excel ----------
+    open_hr(emp, "my-services"); emp.locator("label.f:has-text('المبلغ') input").fill("3000"); emp.locator("label.f:has-text('القسط') input").fill("1000"); emp.click("button:has-text('ابعت الطلب')")
+    emp.wait_for_selector(".list .item:has-text('سلفة 3,000')", timeout=10000)
+    emp.click("button.pill:text-is('مصروفات')"); emp.locator("label.f:has-text('المبلغ') input").fill("250"); emp.click("button:has-text('ابعت الطلب')"); emp.wait_for_selector(".list .item:has-text('مصروفات 250')", timeout=10000)
+    emp.click("button.pill:has-text('شهادة')"); emp.locator("label.f:has-text('مقدمة') input").fill("بنك مصر"); emp.click("button:has-text('ابعت الطلب')"); emp.wait_for_selector(".list .item:has-text('بنك مصر')", timeout=10000)
+    emp.locator("label.check:has-text('من غير اسمي') input").check(); emp.locator(".card:has(h2:text-is('شكوى أو اقتراح')) textarea").fill("المكتب محتاج مروحة"); emp.locator(".card:has(h2:text-is('شكوى أو اقتراح')) button.primary").click(); emp.wait_for_timeout(1200)
+    check("services: three requests and an anonymous complaint", sql("select count(*) from public.hr_services") == "3" and sql("select count(*) from public.hr_complaints where employee_id is null") == "1"); page_ok(emp, "my services after"); shot(emp, "my_services")
+    open_hr(emp, "my-file"); emp.locator("label.f:has-text('الرقم القومي') input").fill("29512251234567"); emp.wait_for_timeout(200)
+    check("file: the birth date comes from the national id", emp.locator("label.f:has-text('تاريخ الميلاد') input").input_value() == "1995-12-25")
+    emp.locator("label.f:has-text('العنوان') input").fill("مدينة نصر"); emp.locator("label.f:has-text('بتقبض إزاي') select").select_option("instapay"); emp.locator("label.f:has-text('حساب') input").fill("ahmed@instapay")
+    emp.click("button:has-text('احفظ البيانات')"); emp.wait_for_timeout(1500)
+    check("file: saved, and the locked fields are locked", sql("select address || pay_account from public.hr_employee_info") == "مدينة نصرahmed@instapay" and emp.locator("label.f:has-text('الرقم القومي') input").is_disabled())
+
+    open_hr(hr, "services"); shot(hr, "services", False)
+    card = hr.locator(".card", has=hr.locator("text=/قسط 1,000/")).last; card.locator("label.f:has-text('المبلغ') input").fill("2000"); card.locator("label.f:has-text('القسط') input").fill("500"); card.locator("button:text-is('وافق')").click(); hr.wait_for_timeout(1800)
+    check("services: the loan is made with HR's numbers", sql(f"select amount || '|' || installment from public.hr_loans where employee_id = '{aid}'") == "2000.00|500.00", sql("select * from public.hr_loans"))
+    hr.locator(".card", has=hr.locator("text=/مصروفات 250/")).last.locator("button:text-is('وافق')").click(); hr.wait_for_timeout(1800)
+    check("services: the expense goes with the pay", sql("select kind || amount from public.hr_adjustments") == "expense250.00", sql("select * from public.hr_adjustments"))
+    pk = sql("select period_key from public.hr_adjustments"); open_hr(hr, f"employee/{aid}"); hr.click(".tabs button:has-text('المرتب')"); hr.wait_for_timeout(300)
+    check("services: the pay slip shows the expense", "مصروفات راجعالك" in hr.inner_text("body")); hr.click(".tabs button:has-text('البيانات')"); hr.wait_for_timeout(300); shot(hr, "info")
+    hr.locator("label.f:has-text('نوع العقد') select").select_option("fixed"); hr.locator("label.f:has-text('نهاية العقد') input").fill((t0 + datetime.timedelta(days=10)).isoformat()); hr.locator("label.f:has-text('مديره المباشر') select").select_option(label="بسمة")
+    hr.click("button:has-text('احفظ البيانات')"); hr.wait_for_timeout(1500); check("file: HR sets the contract and the manager", sql("select contract_type from public.hr_employee_info where manager_id is not null") == "fixed")
+    hr.click(".tabs button:has-text('الطلبات والتقييم')"); hr.wait_for_timeout(300); page_ok(hr, "employee page: requests and reviews")
+    open_hr(hr, "org"); check("org chart: أحمد under بسمة", "أحمد" in hr.locator("ul.org ul").inner_text()); shot(hr, "org", False)
+    hr.click("button:has-text('حدد المديرين')"); hr.locator("select[aria-label='مدير بسمة']").select_option(label="أحمد"); hr.wait_for_timeout(1200)
+    check("org chart: no circles", sql(f"select count(*) from public.hr_employee_info where employee_id = '{bid}' and manager_id = '{aid}'") == "0")
+    open_hr(hr, "complaints"); check("complaints: anonymous", "من غير اسم" in hr.inner_text("body") and "أحمد" not in hr.locator(".page").inner_text()); hr.click("button:text-is('اقفلها')"); hr.wait_for_timeout(1000)
+    check("complaints: closed", sql("select status from public.hr_complaints") == "closed")
+    open_hr(hr, "policies"); hr.click("button:has-text('+ لايحة')"); hr.click("button:has-text('ابدأ من قواعد الحضور')"); hr.wait_for_timeout(200); shot(hr, "policy_form", False); hr.click("button:text-is('انشرها')"); hr.wait_for_selector("text=وافق عليها 0 من", timeout=10000)
+    open_hr(emp, "me"); shot(emp, "me_new"); emp.click("button:has-text('لايحة الحضور والانصراف')"); emp.click("button:has-text('قريت وموافق')"); emp.wait_for_timeout(1500)
+    check("policies: the employee agreed", sql("select count(*) from public.hr_policy_reads") == "1"); page_ok(emp, "me after the policy")
+    open_hr(hr, "policies"); check("policies: HR sees it", "وافق عليها 1 من" in hr.inner_text("body")); shot(hr, "policies", False)
+    open_hr(hr, "reviews"); hr.click("button:has-text('+ تقييم')"); m = hr.locator(".modal"); m.locator("label.f:has-text('الموظف') select").select_option(label="أحمد")
+    for g in m.locator("[role=group]").all(): g.locator("button").nth(3).click()
+    shot(hr, "review_form", False); m.locator("button:has-text('اعتمده وابعته')").click(); hr.wait_for_timeout(1500)
+    check("review: 4 of 5 everywhere = 80%", sql("select total || status from public.hr_reviews") == "80final"); shot(hr, "reviews", False)
+    open_hr(hr, "training"); hr.click("button:has-text('+ تدريب')"); m = hr.locator(".modal"); m.locator("label.f:has-text('التدريب') input").fill("خدمة العملاء"); m.locator("label.f:has-text('من يوم') input").fill((t0 + datetime.timedelta(days=4)).isoformat()); m.locator("button:text-is('الكل')").click(); m.locator("button:has-text('سجّل التدريب')").click(); hr.wait_for_timeout(1500)
+    check("training: for everyone", int(sql("select count(*) from public.hr_trainings")) >= 5); shot(hr, "training", False)
+    open_hr(emp, "my-file"); emp.wait_for_selector("text=80%", timeout=8000); emp.click("button:text-is('اطّلعت عليه')"); emp.wait_for_timeout(1200)
+    check("review: he saw it", sql("select acknowledged_at is not null from public.hr_reviews") == "t"); page_ok(emp, "my file after"); shot(emp, "my_file")
+    # the Excel sheet: down, filled, up
+    open_hr(hr, "employees"); hr.click("button:has-text('كمّل البيانات من Excel')")
+    with hr.expect_download() as dl: hr.click(".modal button:has-text('نزّل الشيت')")
+    dl.value.save_as("/tmp/emps.xlsx"); hr.wait_for_timeout(300)
+    hr.set_input_files(".modal input[type=file]", "/tmp/emps.xlsx"); hr.wait_for_selector("text=مفيش تغييرات في الشيت", timeout=10000); check("excel: the sheet as it is changes nothing", hr.locator(".modal .err").count() == 0, "".join(hr.locator(".modal .err").all_inner_texts()))
+    open("/tmp/emps.csv", "w").write("الكود,تاريخ التعيين,تاريخ الميلاد,النوع,الموبايل,العنوان\n103,15/3/2024,1998-05-01,أنثى,01001234567,\n104,99/99/2024,,,,المعادي\n999,1/1/2024,,,,\n")
+    hr.set_input_files(".modal input[type=file]", "/tmp/emps.csv"); hr.wait_for_selector("text=5 تغيير", timeout=10000); shot(hr, "excel", False)
+    check("excel: says what will not be saved", "تاريخ مش مفهوم" in hr.locator(".modal .err").inner_text() and "999" in hr.locator(".modal .err").inner_text(), hr.locator(".modal").inner_text())
+    hr.click("button:has-text('احفظ التغييرات')"); hr.wait_for_timeout(2500)
+    check("excel: saved", sql("select e.hire_date || '|' || i.birth_date || '|' || i.gender || '|' || e.phone from public.hr_employees e join public.hr_employee_info i on i.employee_id = e.id where e.code = '103'") == "2024-03-15|1998-05-01|female|01001234567" and sql("select address from public.hr_employee_info i join public.hr_employees e on e.id = i.employee_id where e.code = '104'") == "المعادي")
+    open_hr(hr, "reports")
+    for t in ["القوى العاملة", "الأرصدة والسلف"]: hr.click(f"button.pill:text-is('{t}')"); hr.wait_for_timeout(500); shot(hr, "rep_" + str(len(t)), False)
+    page_ok(hr, "reports: workforce and balances")
+    # the home page on a working day, with something waiting
+    sql(f"insert into public.hr_requests (employee_id, type, start_date, end_date, status, reason) select id, 'annual', '{work}', '{work}', 'pending', 'فرح' from public.hr_employees where code = '103'")
+    emp2 = "كارت شخصي"; sql(f"insert into public.hr_services (employee_id, kind, details) values ('{aid}', 'other', '{emp2}')")
+    open_hr(hr, ""); body = hr.inner_text("body"); page_ok(hr, "home, full")
+    check("home: waiting for a decision", "مستني قرارك" in body and "فرح" in body and emp2 in body); check("home: the contract that ends and the training ahead", "عقد أحمد بيخلص" in body and "تدريب خدمة العملاء" in body, body[-1500:]); check("home: his birthday", "عيد ميلاد" in body or t0.month != 12)
+    wd = t0 - datetime.timedelta(days=1) if is_friday else t0
+    hr.clock.set_fixed_time(datetime.datetime(wd.year, wd.month, wd.day, 15, 0)); open_hr(hr, ""); hr.wait_for_timeout(500); shot(hr, "dash")
+    hr.locator(".dash-tiles .stat", has=hr.locator("text=حاضر")).first.click(); check("home: a counter lists its people", "حاضر (" in hr.inner_text("body"), hr.inner_text("body")[:600])
+    hr.set_viewport_size({"width": 390, "height": 844}); open_hr(hr, ""); hr.wait_for_timeout(400); shot(hr, "dash_m")
+    check("home: fits a phone", hr.evaluate("document.documentElement.scrollWidth <= 392"), str(hr.evaluate("document.documentElement.scrollWidth")))
+    emp.set_viewport_size({"width": 390, "height": 844})
+    for t in ["me", "my-services", "my-file"]:
+        open_hr(emp, t); shot(emp, "m_" + t); check(f"phone: {t} fits", emp.evaluate("document.documentElement.scrollWidth <= 392"), str(emp.evaluate("document.documentElement.scrollWidth")))
+    for p_ in (hr, emp): p_.set_viewport_size({"width": 1440, "height": 900})
+    sql("delete from public.hr_requests where status = 'pending'")
 
     # January: the employee's card
     emp.clock.set_fixed_time(datetime.datetime(year + 1, 1, 5, 9, 0)); open_hr(emp, "me")

@@ -12,10 +12,15 @@ import { PaySlip } from './MyPay.jsx';
 import { LoansBox, DocumentsBox, SettlementModal, printPayslip } from '../components/PayExtras.jsx';
 import AssetsBox, { openAssets } from '../components/AssetsBox.jsx';
 import { ExceptionButton } from '../components/DayActions.jsx';
+import InfoBox from '../components/InfoBox.jsx';
+import { ServiceCard } from '../components/ServiceBits.jsx';
+import { ReviewView } from './Reviews.jsx';
+import { TRAINING_STATUS } from './Trainings.jsx';
+import { infoOf, missingOf } from '../lib/info.js';
 import { LettersList } from './Forms.jsx';
 import { AuditList } from './AuditLog.jsx';
 
-export const ADJ_LABELS = { overtime: 'أوفرتايم', commission: 'عمولة', bonus: 'مكافأة', penalty: 'جزاء', deduction: 'خصم' };
+export const ADJ_LABELS = { overtime: 'أوفرتايم', commission: 'عمولة', bonus: 'مكافأة', penalty: 'جزاء', deduction: 'خصم', expense: 'مصروفات راجعاله' };
 
 // إجازة رسمية اتاخدت في يوم تاني (للموظف ده بس)
 function HolidaySwap({ d, emp, ctx, me, reload, onClose }) {
@@ -172,12 +177,27 @@ function LinksCard({ ctx, emp, link }) {
   );
 }
 
-function Detail({ me, ctx, reload, emp }) {
+// طلبات الخدمات والتقييمات والتدريب بتاعته
+function MoreTab({ ctx, emp, reload }) {
+  const mine = (l) => (l || []).filter((x) => x.employee_id === emp.id); const sv = mine(ctx.services); const rv = mine(ctx.reviews); const tr = mine(ctx.trainings);
+  return (
+    <div className="stack" style={{ gap: 12 }}>
+      <div className="between"><h3>السلف والمصروفات والشهادات</h3><a className="btn sm" href="#/hr/services">كل الطلبات</a></div>
+      {!sv.length && <div className="muted">مفيش طلبات.</div>}{sv.map((s) => <ServiceCard key={s.id} s={s} ctx={ctx} reload={reload} />)}
+      <div className="between"><h3>التقييمات</h3><a className="btn sm" href="#/hr/reviews">تقييم الأداء</a></div>
+      {!rv.length && <div className="muted">لسه مااتقيّمش.</div>}{rv.map((r) => <div key={r.id}><ReviewView r={r} />{r.status === 'draft' && <span className="chip c-gray">مسودة</span>}</div>)}
+      <div className="between"><h3>التدريب</h3><a className="btn sm" href="#/hr/training">التدريب</a></div>
+      {!tr.length && <div className="muted">مفيش تدريبات.</div>}{tr.map((t) => <div key={t.id} className="between"><span>{t.title} <span className="muted small">{dayLabel(t.start_on, false)}</span></span><span className={`chip ${TRAINING_STATUS[t.status][1]}`}>{TRAINING_STATUS[t.status][0]}</span></div>)}
+    </div>
+  );
+}
+
+function Detail({ me, ctx, reload, emp, query }) {
   const [links, reloadLinks] = useLinks(true);
   const reloadAll = async () => { await reload(); reloadLinks(); };
   const cur = periodFor(ctx.today, ctx.settings.payroll_start_day).key;
   const [key, setKey] = useState(cur);
-  const [tab, setTab] = useState('att');
+  const [tab, setTab] = useState(query?.get('t') || 'att');
   const [day, setDay] = useState(null);
   const [edit, setEdit] = useState(false);
   const [settle, setSettle] = useState(false);
@@ -201,7 +221,7 @@ function Detail({ me, ctx, reload, emp }) {
         </div>
         <div className="grow2 card">
           <div className="between"><div className="tabs">
-            {[['att', 'الحضور'], ['pay', 'المرتب'], ['loans', `السُلف (${(ctx.loans || []).filter((l) => l.employee_id === emp.id && !l.closed).length})`], ['assets', `العهدة (${openAssets(ctx, emp.id).length})`], ['docs', `الملفات (${(ctx.documents || []).filter((d) => d.employee_id === emp.id).length})`], ['letters', `الخطابات (${(ctx.letters || []).filter((l) => l.employee_id === emp.id).length})`], ['sched', 'المواعيد'], ['ex', `الاستثناءات (${exList.length})`], ['log', 'السجل']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
+            {[['att', 'الحضور'], ['pay', 'المرتب'], ['info', missingOf(ctx, emp).missing.length ? `البيانات (${missingOf(ctx, emp).pct}%)` : 'البيانات'], ['loans', `السُلف (${(ctx.loans || []).filter((l) => l.employee_id === emp.id && !l.closed).length})`], ['assets', `العهدة (${openAssets(ctx, emp.id).length})`], ['docs', `الملفات (${(ctx.documents || []).filter((d) => d.employee_id === emp.id).length})`], ['letters', `الخطابات (${(ctx.letters || []).filter((l) => l.employee_id === emp.id).length})`], ['sched', 'المواعيد'], ['ex', `الاستثناءات (${exList.length})`], ['more', 'الطلبات والتقييم'], ['log', 'السجل']].map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
           </div><PeriodPicker value={key} onChange={setKey} startDay={ctx.settings.payroll_start_day} max={cur} /></div>
           {tab === 'att' && <><div className="muted small">لو مش عاوز تخصم يوم، دوس «استثناء» قدامه. ودوس على اليوم نفسه تضيف بصمة.</div><DaysTable days={per.days} onDay={setDay} action={(d) => <ExceptionButton d={d} emp={emp} ctx={ctx} me={me} reload={reload} />} /></>}
           {tab === 'pay' && <><PaySlip line={per.money} st={per.statutoryLines} al={per.allowanceLines} />
@@ -211,6 +231,8 @@ function Detail({ me, ctx, reload, emp }) {
           {tab === 'letters' && <><LettersList ctx={ctx} emp={emp} reload={reload} me={me} /><a className="btn sm" style={{ alignSelf: 'flex-start' }} href={`#/hr/forms?e=${emp.id}`}>اكتب خطاب أو اطبع نموذج</a></>}
           {tab === 'assets' && <AssetsBox ctx={ctx} emp={emp} reload={reload} />}
           {tab === 'sched' && <><div className="muted small">مواعيده القديمة والمؤقتة. لتغيير مواعيده دوس «تعديل البيانات» واختار من يوم إيه.</div><DatedSchedules ctx={ctx} me={me} reload={reload} emp={emp} /></>}
+          {tab === 'info' && <InfoBox key={infoOf(ctx, emp.id).updated_at || 'new'} ctx={ctx} emp={emp} reload={reload} />}
+          {tab === 'more' && <MoreTab ctx={ctx} emp={emp} reload={reload} />}
           {tab === 'log' && <AuditList ctx={ctx} employeeId={emp.id} limit={50} />}
           {tab === 'ex' && (
             <div className="stack">

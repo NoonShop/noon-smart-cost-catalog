@@ -158,7 +158,7 @@ export default function App() {
   if (isApp()) {
     if (hr === undefined) return <div className="center-page"><Loading /></div>
     const manage = !!hr?.manage
-    const own = /^(me|my-attendance|my-pay|my-tasks|request|app)$/.test(param)
+    const own = /^(me|my-attendance|my-pay|my-tasks|my-services|my-file|request|app)$/.test(param)
     const to = section === 'team' ? 'my-tasks' : section === 'hr' && (manage || own) ? param : manage ? '' : 'me'
     const outside = !['', 'hr', 'team'].includes(section)
     return <Suspense fallback={<div className="center-page"><Loading /></div>}>
@@ -173,7 +173,7 @@ export default function App() {
   // الموظف العادي (من غير شغل على الكتالوج ولا إدارة): واجهة BeCare بصفحته بس
   if (profile.role === 'viewer' && hr === undefined) return <div className="center-page"><Loading /></div>
   if (profile.role === 'viewer' && hr?.employee_id && !hr?.manage) {
-    const self = section === 'hr' && /^(me|my-attendance|my-pay|request|app)(\/|$)/.test(param || 'me')
+    const self = section === 'hr' && /^(me|my-attendance|my-pay|my-services|my-file|request|app)(\/|$)/.test(param || 'me')
     const epage = section === 'team' ? <TeamTasks key={query} tab={param || 'mine'} query={query} profile={profile} />
       : <HrApp param={self ? param || 'me' : 'me'} query={self ? query : ''} profile={profile} />
     return <Suspense fallback={<div className="center-page"><Loading /></div>}><EmployeeShell profile={profile} route={self || section === 'team' ? path : 'hr/me'}>{epage}</EmployeeShell></Suspense>
