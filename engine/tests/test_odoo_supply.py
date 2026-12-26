@@ -46,3 +46,27 @@ def test_read_supply(monkeypatch):
     assert lines[0]["po_name"] == "P0700" and lines[0]["barcode"] == bc and lines[0]["qty_received"] == 10
     assert counts["showroom_barcodes"] == 1 and counts["open_po_lines"] == 1
     assert "صالة العرض: 1 باركود" in osu.render_summary(counts)
+
+
+def test_read_showroom_sales(monkeypatch):
+    monkeypatch.setattr(osu, "SHOWROOM", "SR/صالة العرض")
+    monkeypatch.setitem(DATA, "stock.location", DATA["stock.location"] + [
+        {"id": 50, "name": "Customers", "complete_name": "Partners/Customers", "usage": "customer"}])
+    monkeypatch.setitem(DATA, "stock.move", DATA["stock.move"] + [
+        {"id": 951, "product_id": [100, "Shampoo"], "product_uom_qty": 4, "quantity": 4, "state": "done",
+         "date": "2026-12-01 10:00:00", "location_id": [20, "SR"], "location_dest_id": [50, "Customers"]},     # sold
+        {"id": 952, "product_id": [100, "Shampoo"], "product_uom_qty": 3, "quantity": False, "state": "done",
+         "date": "2026-12-02 10:00:00", "location_id": [20, "SR"], "location_dest_id": [50, "Customers"]},     # sold (demand only)
+        {"id": 953, "product_id": [100, "Shampoo"], "product_uom_qty": 1, "quantity": 1, "state": "done",
+         "date": "2026-12-03 10:00:00", "location_id": [50, "Customers"], "location_dest_id": [20, "SR"]},     # brought back
+        {"id": 954, "product_id": [100, "Shampoo"], "product_uom_qty": 9, "quantity": 9, "state": "done",
+         "date": "2026-10-01 10:00:00", "location_id": [20, "SR"], "location_dest_id": [50, "Customers"]},     # too old
+        {"id": 955, "product_id": [101, "Soap"], "product_uom_qty": 2, "quantity": 2, "state": "cancel",
+         "date": "2026-12-03 10:00:00", "location_id": [20, "SR"], "location_dest_id": [50, "Customers"]},     # not done
+    ])
+    rows, counts = osu.read_showroom_sales(client(), today=TODAY)
+    assert rows == [{"barcode": "6281", "qty": 6.0}], rows          # the transfer to Noon (901) is not a sale
+    assert counts == {"showroom_sales_barcodes": 1, "showroom_sales_moves": 3}
+    text = osu.render_summary({"showroom_barcodes": 1, "showroom_without_barcode": 0, "open_po_lines": 0,
+                               "open_po_without_barcode": 0, **counts})
+    assert "مبيعات صالة العرض (آخر 30 يوم): 1 باركود" in text

@@ -2,7 +2,10 @@
 
   * showroom stock — on-hand quantity in «WH1/مستودع صالة العرض» (and anything under it), per barcode;
   * open purchase orders — order lines not fully received yet (draft / sent / to approve / confirmed),
-    ordered in the last 365 days, per barcode.
+    ordered in the last 365 days, per barcode;
+  * the showroom's sales (owner, 2026-12-26) — done moves from the showroom to a customer location (the point of
+    sale and invoices) in the last 30 days, minus what customers brought back, per barcode. The restock list keeps
+    60 days of them in the showroom.
 
 Both are replaced as a whole on every run (public.apply_odoo_supply). Quantities are Odoo units (pieces);
 the site converts them to Noon packs with the product's quantity. Nothing is written to Odoo.
@@ -24,6 +27,7 @@ from .odoo_noon_transfers import SHOWROOM, _m2o, location_id
 PAGE = 2000
 OPEN_STATES = ["draft", "sent", "to approve", "purchase"]
 PO_DAYS = 365
+SALES_DAYS = 30
 
 
 def _page(client: OdooClient, model: str, domain: list, fields: list[str]) -> list[dict]:
@@ -89,11 +93,49 @@ def read_supply(client: OdooClient, today: dt.date | None = None) -> tuple[list[
     return stock_rows, line_rows, counts
 
 
+def _qty(m: dict) -> float:
+    q = m.get("quantity")
+    return float(q if q not in (None, False) else (m.get("product_uom_qty") or 0))
+
+
+def read_showroom_sales(client: OdooClient, today: dt.date | None = None) -> tuple[list[dict], dict[str, int]]:
+    """Pieces sold to customers from the showroom in the last SALES_DAYS days (returns taken off), per barcode."""
+    today = today or dt.date.today()
+    showroom = location_id(client, SHOWROOM)
+    customers = [int(r["id"]) for r in client.search_read("stock.location", [["usage", "=", "customer"]], ["id"], limit=200)]
+    if not customers:
+        return [], {"showroom_sales_barcodes": 0, "showroom_sales_moves": 0}
+    since = (today - dt.timedelta(days=SALES_DAYS)).strftime("%Y-%m-%d 00:00:00")
+    fields = ["product_id", "product_uom_qty", "quantity", "date"]
+    sold = _page(client, "stock.move", [["location_id", "child_of", showroom], ["location_dest_id", "in", customers],
+                                        ["state", "=", "done"], ["date", ">=", since]], fields)
+    back = _page(client, "stock.move", [["location_id", "in", customers], ["location_dest_id", "child_of", showroom],
+                                        ["state", "=", "done"], ["date", ">=", since]], fields)
+    pids = sorted({p for m in sold + back if (p := _m2o(m.get("product_id"))[0])})
+    names = _barcodes(client, pids)
+    per: dict[str, float] = defaultdict(float)
+    for sign, moves in ((1, sold), (-1, back)):
+        for m in moves:
+            bc = names.get(_m2o(m.get("product_id"))[0], (None, None))[0]
+            if bc:
+                per[bc] += sign * _qty(m)
+    rows = [{"barcode": b, "qty": round(q, 3)} for b, q in per.items() if q > 0]
+    return rows, {"showroom_sales_barcodes": len(rows), "showroom_sales_moves": len(sold) + len(back)}
+
+
 def sync_supply(client: OdooClient, store) -> dict[str, Any]:
     stock_rows, line_rows, counts = read_supply(client)
     store.call("select public.apply_odoo_supply(%s::jsonb, %s::jsonb)",
                json.dumps(stock_rows, ensure_ascii=False), json.dumps(line_rows, ensure_ascii=False, default=str))
     store.conn.commit()
+    try:   # the showroom's sales never stop the stock / orders above
+        sales_rows, sales_counts = read_showroom_sales(client)
+        store.call("select public.apply_odoo_showroom_sales(%s::jsonb, %s)", json.dumps(sales_rows, ensure_ascii=False), SALES_DAYS)
+        store.conn.commit()
+        counts.update(sales_counts)
+    except Exception as exc:  # noqa: BLE001 — reported in the summary, the run still succeeds
+        store.conn.rollback()
+        counts["showroom_sales_error"] = f"{type(exc).__name__}: {str(exc).splitlines()[0][:200] if str(exc) else ''}"
     return counts
 
 
@@ -101,7 +143,10 @@ def render_summary(c: dict[str, Any]) -> str:
     return ("# رصيد صالة العرض وطلبات الشراء المفتوحة (Odoo، قراءة بس)\n\n"
             f"- ✅ صالة العرض: {c['showroom_barcodes']} باركود عليه رصيد"
             f" (من غير باركود: {c['showroom_without_barcode']})\n"
-            f"- ✅ طلبات شراء مفتوحة: {c['open_po_lines']} سطر (من غير باركود: {c['open_po_without_barcode']})\n")
+            f"- ✅ طلبات شراء مفتوحة: {c['open_po_lines']} سطر (من غير باركود: {c['open_po_without_barcode']})\n"
+            + (f"- ✅ مبيعات صالة العرض (آخر {SALES_DAYS} يوم): {c['showroom_sales_barcodes']} باركود من {c['showroom_sales_moves']} حركة\n"
+               if 'showroom_sales_barcodes' in c else '')
+            + (f"- ⚠️ مبيعات صالة العرض ماتقرتش: {c['showroom_sales_error']}\n" if c.get('showroom_sales_error') else ''))
 
 
 def main() -> int:

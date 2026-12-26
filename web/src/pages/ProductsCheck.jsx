@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { isLosing } from '../lib/pricing.js'
 import PasteBox from '../lib/PasteBox.jsx'
-import { productsCheck, productsCheckAll } from '@api'
+import { productsCheck, productsCheckAll, restockList } from '@api'
 import { scrollBack } from '../lib/scrollBack.js'
 import { ErrorBox, Loading, go } from '../ui.jsx'
 import { readTable } from '../lib/importer.js'
@@ -72,6 +72,33 @@ function guessColumn({ headers, rows }) {
 }
 
 // the verdict and its reason show; the rest opens on a click (the table stays one or two lines a product)
+// the same numbers as «قرارات المخزون ← التوريد» (0125) for what ran out or runs out soon
+function useRestockBySku(res) {
+  const want = (res?.items || []).some((it) => it.checks.some((x) => x.k === 'stock_low' || x.k === 'out_of_stock' || x.k === 'no_stock'))
+    || (res?.items || []).some((it) => it.stock === 0)
+  const [map, setMap] = useState(null)
+  useEffect(() => {
+    if (!want || map) return undefined
+    let alive = true
+    restockList(true).then((rows) => alive && setMap(new Map((rows || []).map((x) => [String(x.sku).toUpperCase(), x])))).catch(() => {})
+    return () => { alive = false }
+  }, [want, map])
+  return map
+}
+const restockOf = (map, it) => {
+  const x = map && it.sku ? map.get(String(it.sku).toUpperCase()) : null
+  return x && ['out', 'soon'].includes(x.status) ? x : null
+}
+function RestockHint({ r }) {
+  if (!r || !(r.buy_qty > 0 || r.transfer_qty > 0)) return null
+  return (
+    <div className="pc-since pc-restock" title="نفس حساب «قرارات المخزون ← التوريد»: يكفي 60 يوم بالقطعة">
+      {r.transfer_qty > 0 && <>حوّل {r.transfer_qty} من المعرض<br /></>}
+      {r.buy_qty > 0 && <b>اطلب {r.buy_qty} قطعة</b>}
+    </div>
+  )
+}
+
 function CheckList({ checks }) {
   const head = checks.slice(0, 2); const rest = checks.slice(2)
   return (
@@ -158,6 +185,7 @@ export default function ProductsCheck() {
   const keyOf = (it) => `${it.code}|${it.product_id}`
   const skus = useMemo(() => [...new Set((res?.items || []).map((it) => it.sku))], [res])
   const range = useSalesForPeriod(skus, period)
+  const restock = useRestockBySku(res)
   const chosen = rows.filter((it) => picked.has(keyOf(it)))
   const toggle = (k) => setPicked((s) => { const x = new Set(s); x.has(k) ? x.delete(k) : x.add(k); return x })
   const allOn = rows.length > 0 && rows.every((it) => picked.has(keyOf(it)))
@@ -184,6 +212,7 @@ export default function ProductsCheck() {
         ['من ساعة ما المخزون وصل', (r) => n(r.sold_since_arrival)], ['وصل من (يوم)', (r) => n(r.arrived_days)],
         ['مخزون نون', (r) => n(r.stock)], ['يكفي (يوم)', (r) => n(r.cover_days)], ['Buy Box %', (r) => n(r.buy_box_pct)],
         ['السعر المقترح', (r) => n(r.new_price)], ['الهامش المقترح %', (r) => n(r.new_margin)], ['عدد القطع', (r) => n(r.quantity)],
+        ['يتحوّل من صالة العرض (قطعة)', (r) => n(restockOf(restock, r)?.transfer_qty)], ['اطلب من المورد (قطعة)', (r) => n(restockOf(restock, r)?.buy_qty)],
       ],
       rows: [...rows, ...(filter ? [] : res.not_found.map((c) => ({ code: c, level: 'bad', checks: [{ level: 'bad', text: 'مش موجود في الكتالوج' }] })))],
       filters: filter ? [['الفلتر', LEVEL[filter] || DEC[filter.replace('d:', '')] || PROBLEMS.find(([k]) => k === filter)?.[1]]] : [],
@@ -319,7 +348,8 @@ export default function ProductsCheck() {
                         {isDefault(period) && it.units_prev_30 != null && <small> من {it.units_prev_30}</small>}
                         {it.arrived_days != null && it.arrived_days < (res.rules?.new_days ?? 14) && <div className="pc-since">{it.sold_since_arrival} من ساعة ما وصل</div>}
                       </td>
-                      <td className="pc-num">{it.stock ?? '—'}{it.cover_days != null && <div className="pc-since">يكفي {it.cover_days > 365 ? '+365' : it.cover_days} يوم</div>}</td>
+                      <td className="pc-num">{it.stock ?? '—'}{it.cover_days != null && <div className="pc-since">يكفي {it.cover_days > 365 ? '+365' : it.cover_days} يوم</div>}
+                        <RestockHint r={restockOf(restock, it)} /></td>
                       <td className="pc-acts">
                         {it.sug.price ? <button type="button" className="btn btn-sm pc-try" onClick={() => tryPrice(it)} title="يفتح المنتج والسعر المقترح في «جرّب»">جرّب السعر</button> : null}
                         <button type="button" className="btn btn-sm" onClick={() => sendOne(it)}>مهمة</button>

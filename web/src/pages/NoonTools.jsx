@@ -226,19 +226,21 @@ const rowLink = (sku) => ({
 const sum = (rows, f) => rows.reduce((a, r) => a + (Number(f(r)) || 0), 0)
 // numbers with a minus sign or a range keep their left-to-right order inside Arabic text
 const ltr = (v) => <bdi dir="ltr">{v}</bdi>
-const range = (a, b) => (a === b ? count(b) : <bdi dir="ltr" className="range">{`${count(a)}–${count(b)}`}</bdi>)
 
 // ---------------------------------------------------------------- 1. restock
-const RATE_BASIS = {
-  instock_90: 'مبيعات آخر 90 يوم على الأيام اللي كان فيها مخزون',
-  recent: 'متوسط آخر 30 وآخر 90 يوم',
-  year: 'آخر 90 يوم أو آخر سنة (الأكبر) — المخزون خلص فالمبيعات الأخيرة أقل من الحقيقة',
-  two_years: 'متوسط آخر سنتين',
+// The owner's rule (0125): the speed comes from the latest 30-day blocks the product was in stock every day;
+// everything in pieces; the showroom keeps 60 days of its own sales and gives only what is above that.
+const STEP_LABEL = {
+  1: 'آخر 30 يوم (كان موجود كل يوم) × 60',
+  2: 'شهرين ورا بعض كان موجود فيهم × 60',
+  3: '3 شهور ورا بعض في آخر 6 شهور × 60',
+  4: '3 شهور ورا بعض أقدم من 6 شهور × 30',
 }
-const RESTOCK_FILTERS = [
-  ['all', 'الكل'], ['out', 'خلص مخزونها'], ['soon', 'هتخلص قبل ما التوريد يوصل'],
-  ['transfer', 'تتحوّل من صالة العرض'], ['buy', 'محتاجة شراء'], ['po', 'عليها طلب شراء مفتوح'],
+const restockFilters = (low) => [
+  ['all', 'الكل'], ['out', 'خلص مخزونها'], ['soon', `هتخلص خلال ${low ?? '…'} يوم`],
+  ['transfer', 'تتحوّل من صالة العرض'], ['buy', 'محتاجة شراء'], ['po', 'عليها طلب شراء مفتوح'], ['no_data', 'مفيش بيانات كفاية'],
 ]
+const dm = (v) => (v ? `${v.slice(8, 10)}/${v.slice(5, 7)}` : '')
 
 function Restock({ profile, settings }) {
   const [all, setAll] = useState(false)
@@ -250,6 +252,8 @@ function Restock({ profile, settings }) {
   const ex = useExport()
   const [picked, setPicked] = useState(new Set())
   const canSend = can(profile, 'team_send')
+  const st = settings.data?.restock
+  const FILTERS = restockFilters(st?.low_days)
 
   const rows = useMemo(() => {
     let r = list.data || []
@@ -257,15 +261,15 @@ function Restock({ profile, settings }) {
     if (filter === 'soon') r = r.filter((x) => x.status === 'soon')
     if (filter === 'transfer') r = r.filter((x) => x.transfer_qty > 0)
     if (filter === 'buy') r = r.filter((x) => x.buy_qty > 0)
-    if (filter === 'po') r = r.filter((x) => x.po_packs > 0)
+    if (filter === 'po') r = r.filter((x) => x.po_qty > 0)
+    if (filter === 'no_data') r = r.filter((x) => x.status === 'no_data')
     const s = q.trim().toLowerCase()
     if (s) r = r.filter((x) => matches(s, codes, x.sku, x.product_name, x.barcode))
-    const key = { value: (x) => -(Number(x.need_value) || 0), cover: (x) => Number(x.cover_days ?? 0), rate: (x) => -Number(x.daily_rate) }[sort]
+    const key = { value: (x) => -(Number(x.need_value) || 0), cover: (x) => Number(x.cover_days ?? 0), rate: (x) => -Number(x.daily_rate || 0) }[sort]
     return [...r].sort((a, b) => key(a) - key(b))
   }, [list.data, filter, q, sort, codes])
 
-  const need = (list.data || []).filter((x) => x.status !== 'ok' && x.need_max > 0)
-  const st = settings.data?.restock
+  const need = (list.data || []).filter((x) => ['out', 'soon'].includes(x.status) && (x.transfer_qty > 0 || x.buy_qty > 0))
   const pick = (id) => { const s = new Set(picked); if (s.has(id)) s.delete(id); else s.add(id); setPicked(s) }
   const shown = rows.filter((x) => x.transfer_qty > 0 || x.buy_qty > 0)
   const allShown = shown.length > 0 && shown.every((x) => picked.has(x.product_id))
@@ -274,24 +278,27 @@ function Restock({ profile, settings }) {
   function sendToStorage() {
     const chosen = (list.data || []).filter((x) => picked.has(x.product_id) && (x.transfer_qty > 0 || x.buy_qty > 0))
     team.open(chosen.map((x) => ({ product_id: x.product_id, sku: x.sku, target: { qty: String((x.transfer_qty || 0) + (x.buy_qty || 0)) },
-      reason: [x.transfer_qty ? `يتحوّل ${x.transfer_qty} من صالة العرض` : '', x.buy_qty ? `يتشتري ${x.buy_qty}` : ''].filter(Boolean).join(' + ') })), 'restock')
+      reason: [x.transfer_qty ? `يتحوّل ${x.transfer_qty} قطعة من صالة العرض` : '', x.buy_qty ? `يتشتري ${x.buy_qty} قطعة` : ''].filter(Boolean).join(' + ') })), 'restock')
   }
 
   function exportAs(format) {
     ex.run(format, {
       fileName: 'noon-restock', title: 'قايمة التوريد لنون', rows,
-      filters: [['الفلتر', RESTOCK_FILTERS.find(([k]) => k === filter)[1]], ['بحث', q || '—'],
-        ['مدة التوريد + حجز الموعد', st ? `${st.lead_days} + ${st.booking_days} يوم` : '—'],
-        ['التغطية', st ? `${st.cover_min}–${st.cover_max} يوم` : '—'], ['عدد المنتجات', rows.length]],
+      filters: [['الفلتر', FILTERS.find(([k]) => k === filter)[1]], ['بحث', q || '—'],
+        ['المطلوب', 'يكفي 60 يوم (30 لو السرعة من فترة أقدم من 6 شهور)'], ['صالة العرض', 'بنسيبلها اللي يكفيها 60 يوم'],
+        ['البضاعة توصل مخزون نون خلال', st ? `${st.booking_days} يوم` : '—'], ['عدد المنتجات', rows.length]],
       columns: [
         ['SKU', (x) => t(x.sku)], ['المنتج', (x) => t(x.product_name)], ['الباركود', (x) => t(x.barcode)],
-        ['الحالة', (x) => t(STATUS_LABEL[x.status])], ['مخزون نون', (x) => n(x.stock)], ['في الطريق لنون', (x) => n(x.in_transit)],
-        ['بيبيع في اليوم', (x) => n(x.daily_rate)], ['يكفي (يوم)', (x) => n(x.cover_days)], ['مبيعات 90 يوم', (x) => n(x.units_90)],
-        ['مبيعات سنتين', (x) => n(x.units_730)], ['أقل كمية', (x) => n(x.need_min)], ['أكبر كمية', (x) => n(x.need_max)],
-        ['رصيد صالة العرض (عبوة)', (x) => n(x.showroom_packs)], ['طلب شراء مفتوح (عبوة)', (x) => n(x.po_packs)],
-        ['طلبات الشراء', (x) => t(x.po_names)], ['ميعاد الاستلام', (x) => d(x.po_next_date)],
-        ['يتحوّل من صالة العرض', (x) => n(x.transfer_qty)], ['يتشتري', (x) => n(x.buy_qty)],
-        ['التكلفة', (x) => n(x.final_cost)], ['قيمة الكمية', (x) => n(x.need_value)], ['قيمة الشراء', (x) => n(x.buy_value)],
+        ['قطع في الكود', (x) => n(x.quantity)], ['الحالة', (x) => t(STATUS_LABEL[x.status])],
+        ['مخزون نون (قطعة)', (x) => n(x.stock)], ['في الطريق لنون (قطعة)', (x) => n(x.in_transit)],
+        ['بيبيع في اليوم (قطعة)', (x) => n(x.daily_rate)], ['السرعة محسوبة من', (x) => t(x.rate_step ? `${STEP_LABEL[x.rate_step]} — ${x.rate_from} إلى ${x.rate_to}` : 'مفيش بيانات كفاية')],
+        ['يكفي (يوم)', (x) => n(x.cover_days)], ['المطلوب لنون (قطعة)', (x) => n(x.need_qty)], ['ناقص نون (قطعة)', (x) => n(x.noon_short)],
+        ['رصيد صالة العرض (قطعة)', (x) => n(x.showroom_qty)], ['صالة العرض محتاجة 60 يوم', (x) => n(x.showroom_need)],
+        ['زيادة صالة العرض', (x) => n(x.showroom_spare)], ['ناقص صالة العرض (على الشراء)', (x) => n(x.showroom_short)],
+        ['طلب شراء مفتوح (قطعة)', (x) => n(x.po_qty)], ['طلبات الشراء', (x) => t(x.po_names)], ['ميعاد الاستلام', (x) => d(x.po_next_date)],
+        ['يتحوّل من صالة العرض (قطعة)', (x) => n(x.transfer_qty)], ['اطلب من المورد (قطعة)', (x) => n(x.buy_qty)],
+        ['منها لنون (كود)', (x) => n(x.buy_codes)],
+        ['التكلفة (للكود)', (x) => n(x.final_cost)], ['قيمة الكمية', (x) => n(x.need_value)], ['قيمة الشراء', (x) => n(x.buy_value)],
       ],
     })
   }
@@ -300,11 +307,11 @@ function Restock({ profile, settings }) {
     <>
       {team.element}
       <SettingsEditor group="restock" settings={settings} profile={profile}
-        fields={[['lead_days', 'مدة التوريد (يوم)'], ['booking_days', 'انتظار موعد التخزين (يوم)'], ['cover_min', 'أقل تغطية (يوم)'],
-          ['cover_max', 'أكبر تغطية (يوم)'], ['transit_days', 'التحويل يوصل نون خلال (يوم)']]}>
-        {(c) => <>المنتجات اللي باعت في آخر سنتين ومخزونها على نون خلص أو هيخلص قبل ما توريد جديد يوصل
-          (<b>{c.lead_days ?? '…'} يوم توريد + {c.booking_days ?? '…'} يوم انتظار موعد التخزين</b>).
-          الكمية تكفي <b>{c.cover_min ?? '…'}–{c.cover_max ?? '…'} يوم</b> بعد ما توصل.</>}
+        fields={[['booking_days', 'البضاعة توصل مخزون نون خلال (يوم)']]}>
+        {(c) => <>المنتجات اللي خلصت على نون أو مخزونها يكفي <b>{c.low_days ?? '…'} يوم</b> أو أقل (من «قواعد فحص المنتجات»).
+          الكمية بالقطعة و<b>تكفي 60 يوم</b>، بسرعة البيع من آخر فترة كان المنتج موجود فيها كل يوم، وصالة العرض بيفضلها اللي يكفيها 60 يوم.
+          اللي اتحوّل لنون في آخر <b>{c.booking_days ?? '…'} يوم</b> بيتحسب إنه لسه في الطريق.
+          {!c.showroom_read_at && <span className="warn-text"> مبيعات صالة العرض لسه ماتقرتش من Odoo، فاحتياجها محسوب صفر لحد أول قراية.</span>}</>}
       </SettingsEditor>
 
       {list.error && <ErrorBox error={list.error} onRetry={list.reload} />}
@@ -314,10 +321,11 @@ function Restock({ profile, settings }) {
           <div className="stats">
             <Stat label="منتج محتاج توريد" value={count(need.length)} tone="warn" onClick={() => setFilter('all')} />
             <Stat label="خلص مخزونها على نون" value={count(need.filter((x) => x.status === 'out').length)} tone="bad" onClick={() => setFilter('out')} />
-            <Stat label="الكمية المطلوبة (قطعة)" value={range(sum(need, (x) => x.need_min), sum(need, (x) => x.need_max))} />
+            <Stat label="الكمية المطلوبة (قطعة)" value={count(sum(need, (x) => x.transfer_qty + x.buy_qty))} />
             <Stat label="قيمتها بالتكلفة" value={money(Math.round(sum(need, (x) => x.need_value)))} />
-            <Stat label="تتحوّل من صالة العرض" value={count(sum(need, (x) => x.transfer_qty))} tone="ok" onClick={() => setFilter('transfer')} />
-            <Stat label={`محتاج شراء — ${money(Math.round(sum(need, (x) => x.buy_value)))}`} value={count(sum(need, (x) => x.buy_qty))} onClick={() => setFilter('buy')} />
+            <Stat label="تتحوّل من صالة العرض (قطعة)" value={count(sum(need, (x) => x.transfer_qty))} tone="ok" onClick={() => setFilter('transfer')} />
+            <Stat label={`اطلب من المورد (قطعة) — ${money(Math.round(sum(need, (x) => x.buy_value)))}`} value={count(sum(need, (x) => x.buy_qty))} onClick={() => setFilter('buy')} />
+            <Stat label="مفيش بيانات كفاية" value={count((list.data || []).filter((x) => x.status === 'no_data').length)} onClick={() => setFilter('no_data')} />
           </div>
 
           <div className="toolbar">
@@ -333,7 +341,7 @@ function Restock({ profile, settings }) {
               title="المنتجات اللي علّمت عليها تبقى بنود في «التوريد والتخزين»">ابعت للتخزين{picked.size ? ` (${picked.size})` : ''}</button>}
           </div>
           <div className="chips">
-            {RESTOCK_FILTERS.map(([k, label]) => (
+            {FILTERS.map(([k, label]) => (
               <button key={k} className={filter === k ? 'chip active' : 'chip'} onClick={() => setFilter(k)}>{label}</button>
             ))}
           </div>
@@ -345,8 +353,8 @@ function Restock({ profile, settings }) {
                   <tr>
                     {canSend && <th><input type="checkbox" checked={allShown} aria-label="علّم الكل"
                       onChange={() => setPicked(allShown ? new Set() : new Set(shown.map((x) => x.product_id)))} /></th>}
-                    <th>SKU</th><th>المنتج</th><th>الحالة</th><th>مخزون نون</th><th>بيبيع في اليوم</th><th>مبيعات 90 يوم</th>
-                    <th>الكمية المقترحة</th><th>صالة العرض</th><th>طلب شراء مفتوح</th><th>يتحوّل</th><th>يتشتري</th><th>القيمة</th>
+                    <th>SKU</th><th>المنتج</th><th>الحالة</th><th>مخزون نون</th><th>بيبيع في اليوم</th>
+                    <th>المطلوب لنون</th><th>صالة العرض</th><th>طلب شراء مفتوح</th><th>يتحوّل</th><th>اطلب من المورد</th><th>القيمة</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -358,17 +366,24 @@ function Restock({ profile, settings }) {
                       <td className="mono" dir="ltr">{x.sku}</td>
                       <td className="name-cell">{x.product_name || '—'}
                         {x.live === false && <div><span className="badge badge-bad">مش Live</span></div>}
-                        {x.quantity > 1 && <div className="small muted">عبوة {x.quantity} قطع</div>}</td>
+                        {x.quantity > 1 && <div className="small muted">الكود فيه {x.quantity} قطع</div>}</td>
                       <td><StatusChip x={x} /></td>
                       <td className={`num ${x.stock === 0 ? 'bad-text' : ''}`}>{count(x.stock)}
                         {x.in_transit > 0 && <div className="small muted" title="اتحوّل لنون في الأيام الأخيرة ولسه ممكن مايكونش ظهر في مخزونهم">+{count(x.in_transit)} في الطريق</div>}</td>
-                      <td className="num" title={RATE_BASIS[x.rate_basis] || ''}>{plain(x.daily_rate)}{x.rate_basis === 'year' && <span className="muted"> *</span>}</td>
-                      <td className="num">{count(x.units_90)}</td>
-                      <td className="num strong">{range(x.need_min, x.need_max)}</td>
-                      <td className="num">{count(x.showroom_packs)}{x.shared_barcode && <div className="small muted" title="الباركود ده عليه أكتر من SKU — نفس الرصيد ليهم كلهم">مشترك</div>}</td>
-                      <td className="num">{x.po_packs ? <>{count(x.po_packs)}<div className="small muted">{x.po_names}{x.po_next_date ? ` — ${day(x.po_next_date)}` : ''}</div></> : '—'}</td>
+                      <td className="num">{x.daily_rate === null ? '—' : plain(x.daily_rate)}
+                        {x.rate_step && <div className="small muted" title={`${STEP_LABEL[x.rate_step]} — باع ${x.rate_units} مرة`}>
+                          من {dm(x.rate_from)} لـ {dm(x.rate_to)}{x.rate_step === 4 ? ' · × 30' : ''}</div>}</td>
+                      <td className="num strong">{x.need_qty === null ? '—' : count(x.need_qty)}
+                        {x.noon_short !== x.need_qty && x.need_qty !== null && <div className="small muted">ناقص {count(x.noon_short)}</div>}</td>
+                      <td className="num">{count(x.showroom_qty)}
+                        <div className="small muted" title="مبيعات صالة العرض في نقطة البيع آخر 30 يوم × 60 يوم">محتاجة {count(x.showroom_need)}</div>
+                        {x.showroom_short > 0 && <div className="small bad-text">ناقصها {count(x.showroom_short)}</div>}
+                        {x.shared_barcode && <div className="small muted" title="الباركود ده عليه أكتر من SKU — نفس الرصيد ليهم كلهم">مشترك</div>}</td>
+                      <td className="num">{x.po_qty ? <>{count(x.po_qty)}<div className="small muted">{x.po_names}{x.po_next_date ? ` — ${day(x.po_next_date)}` : ''}</div></> : '—'}</td>
                       <td className="num ok-text">{x.transfer_qty ? count(x.transfer_qty) : '—'}</td>
-                      <td className="num">{x.buy_qty ? <b>{count(x.buy_qty)}</b> : '—'}</td>
+                      <td className="num">{x.buy_qty ? <><b>{count(x.buy_qty)}</b>
+                        {x.quantity > 1 && x.buy_codes > 0 && <div className="small muted">{count(x.buy_codes)} كود</div>}
+                        {x.showroom_short > 0 && <div className="small muted">منها {count(x.showroom_short)} للمعرض</div>}</> : '—'}</td>
                       <td className="num">{x.need_value === null ? <span className="muted small">بدون تكلفة</span> : plain(x.need_value)}</td>
                     </tr>
                   ))}
@@ -377,9 +392,8 @@ function Restock({ profile, settings }) {
             </div>
           )}
           <p className="muted small">
-            الكمية = بيبيع في اليوم × (مدة التوريد + انتظار الموعد + التغطية) − مخزون نون − اللي في الطريق.
-            صالة العرض وطلبات الشراء من Odoo، متحوّلين لعبوات المنتج. «يتشتري» = الكمية − صالة العرض − طلب الشراء المفتوح.
-            * المخزون خلص فترة، فالمعدل محسوب من آخر سنة.
+            كله بالقطعة. السرعة = المبيعات (مرات × قطع الكود) ÷ أيام الفترة، من آخر 30 يوم كان المنتج موجود فيها كل يوم؛ لو لأ شهرين ورا بعض، لو لأ 3 شهور ورا بعض في آخر 6 شهور (× 60)، ولو لأ 3 شهور أقدم (× 30).
+            المطلوب لنون − مخزون نون − اللي في الطريق = الناقص. بيتغطى من زيادة صالة العرض (بعد ما نسيبلها 60 يوم من مبيعاتها في Odoo)، وبعدين من طلبات الشراء المفتوحة، والباقي + ناقص صالة العرض = «اطلب من المورد».
           </p>
         </>
       )}
@@ -387,11 +401,12 @@ function Restock({ profile, settings }) {
   )
 }
 
-const STATUS_LABEL = { out: 'خلص', soon: 'هيخلص قريب', ok: 'كافي', no_rate: 'مابيبيعش' }
+const STATUS_LABEL = { out: 'خلص', soon: 'هيخلص قريب', ok: 'كافي', no_rate: 'مابيبيعش', no_data: 'مفيش بيانات كفاية' }
 function StatusChip({ x }) {
   if (x.status === 'out') return <span className="badge badge-bad">خلص</span>
   if (x.status === 'soon') return <span className="badge badge-warn">يكفي {Math.round(Number(x.cover_days))} يوم</span>
   if (x.status === 'ok') return <span className="badge badge-ok">يكفي {Math.round(Number(x.cover_days))} يوم</span>
+  if (x.status === 'no_data') return <span className="badge badge-muted" title="مالقيناش 30 يوم ورا بعض كان المنتج موجود فيهم على نون">مفيش بيانات كفاية</span>
   return <span className="badge badge-muted">مابيبيعش</span>
 }
 

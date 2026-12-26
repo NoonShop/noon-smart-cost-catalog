@@ -623,20 +623,23 @@ with sync_playwright() as pw:
     pe.goto(URL + "#/noon-tools/restock"); pe.wait_for_selector("table tbody tr")
     assert pe.locator(".tool-settings button:has-text('تعديل')").count() == 0, "editor can't change restock settings"
     # Noon team tools (admin): four tabs, filters, settings, export
-    p.goto(URL + "#/noon-tools/restock"); p.wait_for_selector("table tbody tr"); wait_text(p, ".tool-settings", "14 يوم توريد")
+    p.goto(URL + "#/noon-tools/restock"); p.wait_for_selector("table tbody tr"); wait_text(p, ".tool-settings", "تكفي 60 يوم")
     total = p.locator("table tbody tr").count()
     p.click(".chips button:has-text('خلص مخزونها')"); p.wait_for_timeout(200)
     assert 0 < p.locator("table tbody tr").count() < total, "restock filter"
     assert all("خلص" in t for t in p.locator("table tbody tr td:nth-child(4)").all_inner_texts()), "only out of stock"
+    p.click(".chips button:has-text('مفيش بيانات كفاية')"); p.wait_for_timeout(200)
+    assert all("مفيش بيانات" in t for t in p.locator("table tbody tr td:nth-child(4)").all_inner_texts()), "no clean stretch"
     p.click(".chips button:has-text('الكل')")
-    first_need = p.inner_text("table tbody tr >> nth=0 >> td >> nth=7")
+    assert "من " in p.inner_text("table tbody tr >> nth=0 >> td >> nth=5") or "—" in p.inner_text("table tbody tr >> nth=0 >> td >> nth=5"), "the speed says its window"
+    assert p.locator(".chips button:has-text('هتخلص خلال 30 يوم')").count() == 1, "the check's «قرب يخلص» days"
     p.click(".tool-settings button:has-text('تعديل')")
-    p.fill(".tool-settings-form label:has-text('أكبر تغطية') input", "90"); p.click(".tool-settings-form button.btn-primary")
-    wait_text(p, ".tool-settings", "30–90 يوم")
-    p.wait_for_function(f"document.querySelector('table tbody tr td:nth-child(8)').innerText !== {first_need!r}")
+    assert p.locator(".tool-settings-form input").count() == 1, "one setting left"
+    p.fill(".tool-settings-form label:has-text('توصل مخزون نون') input", "12"); p.click(".tool-settings-form button.btn-primary")
+    wait_text(p, ".tool-settings", "آخر 12 يوم")
     p.click(".tool-settings button:has-text('تعديل')")
-    p.fill(".tool-settings-form label:has-text('أقل تغطية') input", "100"); p.click(".tool-settings-form button.btn-primary")
-    wait_text(p, ".tool-settings-form", "أقل تغطية لازم تكون أصغر")
+    p.fill(".tool-settings-form label:has-text('توصل مخزون نون') input", "100"); p.click(".tool-settings-form button.btn-primary")
+    wait_text(p, ".tool-settings-form", "لازم تكون بين")
     p.click(".tool-settings-form button:has-text('إلغاء')")
     with p.expect_download() as dl:
         p.click(".export-btns button:has-text('CSV')")

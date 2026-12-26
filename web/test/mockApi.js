@@ -105,45 +105,62 @@ export const statusCounts = () => {
 export const recentCostRuns = () => delay([...productRuns.map((r) => ({ ...r, counts: { cost_updated: 1, review: 0 } })), ...costRuns].slice(0, 5))
 
 // Noon team tools: restock / stock value / shortage / ads (built from the mock products)
-let toolSettings = { restock: { lead_days: 14, booking_days: 7, cover_min: 30, cover_max: 45, transit_days: 14 },
+let toolSettings = { restock: { booking_days: 7, low_days: 30, showroom_days: 30, showroom_read_at: '2026-12-26T03:00:00Z', sales_until: '2026-12-24' },
   shortage: { window_days: 90, transit_days: 14, min_gap: 2 } }
 export const noonToolSettings = () => delay(toolSettings)
 export const setNoonToolSettings = (key, value) => {
   if (role !== 'admin') return fail('الإعدادات دي للمدير بس')
-  const next = { ...toolSettings[key], ...value }
-  if (key === 'restock' && Number(next.cover_min) > Number(next.cover_max)) return fail('أقل تغطية لازم تكون أصغر من أكبر تغطية')
-  toolSettings = { ...toolSettings, [key]: next }
+  const allowed = { restock: ['booking_days'], shortage: ['window_days', 'transit_days', 'min_gap'] }[key] || []
+  for (const k of Object.keys(value)) if (!allowed.includes(k)) return fail('خانة غير معروفة: ' + k)
+  if (key === 'restock' && (Number(value.booking_days) < 0 || Number(value.booking_days) > 90)) return fail('قيمة booking_days لازم تكون بين 0 و 90')
+  toolSettings = { ...toolSettings, [key]: { ...toolSettings[key], ...value } }
   return delay(toolSettings)
 }
 const seeded = (i, k) => ((i * 9301 + k * 49297) % 233280) / 233280
+// mirrors 0125: speed from the latest 30-day blocks in stock (pieces), × 60 (× 30 for step 4); the showroom keeps 60 days
 export const restockList = (all = false) => {
-  const r = toolSettings.restock
-  const lead = r.lead_days + r.booking_days
+  const low = toolSettings.restock.low_days
   const rows = products.map((p, i) => {
-    const rate = Math.round((0.2 + seeded(i, 1) * 4) * 1000) / 1000
-    const stock = i % 4 === 0 ? 0 : Math.floor(seeded(i, 2) * rate * 40)
+    const q = Math.max(p.quantity || 1, 1)
+    const step = i % 11 === 10 ? null : [1, 1, 2, 3, 4][i % 5]
+    const mult = step === 4 ? 30 : 60
+    const rate = step === null ? null : Math.round((0.2 + seeded(i, 1) * 4) * q * 1000) / 1000
+    const stock = i % 4 === 0 ? 0 : Math.floor(seeded(i, 2) * (rate || 1) * 40)
     const transit = i % 7 === 0 ? 5 : 0
-    const nmin = Math.max(Math.ceil(rate * (lead + r.cover_min) - stock - transit), 0)
-    const nmax = Math.max(Math.ceil(rate * (lead + r.cover_max) - stock - transit), 0)
-    const showroom = Math.floor(seeded(i, 3) * 60)
+    const need = rate === null ? null : Math.ceil(rate * mult)
+    const rem = Math.max((need || 0) - stock - transit, 0)
+    const show = Math.floor(seeded(i, 3) * 60)
+    const showRate = Math.round(seeded(i, 5) * 1.2 * 1000) / 1000
+    const showNeed = Math.ceil(showRate * 60)
+    const spare = Math.max(show - showNeed, 0)
+    const short = Math.max(showNeed - show, 0)
     const po = i % 5 === 0 ? 30 : 0
+    const transfer = Math.min(rem, spare)
+    const poUsed = Math.min(rem - transfer, po)
+    const buyNoon = rem - transfer - poUsed
+    const shortBuy = Math.max(short - Math.max(po - (rem - transfer), 0), 0)
     const cost = p.final_cost ?? (i % 6 === 0 ? null : 12 + (i % 9) * 4)
-    const status = stock <= 0 ? 'out' : stock / rate < lead ? 'soon' : 'ok'
-    const buy = Math.max(nmax - showroom - po, 0)
+    const status = rate === null ? 'no_data' : stock <= 0 ? 'out' : stock / rate <= low ? 'soon' : 'ok'
+    const days = step === 1 ? 30 : step === 2 ? 60 : 90
+    const until = new Date(Date.UTC(2026, 11, 24 - (step === 3 ? 30 : step === 4 ? 180 : 0)))
+    const from = new Date(until.getTime() - (days - 1) * 864e5)
     return {
       product_id: p.id, sku: p.sku, product_name: p.product_name, barcode: p.barcode, category: p.category, live: i % 9 !== 0,
-      quantity: p.quantity, final_cost: cost, noon_price: p.noon_price, stock, in_transit: transit,
-      units_30: Math.round(rate * 30), units_90: Math.round(rate * 90), units_730: Math.round(rate * 500),
-      last_order_at: now(), daily_rate: rate, rate_basis: i % 3 ? 'recent' : 'year', cover_days: stock ? Math.round(stock / rate * 10) / 10 : 0,
-      status, need_min: nmin, need_max: nmax, showroom_packs: showroom, shared_barcode: i === 1,
-      po_packs: po, po_next_date: po ? '2026-12-20T10:00:00Z' : null, po_names: po ? 'P0' + (700 + i) : null,
-      transfer_qty: Math.min(nmax, showroom), buy_qty: buy,
-      need_value: cost === null ? null : Math.round(nmax * cost * 100) / 100,
-      buy_value: cost === null ? null : Math.round(buy * cost * 100) / 100,
+      quantity: q, final_cost: cost, noon_price: p.noon_price, stock, in_transit: transit,
+      units_30: Math.round((rate || 0) / q * 30), units_90: Math.round((rate || 0) / q * 90), last_order_at: now(),
+      daily_rate: rate, rate_step: step, rate_from: step ? from.toISOString().slice(0, 10) : null, rate_to: step ? until.toISOString().slice(0, 10) : null,
+      rate_mult: step ? mult : null, rate_units: step ? Math.round((rate / q) * days) : null,
+      cover_days: rate ? Math.round(stock / rate * 10) / 10 : null, status,
+      need_qty: need, noon_short: rem, showroom_qty: show, showroom_rate: showRate, showroom_need: showNeed, showroom_spare: spare,
+      showroom_short: shortBuy, shared_barcode: i === 1,
+      po_qty: po, po_next_date: po ? '2026-12-20T10:00:00Z' : null, po_names: po ? 'P0' + (700 + i) : null, po_used: poUsed,
+      transfer_qty: transfer, buy_qty: buyNoon + shortBuy, buy_codes: Math.ceil(buyNoon / q),
+      need_value: cost === null ? null : Math.round((transfer + buyNoon + shortBuy) * cost / q * 100) / 100,
+      buy_value: cost === null ? null : Math.round((buyNoon + shortBuy) * cost / q * 100) / 100,
       growth_status: 'stable', stag_status: 'good',
     }
   })
-  return delay(all ? rows : rows.filter((x) => x.status !== 'ok' && x.need_max > 0))
+  return delay(all ? rows : rows.filter((x) => (['out', 'soon'].includes(x.status) && (x.noon_short > 0 || x.showroom_short > 0)) || (x.status === 'no_data' && x.stock <= 0)))
 }
 export const noonInventory = () => {
   const daily = Array.from({ length: 30 }, (_, k) => {
