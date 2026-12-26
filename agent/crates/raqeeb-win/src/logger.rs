@@ -14,7 +14,9 @@ struct FileLogger {
 
 impl FileLogger {
     fn open(&self) -> Option<File> {
-        OpenOptions::new().create(true).append(true).open(&self.path).ok()
+        let open = |p: &std::path::Path| OpenOptions::new().create(true).append(true).open(p).ok();
+        // the log folder cannot be written (no rights, see crate::lock_dir): Windows\Temp, so there is still a trace
+        open(&self.path).or_else(|| open(&std::env::temp_dir().join(format!("raqeeb-{}", self.path.file_name()?.to_string_lossy()))))
     }
 }
 

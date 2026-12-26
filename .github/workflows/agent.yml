@@ -97,8 +97,10 @@ jobs:
         working-directory: agent
         run: |
           cargo clippy --workspace --all-targets --release -- -D warnings
-          cargo test -p raqeeb-win --release -- --nocapture
           cargo build --workspace --release
+      - name: Windows tests (data folder rights)
+        working-directory: agent
+        run: cargo test -p raqeeb-win --release -- --nocapture
       - name: Installer (MSI)
         shell: pwsh
         run: |

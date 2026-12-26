@@ -77,13 +77,27 @@ fn open_db() -> Outbox {
             Ok(db) => return db,
             Err(e) => {
                 log::error!("open {} (attempt {attempt}): {e}", path.display());
+                if attempt == 2 {
+                    // no rights on the file (see raqeeb_win::lock_dir): put them back
+                    let _ = raqeeb_win::lock_dir(&raqeeb_win::data_dir());
+                }
                 std::thread::sleep(Duration::from_secs(2));
             }
         }
     }
     // a damaged file must not stop the monitoring for good: keep it aside and start a new one
     let _ = std::fs::rename(&path, path.with_extension(format!("broken-{}.db", now_ms())));
-    Outbox::open(&path).expect("a fresh queue file")
+    match Outbox::open(&path) {
+        Ok(db) => db,
+        Err(e) => {
+            // never crash here: Windows would restart us every two minutes and the server would hear nothing.
+            // Without the file we cannot keep the identity, but the server at least sees a new device trying.
+            log::error!("no queue file ({e}): running from memory");
+            let db = Outbox::open_memory().expect("an in-memory queue");
+            let _ = db.push_event("queue_error", serde_json::json!({ "why": e.to_string() }));
+            db
+        }
+    }
 }
 
 fn load_identity(db: &Outbox) -> Option<Identity> {
