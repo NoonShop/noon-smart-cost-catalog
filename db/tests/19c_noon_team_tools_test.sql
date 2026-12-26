@@ -78,19 +78,12 @@ set role authenticated;
 do $$
 declare r record; j jsonb; v_last date;
 begin
-  -- 1. restock
-  select * into r from public.restock_list() where sku = 'RS1';
-  assert r.status = 'soon' and r.stock = 5 and r.units_730 = 90 and r.daily_rate > 0, format('RS1 %s', r);
-  assert r.need_max >= r.need_min and r.need_min > 0, format('need %s', r);
-  assert r.showroom_packs = 50 and r.po_packs = 40, format('Odoo %s', r);                 -- reserved left out, received left out
-  assert r.transfer_qty = least(r.need_max, 50) and r.buy_qty = greatest(r.need_max - 50 - 40, 0), format('split %s', r);
-  assert r.need_value = round(r.need_max * 10, 2) and r.po_names = 'P0001', format('value %s', r);
-  select * into r from public.restock_list() where sku = 'RS2';
-  assert r.status = 'out' and r.showroom_packs = 4, format('RS2 packs of 2: 9 pieces → 4 packs %s', r);
-  assert not exists (select 1 from public.restock_list() where sku = 'OK1'), 'plenty of stock is not on the list';
-  assert exists (select 1 from public.restock_list(true) where sku = 'OK1' and status = 'ok'), 'p_all shows it';
+  -- 1. restock (the rule itself is tested in 19zz…_restock_tiers_test.sql: it reads Noon's daily sales report)
+  assert exists (select 1 from public.restock_list(true) where sku = 'OK1'), 'p_all lists what sold';
   assert exists (select 1 from public.restock_list(true) where sku = 'AD1'), 'sold within 2 years (Noon SKU) is listed';
-  assert not exists (select 1 from public.restock_list(true) where sku = 'SH1' and units_730 = 0), 'never sold → not listed';
+  assert not exists (select 1 from public.restock_list(true) where sku = 'SH1' and units_90 = 0 and status = 'ok'), 'never sold → not ok';
+  select * into r from public.restock_list(true) where sku = 'RS1';
+  assert r.showroom_qty = 50 and r.po_qty = 40 and r.po_names = 'P0001', format('Odoo %s', r);   -- reserved / received left out
 
   -- 2. Noon stock value
   j := public.noon_inventory(90);
@@ -111,34 +104,32 @@ begin
   assert not exists (select 1 from public.ad_candidates() where sku = 'AD1' and grp = 'new'), 'AD1 not new';
 
   -- settings: a viewer can read but not change
-  assert (public.noon_tool_settings()->'restock'->>'cover_max')::int = 45;
+  assert (public.noon_tool_settings()->'restock'->>'booking_days')::int = 7;
+  assert (public.noon_tool_settings()->'restock') ? 'low_days', 'the list follows the check rules';
   begin
-    perform public.set_noon_tool_settings('restock', '{"cover_max": 60}');
+    perform public.set_noon_tool_settings('restock', '{"booking_days": 9}');
     assert false, 'viewer changed a setting';
   exception when insufficient_privilege then null;
   end;
 end $$;
 
--- admin changes the cover; bad values are refused
+-- admin changes the one restock setting; the removed ones and bad values are refused
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
 do $$
-declare before int; after int;
 begin
-  select need_max into before from public.restock_list() where sku = 'RS1';
-  perform public.set_noon_tool_settings('restock', '{"cover_max": 60}');
-  select need_max into after from public.restock_list() where sku = 'RS1';
-  assert after > before, format('more cover → more to send %s → %s', before, after);
+  perform public.set_noon_tool_settings('restock', '{"booking_days": 10}');
+  assert (public.noon_tool_settings()->'restock'->>'booking_days')::int = 10;
   begin
-    perform public.set_noon_tool_settings('restock', '{"cover_min": 90, "cover_max": 30}');
-    assert false, 'min > max accepted';
+    perform public.set_noon_tool_settings('restock', '{"cover_max": 60}');
+    assert false, 'a removed setting accepted';
   exception when invalid_parameter_value then null;
   end;
   begin
-    perform public.set_noon_tool_settings('restock', '{"lead_days": 0}');
-    assert false, 'lead 0 accepted';
+    perform public.set_noon_tool_settings('restock', '{"booking_days": 100}');
+    assert false, 'out of range accepted';
   exception when invalid_parameter_value then null;
   end;
-  perform public.set_noon_tool_settings('restock', '{"cover_max": 45}');
+  perform public.set_noon_tool_settings('restock', '{"booking_days": 7}');
 end $$;
 
 -- not a member: nothing
