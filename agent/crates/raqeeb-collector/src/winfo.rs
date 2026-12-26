@@ -65,6 +65,11 @@ pub fn is_locked() -> bool {
     }
 }
 
+/// The lock screen (LockApp) or the sign-in screen (LogonUI) is in front.
+pub fn lock_screen_up() -> bool {
+    matches!(foreground().0.as_deref(), Some("lockapp.exe" | "logonui.exe"))
+}
+
 /// Seconds since the last keyboard / mouse input in this session (as Windows sees it, hooks or not).
 pub fn idle_seconds() -> u32 {
     unsafe {

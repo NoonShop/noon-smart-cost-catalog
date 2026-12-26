@@ -9,11 +9,14 @@ use raqeeb_core::presence::{label, AwayQuestion, AwayTracker, Break, AWAY_REASON
 use raqeeb_core::protocol::ScreenshotMeta;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use windows::core::{w, HSTRING};
+use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Power::{RegisterPowerSettingNotification, POWERBROADCAST_SETTING};
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+use windows::Win32::System::SystemServices::GUID_CONSOLE_DISPLAY_STATE;
 use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId};
 use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -21,6 +24,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     MSG, WINDOW_EX_STYLE, WM_CLOSE, WM_DESTROY, WM_ENDSESSION, WM_LBUTTONUP, WM_QUERYENDSESSION, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
     WS_OVERLAPPED,
 };
+use windows::Win32::UI::WindowsAndMessaging::{DEVICE_NOTIFY_WINDOW_HANDLE, PBT_POWERSETTINGCHANGE, WM_POWERBROADCAST};
 
 const TIMER_ID: usize = 1;
 
@@ -31,6 +35,10 @@ struct App {
     session: u32,
     user: Option<raqeeb_win::system::SessionUser>,
     locked: bool,
+    /// the monitor is off (Windows turned it off after the idle timeout, or modern standby): no screenshots
+    display_off: bool,
+    /// the last scheduled screenshot's picture hash: an identical one while nobody touches the PC is not kept
+    last_phash: Arc<Mutex<Option<u64>>>,
     tick: u64,
     plan_hour: i64,
     plan: Vec<u32>,
@@ -109,7 +117,8 @@ impl App {
         self.tick += 1;
         let now = Utc::now();
         let counts = hooks::take();
-        let locked = winfo::is_locked();
+        // the Windows 10/11 lock screen (LockApp) runs on the normal desktop: the input-desktop check alone misses it
+        let locked = winfo::is_locked() || winfo::lock_screen_up();
         if locked != self.locked {
             self.locked = locked;
             self.event(if locked { "lock" } else { "unlock" }, serde_json::json!({ "session": self.session }));
@@ -197,10 +206,17 @@ impl App {
 
     /// In a worker thread: capture + WebP take a few hundred ms on an old PC and must not stall the timer.
     fn screenshot(&self, asked: bool) {
-        if self.locked {
+        if self.locked || winfo::lock_screen_up() {
             self.event("screenshot_skipped", serde_json::json!({ "reason": "locked", "asked": asked }));
             return;
         }
+        if self.display_off {
+            self.event("screenshot_skipped", serde_json::json!({ "reason": "display_off", "asked": asked }));
+            return;
+        }
+        // nobody has touched the PC for a while: the same picture again says nothing new (a video still changes it)
+        let idle = !asked && winfo::idle_seconds() >= self.settings.idle_after_seconds;
+        let last_phash = self.last_phash.clone();
         if self.shooting.swap(true, Ordering::SeqCst) {
             return;
         }
@@ -212,7 +228,13 @@ impl App {
             let result = capture::take(&settings);
             if let Ok(db) = Outbox::open(&raqeeb_win::db_path()) {
                 match result {
+                    Some(shot) if idle && *last_phash.lock().unwrap_or_else(|e| e.into_inner()) == Some(shot.phash) => {
+                        let _ = db.push_event("screenshot_skipped", serde_json::json!({ "reason": "unchanged", "asked": false }));
+                    }
                     Some(shot) => {
+                        if !asked {
+                            *last_phash.lock().unwrap_or_else(|e| e.into_inner()) = Some(shot.phash);
+                        }
                         let meta = ScreenshotMeta {
                             id: uuid::Uuid::new_v4().to_string(),
                             taken_at: taken_at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
@@ -391,6 +413,19 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) ->
             }
             LRESULT(0)
         }
+        WM_POWERBROADCAST if w.0 == PBT_POWERSETTINGCHANGE as usize && l.0 != 0 => {
+            let p = &*(l.0 as *const POWERBROADCAST_SETTING);
+            if p.PowerSetting == GUID_CONSOLE_DISPLAY_STATE && p.DataLength >= 1 {
+                let off = p.Data[0] == 0; // 0 off, 1 on, 2 dimmed
+                with(&mut |app| {
+                    if app.display_off != off {
+                        app.display_off = off;
+                        log::info!("display {}", if off { "off" } else { "on" });
+                    }
+                });
+            }
+            LRESULT(1)
+        }
         WM_QUERYENDSESSION => LRESULT(1),
         WM_ENDSESSION => {
             with(&mut |app| app.finish());
@@ -441,6 +476,10 @@ pub fn run() -> Result<(), String> {
             CreateWindowExW(WINDOW_EX_STYLE(0), w!("RaqeebCollector"), w!("Raqeeb"), WS_OVERLAPPED, 0, 0, 0, 0, None, None, module, None)
                 .map_err(|e| e.to_string())?;
         tray::allow_messages(hwnd);
+        // tells us when the monitor turns off / on (WM_POWERBROADCAST)
+        if let Err(e) = RegisterPowerSettingNotification(HANDLE(hwnd.0), &GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE) {
+            log::warn!("display state notifications: {e}");
+        }
 
         let mut app = App {
             db,
@@ -449,6 +488,8 @@ pub fn run() -> Result<(), String> {
             session,
             user: None,
             locked: false,
+            display_off: false,
+            last_phash: Arc::new(Mutex::new(None)),
             tick: 0,
             plan_hour: -2,
             plan: vec![],
