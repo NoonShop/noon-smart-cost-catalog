@@ -3,9 +3,10 @@
   * showroom stock — on-hand quantity in «WH1/مستودع صالة العرض» (and anything under it), per barcode;
   * open purchase orders — order lines not fully received yet (draft / sent / to approve / confirmed),
     ordered in the last 365 days, per barcode;
-  * the showroom's sales (owner, 2026-12-26) — done moves from the showroom to a customer location (the point of
-    sale and invoices) in the last 30 days, minus what customers brought back, per barcode. The restock list keeps
-    60 days of them in the showroom.
+  * the showroom's sales (owner, 2026-12-26) — the point-of-sale lines of the shops that sell from the showroom
+    (refunds taken off) in the last 30 days, per barcode. The restock list keeps 60 days of them in the showroom.
+    All deliveries to customers from the showroom (invoices and wholesale too) are counted beside it for the report;
+    they are used only when Odoo has no point of sale.
 
 Both are replaced as a whole on every run (public.apply_odoo_supply). Quantities are Odoo units (pieces);
 the site converts them to Noon packs with the product's quantity. Nothing is written to Odoo.
@@ -98,29 +99,55 @@ def _qty(m: dict) -> float:
     return float(q if q not in (None, False) else (m.get("product_uom_qty") or 0))
 
 
-def read_showroom_sales(client: OdooClient, today: dt.date | None = None) -> tuple[list[dict], dict[str, int]]:
-    """Pieces sold to customers from the showroom in the last SALES_DAYS days (returns taken off), per barcode."""
-    today = today or dt.date.today()
-    showroom = location_id(client, SHOWROOM)
-    customers = [int(r["id"]) for r in client.search_read("stock.location", [["usage", "=", "customer"]], ["id"], limit=200)]
-    if not customers:
-        return [], {"showroom_sales_barcodes": 0, "showroom_sales_moves": 0}
-    since = (today - dt.timedelta(days=SALES_DAYS)).strftime("%Y-%m-%d 00:00:00")
-    fields = ["product_id", "product_uom_qty", "quantity", "date"]
-    sold = _page(client, "stock.move", [["location_id", "child_of", showroom], ["location_dest_id", "in", customers],
-                                        ["state", "=", "done"], ["date", ">=", since]], fields)
-    back = _page(client, "stock.move", [["location_id", "in", customers], ["location_dest_id", "child_of", showroom],
-                                        ["state", "=", "done"], ["date", ">=", since]], fields)
-    pids = sorted({p for m in sold + back if (p := _m2o(m.get("product_id"))[0])})
+POS_STATES = ["paid", "done", "invoiced"]
+
+
+def _per_barcode(client: OdooClient, rows: list[dict], qty) -> dict[str, float]:
+    pids = sorted({p for m in rows if (p := _m2o(m.get("product_id"))[0])})
     names = _barcodes(client, pids)
     per: dict[str, float] = defaultdict(float)
-    for sign, moves in ((1, sold), (-1, back)):
-        for m in moves:
-            bc = names.get(_m2o(m.get("product_id"))[0], (None, None))[0]
-            if bc:
-                per[bc] += sign * _qty(m)
+    for m in rows:
+        bc = names.get(_m2o(m.get("product_id"))[0], (None, None))[0]
+        if bc:
+            per[bc] += qty(m)
+    return per
+
+
+def read_showroom_sales(client: OdooClient, today: dt.date | None = None) -> tuple[list[dict], dict[str, Any]]:
+    """Pieces sold at the showroom's point of sale in the last SALES_DAYS days (refunds taken off), per barcode."""
+    today = today or dt.date.today()
+    showroom = location_id(client, SHOWROOM)
+    since = (today - dt.timedelta(days=SALES_DAYS)).strftime("%Y-%m-%d 00:00:00")
+    counts: dict[str, Any] = {}
+
+    # every delivery to a customer from the showroom (point of sale + invoices + wholesale), for the report
+    customers = [int(r["id"]) for r in client.search_read("stock.location", [["usage", "=", "customer"]], ["id"], limit=200)]
+    moves_per: dict[str, float] = {}
+    if customers:
+        fields = ["product_id", "product_uom_qty", "quantity", "date"]
+        sold = _page(client, "stock.move", [["location_id", "child_of", showroom], ["location_dest_id", "in", customers],
+                                            ["state", "=", "done"], ["date", ">=", since]], fields)
+        back = _page(client, "stock.move", [["location_id", "in", customers], ["location_dest_id", "child_of", showroom],
+                                            ["state", "=", "done"], ["date", ">=", since]], fields)
+        moves_per = _per_barcode(client, [{**m, "_s": 1} for m in sold] + [{**m, "_s": -1} for m in back],
+                                 lambda m: m["_s"] * _qty(m))
+        counts["showroom_delivered_pieces"] = round(sum(v for v in moves_per.values() if v > 0))
+
+    # the point of sale: the shops whose stock comes from the showroom
+    try:
+        lines = _page(client, "pos.order.line",
+                      [["order_id.date_order", ">=", since], ["order_id.state", "in", POS_STATES],
+                       ["order_id.config_id.picking_type_id.default_location_src_id", "child_of", showroom]],
+                      ["product_id", "qty"])
+        per = _per_barcode(client, lines, lambda m: float(m.get("qty") or 0))
+        counts.update(showroom_sales_source="pos", showroom_sales_lines=len(lines))
+    except OdooError as exc:   # no point of sale in this Odoo: all deliveries to customers
+        per = moves_per
+        counts.update(showroom_sales_source="moves", showroom_pos_error=str(exc).splitlines()[0][:200] if str(exc) else "")
     rows = [{"barcode": b, "qty": round(q, 3)} for b, q in per.items() if q > 0]
-    return rows, {"showroom_sales_barcodes": len(rows), "showroom_sales_moves": len(sold) + len(back)}
+    counts["showroom_sales_barcodes"] = len(rows)
+    counts["showroom_sales_pieces"] = round(sum(r["qty"] for r in rows))
+    return rows, counts
 
 
 def sync_supply(client: OdooClient, store) -> dict[str, Any]:
@@ -144,8 +171,11 @@ def render_summary(c: dict[str, Any]) -> str:
             f"- ✅ صالة العرض: {c['showroom_barcodes']} باركود عليه رصيد"
             f" (من غير باركود: {c['showroom_without_barcode']})\n"
             f"- ✅ طلبات شراء مفتوحة: {c['open_po_lines']} سطر (من غير باركود: {c['open_po_without_barcode']})\n"
-            + (f"- ✅ مبيعات صالة العرض (آخر {SALES_DAYS} يوم): {c['showroom_sales_barcodes']} باركود من {c['showroom_sales_moves']} حركة\n"
-               if 'showroom_sales_barcodes' in c else '')
+            + (f"- ✅ مبيعات صالة العرض (آخر {SALES_DAYS} يوم، {'نقطة البيع' if c.get('showroom_sales_source') == 'pos' else 'كل التسليمات للعملاء'}):"
+               f" {c['showroom_sales_barcodes']} باركود، {c.get('showroom_sales_pieces', 0)} قطعة"
+               + (f" — كل التسليمات للعملاء من صالة العرض: {c['showroom_delivered_pieces']} قطعة" if 'showroom_delivered_pieces' in c else '')
+               + "\n" if 'showroom_sales_barcodes' in c else '')
+            + (f"- ⚠️ نقطة البيع ماتقرتش، فاتحسبت كل التسليمات للعملاء: {c['showroom_pos_error']}\n" if c.get('showroom_pos_error') else '')
             + (f"- ⚠️ مبيعات صالة العرض ماتقرتش: {c['showroom_sales_error']}\n" if c.get('showroom_sales_error') else ''))
 
 

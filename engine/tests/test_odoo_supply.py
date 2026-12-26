@@ -64,9 +64,34 @@ def test_read_showroom_sales(monkeypatch):
         {"id": 955, "product_id": [101, "Soap"], "product_uom_qty": 2, "quantity": 2, "state": "cancel",
          "date": "2026-12-03 10:00:00", "location_id": [20, "SR"], "location_dest_id": [50, "Customers"]},     # not done
     ])
+    # the point of sale: the fake keeps the dotted fields as they are named in the domain
+    monkeypatch.setitem(DATA, "pos.order.line", [
+        {"id": 1, "product_id": [100, "Shampoo"], "qty": 2, "order_id.date_order": "2026-12-01 10:00:00",
+         "order_id.state": "paid", "order_id.config_id.picking_type_id.default_location_src_id": 20},
+        {"id": 2, "product_id": [100, "Shampoo"], "qty": -1, "order_id.date_order": "2026-12-02 10:00:00",
+         "order_id.state": "paid", "order_id.config_id.picking_type_id.default_location_src_id": 20},       # refund
+        {"id": 3, "product_id": [101, "Soap"], "qty": 5, "order_id.date_order": "2026-12-02 10:00:00",
+         "order_id.state": "paid", "order_id.config_id.picking_type_id.default_location_src_id": 30},       # another shop
+        {"id": 4, "product_id": [101, "Soap"], "qty": 5, "order_id.date_order": "2026-12-02 10:00:00",
+         "order_id.state": "cancel", "order_id.config_id.picking_type_id.default_location_src_id": 20},     # cancelled
+    ])
+    monkeypatch.setitem(SCHEMA, "pos.order.line", {"id": {}, "product_id": {}, "qty": {}})
     rows, counts = osu.read_showroom_sales(client(), today=TODAY)
-    assert rows == [{"barcode": "6281", "qty": 6.0}], rows          # the transfer to Noon (901) is not a sale
-    assert counts == {"showroom_sales_barcodes": 1, "showroom_sales_moves": 3}
+    assert rows == [{"barcode": "6281", "qty": 1.0}], rows
+    assert counts["showroom_sales_source"] == "pos" and counts["showroom_delivered_pieces"] == 6, counts   # 4 + 3 − 1 delivered
     text = osu.render_summary({"showroom_barcodes": 1, "showroom_without_barcode": 0, "open_po_lines": 0,
                                "open_po_without_barcode": 0, **counts})
-    assert "مبيعات صالة العرض (آخر 30 يوم): 1 باركود" in text
+    assert "مبيعات صالة العرض (آخر 30 يوم، نقطة البيع): 1 باركود، 1 قطعة" in text and "كل التسليمات للعملاء من صالة العرض: 6" in text
+
+
+def test_showroom_sales_without_pos(monkeypatch):
+    monkeypatch.setattr(osu, "SHOWROOM", "SR/صالة العرض")
+    monkeypatch.setitem(DATA, "stock.location", DATA["stock.location"] + [
+        {"id": 50, "name": "Customers", "complete_name": "Partners/Customers", "usage": "customer"}])
+    monkeypatch.setitem(DATA, "stock.move", DATA["stock.move"] + [
+        {"id": 961, "product_id": [100, "Shampoo"], "product_uom_qty": 4, "quantity": 4, "state": "done",
+         "date": "2026-12-01 10:00:00", "location_id": [20, "SR"], "location_dest_id": [50, "Customers"]}])
+    monkeypatch.delitem(SCHEMA, "pos.order.line", raising=False)
+    monkeypatch.delitem(DATA, "pos.order.line", raising=False)
+    rows, counts = osu.read_showroom_sales(client(), today=TODAY)
+    assert rows == [{"barcode": "6281", "qty": 4.0}] and counts["showroom_sales_source"] == "moves", (rows, counts)
