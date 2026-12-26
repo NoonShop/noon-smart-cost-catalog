@@ -1,4 +1,6 @@
 -- The restock list on the 0125 rule: how the speeds were found, statuses, totals, a few rows to eyeball
+select set_config('request.jwt.claim.sub', (select id::text from public.profiles where role = 'admin' and active order by created_at limit 1), false),
+       set_config('request.jwt.claim.role', 'authenticated', false);
 \timing on
 create temp table r as select * from app_private.restock_list_live(true);
 \timing off
