@@ -40,7 +40,10 @@ function Panel({ onClose }) {
   const [settings, setSettings] = useState(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
-  const [cost, setCost] = useState('')
+  const [cost, setCost] = useState('')          // one piece's price from the supplier
+  const [qty, setQty] = useState('1')           // pieces in the Noon code
+  const [disc, setDisc] = useState('')          // the supplier's discount
+  const [discType, setDiscType] = useState('percent')
   const [target, setTarget] = useState('')
   const [price, setPrice] = useState('')
   const [lists, setLists] = useState(null)
@@ -77,7 +80,8 @@ function Panel({ onClose }) {
       const j = await productPricing(sku)
       if (!j) throw new Error('مالقيناش منتج بالـ SKU ده')
       setProd({ ...j, sku })
-      setCost(j.cost != null ? String(Number(j.cost)) : '')
+      setCost(j.cost != null ? String(Number(j.cost)) : '')   // the product's final cost (pieces and discount already in it)
+      setQty('1'); setDisc('')
       setPrice(j.noon_price != null && Number(j.noon_price) > 0 ? String(Number(j.noon_price)) : '')
       if (j.settings?.target_pct != null) setTarget(String(Number(j.settings.target_pct)))
     } catch (x) {
@@ -97,11 +101,20 @@ function Panel({ onClose }) {
     return { settings, contract: c0.contract || null, vat_exempt: exempt, r1: c0.rate_low, lim: c0.rate_limit, r2: c0.rate_high,
       portion: c0.portion, u25: z0?.fee_under, o25: z0?.fee_over }
   }, [prod, settings, c0, z0, exempt])
+  // the code's cost = piece price × pieces − the discount (% or riyals) — the same rule as the catalog's final cost
+  const fc = useMemo(() => {
+    const c = num(cost); const n = Math.max(Math.floor(num(qty) || 1), 1); const d = num(disc)
+    if (c === null || !Number.isFinite(c) || c < 0) return { v: null }
+    const gross = c * n
+    if (d === null || !Number.isFinite(d) || d <= 0) return { v: gross, gross, n }
+    if (discType === 'percent') return d > 100 ? { v: null, err: 'الخصم أكبر من 100%' } : { v: gross * (1 - d / 100), gross, n }
+    return d > gross ? { v: null, err: 'الخصم أكبر من التكلفة' } : { v: gross - d, gross, n }
+  }, [cost, qty, disc, discType])
   const p = useMemo(() => {
-    const c = num(cost); const t = num(target)
-    if (!base || c === null || !Number.isFinite(c) || c < 0) return null
-    return paramsOf(base, { cost: c, target: t !== null && Number.isFinite(t) ? t / 100 : undefined })
-  }, [base, cost, target])
+    const t = num(target)
+    if (!base || fc.v === null) return null
+    return paramsOf(base, { cost: Math.round(fc.v * 10000) / 10000, target: t !== null && Number.isFinite(t) ? t / 100 : undefined })
+  }, [base, fc, target])
   const best = useMemo(() => (p ? solve(p) : null), [p])
   const shown = useMemo(() => (p && best ? displayPrice(best.S, p) : null), [p, best])
   const even = useMemo(() => (p ? solve({ ...p, target: 0.01 }) : null), [p])
@@ -154,12 +167,24 @@ function Panel({ onClose }) {
       )}
 
       <div className="pcalc-fields">
-        <label>التكلفة<input inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="0.00" dir="ltr" /></label>
+        <label>{prod ? 'التكلفة النهائية للكود' : 'سعر القطعة من المورد'}<input inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="0.00" dir="ltr" /></label>
+        <label>عدد القطع في الكود<input inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} dir="ltr" /></label>
+        <label className="pcalc-disc">الخصم
+          <span className="pcalc-disc-row">
+            <input inputMode="decimal" value={disc} onChange={(e) => setDisc(e.target.value)} placeholder="بدون" dir="ltr" />
+            <select value={discType} onChange={(e) => setDiscType(e.target.value)} aria-label="نوع الخصم">
+              <option value="percent">%</option><option value="amount">ر.س</option>
+            </select>
+          </span></label>
         <label>الربح المستهدف %<input inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} dir="ltr" /></label>
-        <label>سعر البيع (اختياري)<input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="جرّب سعر" dir="ltr" /></label>
+        <label className="pcalc-wide">سعر البيع (اختياري)<input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="جرّب سعر" dir="ltr" /></label>
       </div>
+      {fc.err && <div className="pcalc-err">{fc.err}</div>}
+      {fc.v !== null && (fc.n > 1 || num(disc) > 0) && (
+        <div className="muted small pcalc-fc">تكلفة الكود: {money(fc.gross)}{num(disc) > 0 ? ` − خصم = ${money(fc.v)}` : ''}{fc.n > 1 ? ` (${fc.n} قطع)` : ''}</div>
+      )}
 
-      {!p ? <p className="muted small">اكتب التكلفة.</p> : (
+      {!p ? <p className="muted small">{fc.err ? '' : 'اكتب التكلفة.'}</p> : (
         <>
           <div className="pcalc-boxes">
             <div className="pcalc-box main">

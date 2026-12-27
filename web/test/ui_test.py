@@ -1112,12 +1112,17 @@ with sync_playwright() as pw:
     # the floating pricing calculator: opens over the page, by hand or from a SKU / barcode
     url_before = pk.url
     pk.click(".pcalc-fab"); pk.wait_for_selector(".pcalc")
-    pk.fill(".pcalc-fields label:has-text('التكلفة') input", "50")
+    pk.fill(".pcalc-fields label:has-text('سعر القطعة') input", "50")
     wait_text(pk, ".pcalc-box.main", "ر.س")
     pk.fill(".pcalc-fields label:has-text('سعر البيع') input", "60")
     wait_text(pk, ".pcalc-at", "بيخسر")
     pk.fill(".pcalc-fields label:has-text('سعر البيع') input", "200")
     wait_text(pk, ".pcalc-at", "يحقق الهدف")
+    # pieces and the supplier's discount: 50 × 2 − 10% = 90 for the code
+    pk.fill(".pcalc-fields label:has-text('عدد القطع') input", "2")
+    pk.fill(".pcalc-disc input", "10")
+    wait_text(pk, ".pcalc-fc", "90.00")
+    pk.fill(".pcalc-fields label:has-text('عدد القطع') input", "1"); pk.fill(".pcalc-disc input", "")
     t_health = pk.inner_text(".pcalc-box.main")
     pk.select_option(".pcalc-pick label:has-text('الفئة') select", index=1)          # a category on Noon's normal fees
     wait_text(pk, ".pcalc-pick", "رسوم نون العادية")
