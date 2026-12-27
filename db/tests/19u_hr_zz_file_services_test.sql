@@ -109,10 +109,10 @@ do $$ begin
   begin perform public.hr_review_ack(current_setting('t.rev')::uuid); assert false, 'once'; exception when raise_exception then null; end;
 end $$;
 reset role;
--- the daily reminder: at 9, once a day
+-- the morning summary: at 10, once a day
 do $$ declare t timestamptz := (current_setting('t.today')::date + time '08:00') at time zone 'Africa/Cairo'; n int; begin
   update public.hr_employee_info set birth_date = (to_char(current_setting('t.today')::date, '"2000"-MM-DD'))::date where employee_id = '10000000-0000-0000-0000-000000000002';
-  perform app_private.hr_daily_alerts(t); assert not exists (select 1 from public.notifications where code = 'hr_daily'), 'not before 9';
+  perform app_private.hr_daily_alerts(t); assert not exists (select 1 from public.notifications where code = 'hr_daily'), 'not before 10';
   perform app_private.hr_daily_alerts(t + interval '2 hours'); perform app_private.hr_daily_alerts(t + interval '3 hours');
   select count(*) into n from public.notifications where code = 'hr_daily' and body like '%عقود بتخلص%' and body like '%عيد ميلاد%';
   assert n = (select count(*) from app_private.hr_managers()) and n > 0, 'once, with the contract (14 days left) and the birthday';

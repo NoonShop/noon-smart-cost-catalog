@@ -174,6 +174,12 @@ def main() -> int:
     mailer = Mailer()
     try:
         with db.Store(config.database_url()) as store, mailer:
+            # HR's morning summary: the fingerprint PC sends it at the hour; this covers a day its connection is down
+            try:
+                with store.conn.transaction():
+                    store.conn.execute("select app_private.hr_daily_alerts()")
+            except Exception as e:  # noqa: BLE001 - the other notifications must still go out
+                print(f"hr summary failed: {type(e).__name__}")
             tick = store._one("select public.notify_tick()") or []
             batches: list[tuple[str, str, str, str, list[int]]] = []
             for p in tick:

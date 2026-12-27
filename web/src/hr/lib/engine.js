@@ -20,7 +20,7 @@ export const DEFAULT_RULES = {
   // نص يوم: إذن نص يوم، أو مشي بعد ما كمّل نص يومه على الأقل = خصم نص يوم بس. مابيتحسبش من الأذونات ولا الاستثناءات
   half_day: { deduct_days: 0.5, auto: true },
   // تنبيهات الحضور (بتتبعت من السيرفر: 0119)
-  alerts: { enabled: true, in_after: 15, manager_after: 30, out_after: 30 },
+  alerts: { enabled: true, in_after: 15, manager_after: 30, out_after: 30, summary_hour: 10 },
   overtime: { enabled: false, after_min: 30, round_to: 30, multiplier: 1.5, off_day_multiplier: 2 },
 };
 

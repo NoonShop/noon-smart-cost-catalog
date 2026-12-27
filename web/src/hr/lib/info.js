@@ -61,4 +61,12 @@ export const nDays = (n) => (n === 2 ? 'يومين' : n > 2 && n < 11 ? `${n} أ
 export const inDays = (today, d) => { const n = daysBetween(today, d); return n === 0 ? 'النهارده' : n === 1 ? 'بكرة' : n < 0 ? `من ${nDays(-n)}` : `بعد ${nDays(n)}`; };
 
 // مين اترد عليه ومين لسه: لايحة بنسختها الحالية
+// حالة الموظف في يوم، في كلمة واحدة
+export const bucket = (d) => {
+  const s = d?.status;
+  if (s === 'present' || s === 'mission') return d.lateMin && !d.flags.includes('في السماح') ? 'late' : 'ontime';
+  if (s === 'absent') return 'absent';
+  if (['leave', 'sick', 'unpaid'].includes(s)) return 'leave';
+  return s === 'today' ? 'notYet' : s === 'no_punch' ? 'noPunch' : 'off';
+};
 export const policyRead = (ctx, p, empId) => (ctx.policyReads || []).some((r) => r.policy_id === p.id && r.employee_id === empId && r.version === p.version);

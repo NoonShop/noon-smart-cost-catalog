@@ -150,6 +150,7 @@ export default function Rules({ me, ctx, reload }) {
           <h2>تنبيهات الحضور</h2>
           <label className="check"><input type="checkbox" checked={!!r.alerts.enabled} onChange={(e) => setRule('alerts', 'enabled')(e.target.checked)} /> شغّل التنبيهات</label>
           <N label="المدير: مين اتأخر ومين ماجاش، بعد السماح بـ (دقيقة)" value={r.alerts.manager_after} onChange={setRule('alerts', 'manager_after')} />
+          <label className="f">المدير: ملخص الصبح (الحضور والطلبات والمواعيد)<select value={r.alerts.summary_hour ?? 10} onChange={(e) => setRule('alerts', 'summary_hour')(+e.target.value)}><option value={-1}>مقفول</option>{[8, 9, 10, 11, 12].map((h) => <option key={h} value={h}>الساعة {h}</option>)}</select></label>
           <N label="الموظف: «مفيش بصمة حضور ليك»، بعد السماح بـ (دقيقة)" value={r.alerts.in_after} onChange={setRule('alerts', 'in_after')} />
           <N label="الموظف: «نسيت تبصم انصراف؟»، بعد ميعاده بـ (دقيقة)" value={r.alerts.out_after} onChange={setRule('alerts', 'out_after')} />
           <div className="muted small">تذكير بس، مابيخصمش حاجة. مابيتبعتش في الإجازات، ولا لو جهاز البصمة مقطوع.</div>

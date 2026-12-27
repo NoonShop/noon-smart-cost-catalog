@@ -387,6 +387,19 @@ with sync_playwright() as pw:
     n = int(hr.locator(".db-donut [data-k=ontime] b").inner_text()); hr.click(".db-donut [data-k=ontime]"); check("home: a status lists its people", n > 0 and hr.locator(".db-person").count() == n, str(n))
     hr.set_viewport_size({"width": 390, "height": 844}); open_hr(hr, ""); hr.wait_for_timeout(400); shot(hr, "dash_m")
     check("home: fits a phone", hr.evaluate("document.documentElement.scrollWidth <= 392"), str(hr.evaluate("document.documentElement.scrollWidth")))
+    hr.set_viewport_size({"width": 1440, "height": 900})
+    # the figures open what they count
+    open_hr(hr, ""); href = hr.locator(".db-kpis [data-k=late]").get_attribute("href"); check("home: «late» links to the late only", href == "#/hr/attendance?s=late", str(href))
+    hr.click(".db-kpis [data-k=here]"); hr.wait_for_selector(".pill.on:has-text('حاضر')", timeout=10000)
+    n = int(hr.inner_text(".pill.on:has-text('حاضر')").split("(")[1].split(")")[0]); check("attendance: only those present are listed", hr.locator("table.t tbody tr").count() == n and n > 0, str(n)); shot(hr, "att_here", False)
+    open_hr(hr, "payroll?f=ded"); page_ok(hr, "payroll, those with deductions")
+    # a new punch shows by itself
+    open_hr(hr, ""); hr.wait_for_selector(".db-kpis");
+    before = hr.inner_text(".db-kpis [data-k=ask] b"); sql(f"insert into public.hr_services (employee_id, kind, details) values ('{aid}', 'other', 'طلب جه لوحده')")
+    hr.clock.set_fixed_time(datetime.datetime(wd.year, wd.month, wd.day, 15, 4))
+    try: hr.wait_for_selector("text=طلب جه لوحده", timeout=45000); came = True
+    except Exception: came = False
+    check("home: refreshes by itself", came and int(hr.inner_text(".db-kpis [data-k=ask] b")) == int(before) + 1, before)
     emp.set_viewport_size({"width": 390, "height": 844})
     for t in ["me", "my-services", "my-file"]:
         open_hr(emp, t); shot(emp, "m_" + t); check(f"phone: {t} fits", emp.evaluate("document.documentElement.scrollWidth <= 392"), str(emp.evaluate("document.documentElement.scrollWidth")))

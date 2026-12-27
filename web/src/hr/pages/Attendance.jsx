@@ -6,6 +6,7 @@ import PeriodPicker from '../components/PeriodPicker.jsx';
 import { parseFile } from '../lib/sheet.js';
 import { dayLabel, timeLabel, ago, periodLabel, money, num } from '../lib/format.js';
 import { DayStatus, dayEffect, toast } from '../components/ui.jsx';
+import { bucket } from '../lib/info.js';
 import { ExceptionButton } from '../components/DayActions.jsx';
 import { DayModal } from './EmployeeDetail.jsx';
 
@@ -166,7 +167,7 @@ function MonthView({ ctx, list, periodKey }) {
 export default function Attendance({ me, ctx, reload, query }) {
   const [date, setDate] = useState(query.get('d') || ctx.today);
   const [view, setView] = useState(query.get('v') || 'day');
-  const [team, setTeam] = useState('');
+  const [team, setTeam] = useState(''); const [st, setSt] = useState(query.get('s') || '');
   const cur = periodFor(ctx.today, ctx.settings.payroll_start_day).key;
   const [pkey, setPkey] = useState(cur);
   const [open, setOpen] = useState(null);
@@ -176,6 +177,10 @@ export default function Attendance({ me, ctx, reload, query }) {
     const period = periodFor(date, ctx.settings.payroll_start_day);
     return list.map((e) => ({ e, d: employeePeriod(ctx, e, period).days.find((x) => x.date === date) }));
   }, [ctx, date, list, view]);
+  const F = [['here', 'حاضر'], ['late', 'متأخر'], ['absent', 'غايب'], ['notYet', 'لسه ماحضرش'], ['leave', 'إجازة'], ['ontime', 'في ميعاده'], ['off', 'راحة'], ['noPunch', 'مش على البصمة']];
+  const is = (d, k) => { const b = bucket(d); return k === 'here' ? b === 'late' || b === 'ontime' : b === k; };
+  const count = (k) => rows.filter((r) => r.d && is(r.d, k)).length;
+  const shown = st ? rows.filter((r) => r.d && is(r.d, st)) : rows;
   const step = view === 'week' ? 7 : 1;
   return (
     <div className="page">
@@ -197,10 +202,11 @@ export default function Attendance({ me, ctx, reload, query }) {
       <div className="row">
         <div className="grow2 card flat">
           {view === 'day' && <>
-          <div style={{ padding: '14px 16px 0' }}><h2>{dayLabel(date)}</h2><div className="muted small">لو مش عاوز تخصم من حد، دوس «استثناء» قدامه واكتب السبب. ودوس على الموظف نفسه تضيف بصمة ناقصة.</div></div>
+          <div style={{ padding: '14px 16px 0' }}><h2>{dayLabel(date)}</h2><div className="muted small">لو مش عاوز تخصم من حد، دوس «استثناء» قدامه واكتب السبب. ودوس على الموظف نفسه تضيف بصمة ناقصة.</div>
+            <div className="pills" style={{ margin: '12px 0' }}><button className={`pill ${st ? '' : 'on'}`} onClick={() => setSt('')}>الكل ({rows.length})</button>{F.filter(([k]) => count(k) || st === k).map(([k, l]) => <button key={k} className={`pill ${st === k ? 'on' : ''}`} onClick={() => setSt(st === k ? '' : k)}>{l} ({count(k)})</button>)}</div></div>
           <div className="scroll"><table className="t">
             <thead><tr><th scope="col">الموظف</th><th scope="col">حضور</th><th scope="col">انصراف</th><th scope="col">ساعات</th><th scope="col">الحالة</th><th scope="col">الأثر</th><th scope="col">ملاحظات</th><th scope="col"></th></tr></thead>
-            <tbody>{rows.map(({ e, d }) => d && (
+            <tbody>{shown.map(({ e, d }) => d && (
               <tr key={e.id} className="click" onClick={() => setOpen({ e, d })}>
                 <th scope="row" style={{ fontWeight: 600 }}>{e.full_name}</th>
                 <td>{timeLabel(d.in)}</td><td>{timeLabel(d.out)}</td><td>{hours(workedMin(d))}</td><td><DayStatus d={d} /></td>
@@ -209,7 +215,7 @@ export default function Attendance({ me, ctx, reload, query }) {
                 <td><ExceptionButton d={d} emp={e} ctx={ctx} me={me} reload={reload} /></td>
               </tr>
             ))}</tbody>
-          </table></div>
+          </table>{st && !shown.length && <div className="empty">محدش في الحالة دي يوم {dayLabel(date)}</div>}</div>
           </>}
           {view === 'week' && <>
             <div style={{ padding: '14px 16px 0' }}><h2>أسبوع {dayLabel(weekStart(date), false)} – {dayLabel(addDays(weekStart(date), 6), false)}</h2><div className="muted small">دوس على أي يوم تضيف بصمة أو تعمل استثناء، وعلى الاسم تفتح الموظف.</div></div>

@@ -115,6 +115,22 @@ do $$ declare n text; begin
   perform app_private.hr_attendance_scan('2026-11-02 17:40+02');
   assert not exists (select 1 from public.notifications where code = 'hr_punch_out' and resolved_at is null), 'cleared';
 end $$;
+-- the ten o'clock summary (0127), same Monday: one late, one missing
+delete from public.notifications;
+do $$ declare r record; begin
+  perform app_private.hr_daily_alerts('2026-11-02 09:59+02'); assert not exists (select 1 from public.notifications), 'before ten';
+  update public.hr_devices set last_seen = '2026-11-02 09:58+02';
+  perform app_private.hr_daily_alerts('2026-11-02 10:00+02');
+  select title, body into r from public.notifications where code = 'hr_daily' and user_id = '00000000-0000-0000-0000-0000000000c7';
+  assert r.title = 'ملخص النهارده: 1 من 2 وصلوا، 1 متأخر', coalesce(r.title, 'nothing');
+  assert r.body like '%لسه ماجاش:%' and r.body like '%(40 د)%' and r.body not like '%مقطوع%', r.body;
+  delete from public.notifications; update public.hr_devices set last_seen = '2026-11-02 08:00+02';
+  perform app_private.hr_daily_alerts('2026-11-02 10:20+02');
+  assert exists (select 1 from public.notifications where body like '%مقطوع%'), 'a silent device is said';
+  delete from public.notifications; update public.hr_settings set rules = jsonb_set(coalesce(rules, '{}'), '{alerts}', '{"summary_hour": -1}') where id = 1;
+  perform app_private.hr_daily_alerts('2026-11-02 11:00+02'); assert not exists (select 1 from public.notifications), 'turned off';
+  update public.hr_settings set rules = rules - 'alerts' where id = 1;
+end $$;
 delete from public.notifications;
 insert into public.hr_requests (employee_id, type, half, start_date, end_date, status) values
   ('10000000-0000-0000-0000-000000000001', 'half', 'first', '2026-11-03', '2026-11-03', 'approved');

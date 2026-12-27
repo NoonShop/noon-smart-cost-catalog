@@ -13,7 +13,8 @@ import PeriodPicker from '../components/PeriodPicker.jsx';
 const BASE_COLS = [['base', 'الأساسي'], ['allowances', 'بدلات'], ['overtime', 'أوفرتايم'], ['overtimeAuto', 'أوفرتايم البصمة'], ['commission', 'عمولات'], ['bonus', 'مكافآت'], ['absence', 'خصم غياب'], ['late', 'خصم تأخير وانصراف'], ['penalties', 'جزاءات'], ['otherDeductions', 'خصومات تانية']];
 const NEG0 = ['absence', 'late', 'penalties', 'otherDeductions', 'loans'];
 
-export default function Payroll({ me, ctx, reload }) {
+export default function Payroll({ me, ctx, reload, query }) {
+  const [onlyDed, setOnlyDed] = useState(query?.get('f') === 'ded');
   const sd = ctx.settings.payroll_start_day;
   const cur = periodFor(ctx.today, sd).key;
   const [key, setKey] = useState(cur);
@@ -42,6 +43,8 @@ export default function Payroll({ me, ctx, reload }) {
   const COLS = stCols.length ? [...used, ['gross', 'المستحق'], ...stCols, ...loanCol, ['net', 'الصافي'], ['employerShare', 'حصة الشركة (تأمينات)']] : [...used, ...loanCol, ['net', 'الصافي']];
   const NEG = [...NEG0, ...stCols.map(([k]) => k)];
   const tot = Object.fromEntries(COLS.map(([k]) => [k, lines.reduce((s, l) => s + (l[k] || 0), 0)]));
+  const ded = (l) => (l.absence || 0) + (l.late || 0) + (l.penalties || 0); const nDed = lines.filter((l) => ded(l) > 0).length;
+  const shown = onlyDed ? lines.filter((l) => ded(l) > 0).sort((a, b) => ded(b) - ded(a)) : lines;
   const incomplete = period.to > ctx.today;
   const tooOld = period.from < ctx.since;
 
@@ -84,16 +87,17 @@ export default function Payroll({ me, ctx, reload }) {
       {tooOld && !run && <div className="err">الفترة دي قبل البيانات المتحملة ({ctx.since}). الأرقام ممكن تكون ناقصة.</div>}
       {run === null && !tooOld && <PayrollReview ctx={ctx} me={me} reload={reload} items={review} />}
       {run && <PayoutCard ctx={ctx} periodKey={key} lines={lines} payments={payments} onChange={loadPayments} />}
+      {nDed > 0 && <div className="pills"><button className={`pill ${onlyDed ? '' : 'on'}`} onClick={() => setOnlyDed(false)}>كل الموظفين ({lines.length})</button><button className={`pill ${onlyDed ? 'on' : ''}`} onClick={() => setOnlyDed(true)}>اللي عليهم خصم ({nDed})</button></div>}
       <div className="card flat scroll">
         <table className="t">
           <thead><tr><th scope="col">الموظف</th>{COLS.map(([k, h]) => <th scope="col" key={k}>{h}</th>)}</tr></thead>
-          <tbody>{lines.map((l) => (
+          <tbody>{shown.map((l) => (
             <tr key={l.employee_id} className="click" onClick={() => { window.location.hash = `/hr/employee/${l.employee_id}`; }}>
               <th scope="row" style={{ fontWeight: 600 }}>{l.name}</th>
               {COLS.map(([k]) => <td key={k} className={k === 'net' ? 'bold' : NEG.includes(k) && l[k] ? 'red' : ['overtime', 'commission', 'bonus', 'expenses'].includes(k) && l[k] ? 'green' : ''}>{l[k] ? `${NEG.includes(k) ? '-' : ''}${money(l[k])}` : '—'}</td>)}
             </tr>
           ))}</tbody>
-          <tfoot><tr><th scope="row">الإجمالي</th>{COLS.map(([k]) => <td key={k}>{tot[k] ? `${NEG.includes(k) ? '-' : ''}${money(tot[k])}` : '—'}</td>)}</tr></tfoot>
+          <tfoot><tr><th scope="row">{onlyDed ? 'إجمالي كل الموظفين' : 'الإجمالي'}</th>{COLS.map(([k]) => <td key={k}>{tot[k] ? `${NEG.includes(k) ? '-' : ''}${money(tot[k])}` : '—'}</td>)}</tr></tfoot>
         </table>
         {lines.length === 0 && <div className="empty">مفيش موظفين</div>}
       </div>

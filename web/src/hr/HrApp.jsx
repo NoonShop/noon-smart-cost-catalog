@@ -1,6 +1,6 @@
 // شؤون الموظفين جوه الموقع: كل الصفحات تحت #/hr/...
 // اللي معاه صلاحية hr_manage بيشوف كل الصفحات، والموظف المربوط بحسابه بيشوف صفحته وحضوره ومرتبه ويقدّم طلبات.
-import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import React, { useRef, Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { navGroups } from './lib/menu.js';
 import { loadContext } from './lib/data.js';
 import { Toaster, Loading, ErrorBox } from './components/ui.jsx';
@@ -39,13 +39,31 @@ import AppSetup from './components/AppSetup.jsx';
 import './hr.css';
 
 
+const EVERY = 3 * 60000;
+
 export default function HrApp({ param = '', query = '', profile }) {
   const [ctx, setCtx] = useState(null);
   const [error, setError] = useState(null);
-  const reload = useCallback(async () => {
-    try { setError(null); const c = await loadContext(); setCtx(c); return c; } catch (e) { setError(e); return null; }
+  const seq = useRef(0); const busy = useRef(0); const at = useRef(0);
+  // quiet: تحديث من ورا. لو فشل بيسيب اللي معروض، ولو حد حفظ حاجة في النص، تحميله هو اللي بيكسب
+  const reload = useCallback(async (quiet = false) => {
+    const silent = quiet === true; if (silent && busy.current) return null;
+    const n = ++seq.current; busy.current++;
+    try {
+      if (!silent) setError(null);
+      const c = await loadContext(); c.loadedAt = Date.now(); at.current = c.loadedAt;
+      if (n === seq.current) { setCtx(c); setError(null); } return c;
+    } catch (e) { if (!silent) setError(e); return null; } finally { busy.current--; }
   }, []);
   useEffect(() => { reload(); }, [reload]);
+  // الرئيسية والحضور بيتحدثوا لوحدهم كل 3 دقايق، ولما ترجع للصفحة. وهي مقفولة أو في الخلفية: لأ
+  const live = ['', 'attendance'].includes(param.split('/')[0]);
+  useEffect(() => {
+    if (!live) return undefined;
+    const go = () => { if (document.visibilityState === 'visible' && at.current && Date.now() - at.current >= EVERY - 1000) reload(true); };
+    const t = setInterval(go, 30000); document.addEventListener('visibilitychange', go);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', go); };
+  }, [live, reload]);
 
   if (error && !ctx) {
     const noAccess = /JSON object requested|0 rows|PGRST116/.test(String(error.message || error));

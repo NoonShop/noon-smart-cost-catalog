@@ -138,8 +138,9 @@
 .hr-app .db-panel { border-radius: 16px; padding: 22px; gap: 14px; }
 .hr-app .db-empty { color: var(--muted); font-size: 14px; }
 .hr-app .db-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-.hr-app .db-kpis > a { display: flex; flex-direction: column; gap: 4px; border-radius: 16px; padding: 18px 20px; text-decoration: none; font-weight: 600; }
-.hr-app .db-kpis > a:hover { box-shadow: inset 0 0 0 2px currentColor; }
+.hr-app .db-kpis > * { display: flex; flex-direction: column; gap: 4px; border-radius: 16px; padding: 18px 20px; text-decoration: none; font-weight: 600; }
+.hr-app .db-kpis > *:hover { box-shadow: inset 0 0 0 2px currentColor; }
+.hr-app .db-kpis > button { border: 0; text-align: start; cursor: pointer; } .hr-app #db-ask { scroll-margin-top: 80px; }
 .hr-app .db-kpis .row2 { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; } .hr-app .db-kpis svg { max-width: 50%; }
 .hr-app .db-kpis b { font-size: 36px; font-weight: 800; line-height: 1.3; } .hr-app .db-kpis .n { font-size: 14px; font-weight: 400; }
 .hr-app .db-kpis .here { background: #1F4FD8; color: #fff; } .hr-app .db-kpis .late { background: #FFE3C2; color: #6B3A00; }
@@ -186,7 +187,7 @@
 @media (max-width: 1000px) { .hr-app .db-main { grid-template-columns: minmax(0, 1fr); } .hr-app .db-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 700px) {
   .hr-app .db-quick { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; } .hr-app .db-quick .btn { flex: none; }
-  .hr-app .db-kpis { gap: 10px; } .hr-app .db-kpis > a { padding: 14px; font-size: 14px; } .hr-app .db-kpis b { font-size: 28px; } .hr-app .db-kpis .n { font-size: 13px; } .hr-app .db-kpis svg { width: 56px; }
+  .hr-app .db-kpis { gap: 10px; } .hr-app .db-kpis > * { padding: 14px; font-size: 14px; } .hr-app .db-kpis b { font-size: 28px; } .hr-app .db-kpis .n { font-size: 13px; } .hr-app .db-kpis svg { width: 56px; }
   .hr-app .db-panel { padding: 16px; } .hr-app .db-dec > div > button { gap: 10px; } .hr-app .db-dec .w > span { font-size: 13px; }
   .hr-app .db-rate text { font-size: 24px; }
 }

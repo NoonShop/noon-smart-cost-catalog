@@ -11,18 +11,10 @@ import { AppealCard } from '../components/DayActions.jsx';
 import { ServiceCard, serviceText } from '../components/ServiceBits.jsx';
 import { reviewItems } from '../components/PayrollReview.jsx';
 import { probationDue } from '../lib/onboarding.js';
-import { endingContracts, inDays, missingOf, nDays, upcoming } from '../lib/info.js';
+import { bucket, endingContracts, inDays, missingOf, nDays, upcoming } from '../lib/info.js';
 import { expiringDocs, DOC_KINDS } from '../components/PayExtras.jsx';
 
 const GREEN = '#0B8F8A', AMBER = '#F08A24', RED = '#C2314B', BLUE = '#1F4FD8';
-// حالة الموظف النهارده في كلمة واحدة
-const bucket = (d) => {
-  const s = d?.status;
-  if (s === 'present' || s === 'mission') return d.lateMin && !d.flags.includes('في السماح') ? 'late' : 'ontime';
-  if (s === 'absent') return 'absent';
-  if (['leave', 'sick', 'unpaid'].includes(s)) return 'leave';
-  return s === 'today' ? 'notYet' : s === 'no_punch' ? 'noPunch' : 'off';
-};
 const ORDER = { absent: 0, late: 1, notYet: 2, leave: 3, ontime: 4, off: 5, noPunch: 6 };
 
 const dur = (m) => { const h = Math.floor(m / 60); const x = Math.round(m % 60); return [h && `${h} س`, (x || !h) && `${x} د`].filter(Boolean).join(' '); };
@@ -80,7 +72,7 @@ function Today({ rows, counts, expected }) {
           <div>{expected ? <><b>{here}</b><span>من {expected}</span></> : <span>يوم راحة</span>}</div></div>
         <div className="keys">{S.map(([x, l, c]) => <button key={x} data-k={x} aria-pressed={k === x && counts[x] > 0} disabled={!counts[x]} onClick={() => setPick(x)}><i style={{ background: c }} /><span>{l}</span><b>{counts[x]}</b></button>)}</div>
       </div>
-      {k && <div className="db-people">{list.slice(0, 8).map((r) => <a key={r.e.id} className="db-person" href={`#/hr/employee/${r.e.id}`}><span>{r.e.full_name}</span><span className="muted">{r.today?.in != null ? timeLabel(r.today.in) : ''}{r.b === 'late' ? <b> متأخر {dur(r.today.lateMin)}</b> : null}</span></a>)}{list.length > 8 && <a className="small" href="#/hr/attendance">و{list.length - 8} كمان</a>}</div>}
+      {k && <div className="db-people">{list.slice(0, 8).map((r) => <a key={r.e.id} className="db-person" href={`#/hr/employee/${r.e.id}`}><span>{r.e.full_name}</span><span className="muted">{r.today?.in != null ? timeLabel(r.today.in) : ''}{r.b === 'late' ? <b> متأخر {dur(r.today.lateMin)}</b> : null}</span></a>)}{list.length > 8 && <a className="small" href={`#/hr/attendance?s=${k}`}>و{list.length - 8} كمان</a>}</div>}
       {extra.length > 0 && <div className="muted">جم في يوم راحتهم: {extra.map((r) => r.e.full_name).join('، ')}</div>}
       {non.length > 0 && <div className="muted" data-k="noPunch">مش على البصمة: {non.length > 5 ? `${non.length} موظف` : non.map((r) => r.e.full_name).join('، ')}</div>}
     </section>
@@ -91,7 +83,7 @@ function Today({ rows, counts, expected }) {
 function Decisions({ items, today }) {
   const [open, setOpen] = useState(null); const [all, setAll] = useState(false);
   return (
-    <section className="card db-panel">
+    <section className="card db-panel" id="db-ask">
       <div className="between"><h2>طلبات مستنية ردك</h2>{items.length > 0 && <b className="db-n">{items.length}</b>}</div>
       {!items.length && <div className="db-empty">مفيش طلبات مستنية. أي طلب جديد هيظهر هنا.</div>}
       {items.length > 0 && <div className="db-dec">{(all ? items : items.slice(0, 6)).map((t) => {
@@ -207,19 +199,19 @@ const days = Object.values(hist).filter((d) => d.ontime + d.late > 0).sort((a, b
   const ded = view.rows.map((r) => r.p.money.absence + r.p.money.late + r.p.money.penalties); const abs = view.rows.reduce((s, r) => s + r.p.totals.absent, 0);
   const cmp = last && expected ? (c.late === last.late ? 'زي آخر يوم شغل' : `${c.late < last.late ? 'أقل' : 'أكتر'} من آخر يوم شغل بـ ${Math.abs(c.late - last.late)}`) : 'النهارده راحة';
   const KPI = [
-    ['here', 'موجودين دلوقتي', here, expected ? `من ${expected} موظف` : 'النهارده راحة', '#/hr/attendance', tail.map((d) => d.ontime + d.late)],
-    ['late', 'متأخرين النهارده', c.late, cmp, '#/hr/attendance', tail.map((d) => d.late)],
-    ['ask', 'طلبات مستنية', todo.length, !todo.length ? 'مفيش حاجة مستنياك' : oldest > 0 ? `أقدمها من ${oldest === 1 ? 'امبارح' : nDays(oldest)}` : 'كلها النهارده', '#/hr/requests', []],
-    canPay ? ['ded', 'خصومات الشهر', money(ded.reduce((a, b) => a + b, 0)), `ج.م على ${ded.filter((x) => x > 0).length} موظف`, '#/hr/payroll', []] : ['ded', 'أيام غياب الشهر', abs, `على ${view.rows.filter((r) => r.p.totals.absent).length} موظف`, '#/hr/reports', tail.map((d) => d.absent)],
+    ['here', 'موجودين دلوقتي', here, expected ? `من ${expected} موظف` : 'النهارده راحة', '#/hr/attendance?s=here', tail.map((d) => d.ontime + d.late)],
+    ['late', 'متأخرين النهارده', c.late, cmp, '#/hr/attendance?s=late', tail.map((d) => d.late)],
+    ['ask', 'طلبات مستنية', todo.length, !todo.length ? 'مفيش حاجة مستنياك' : oldest > 0 ? `أقدمها من ${oldest === 1 ? 'امبارح' : nDays(oldest)}` : 'كلها النهارده', null, []],
+    canPay ? ['ded', 'خصومات الشهر', money(ded.reduce((a, b) => a + b, 0)), `ج.م على ${ded.filter((x) => x > 0).length} موظف`, '#/hr/payroll?f=ded', []] : ['ded', 'أيام غياب الشهر', abs, `على ${view.rows.filter((r) => r.p.totals.absent).length} موظف`, '#/hr/reports', tail.map((d) => d.absent)],
   ];
   return (
     <div className="page db">
       <div className="between">
-        <div><h1>أهلاً يا {(me.full_name || '').split(' ')[0]}</h1><div className="db-sub">{dayLabel(ctx.today)}، {online ? 'جهاز البصمة متوصل' : <span className="red">جهاز البصمة مقطوع، آخر بصمات {ago(ctx.settings.device_last_seen)}</span>}</div></div>
+        <div><h1>أهلاً يا {(me.full_name || '').split(' ')[0]}</h1><div className="db-sub">{dayLabel(ctx.today)}، {online ? 'جهاز البصمة متوصل' : <span className="red">جهاز البصمة مقطوع، آخر بصمات {ago(ctx.settings.device_last_seen)}</span>}. الأرقام اتحدثت {new Date(ctx.loadedAt).toLocaleTimeString('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', hour: 'numeric', minute: '2-digit' })}</div></div>
         <div className="db-quick"><a className="btn primary" href="#/hr/employees">الموظفين</a><a className="btn" href="#/hr/announcements">إعلان للفريق</a><a className="btn" href="#/hr/services">سلفة أو مصروف</a><button className="btn" onClick={reload}>حدّث الأرقام</button></div>
       </div>
       <AppSetup compact />
-      <div className="db-kpis">{KPI.map(([k, l, v, n, h, sp]) => <a key={k} data-k={k} className={k} href={h}><span>{l}</span><span className="row2"><b>{v}</b><Spark v={sp} /></span><span className="n">{n}</span></a>)}</div>
+      <div className="db-kpis">{KPI.map(([k, l, v, n, h, sp]) => { const inside = <><span>{l}</span><span className="row2"><b>{v}</b><Spark v={sp} /></span><span className="n">{n}</span></>; return h ? <a key={k} data-k={k} className={k} href={h}>{inside}</a> : <button key={k} data-k={k} className={k} onClick={() => document.getElementById('db-ask')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })}>{inside}</button>; })}</div>
       <div className="db-main">
         <section className="card db-panel">
           <div className="between"><h2>نسبة الحضور في الميعاد</h2>{view.prev.length > 0 && <div className="dash-legend">{view.cur.length > 0 && <span><i style={{ background: BLUE }} />الشهر ده</span>}<span><i style={{ background: AMBER }} />اللي فات</span></div>}</div>
