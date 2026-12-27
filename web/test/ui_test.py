@@ -1109,6 +1109,21 @@ with sync_playwright() as pw:
         or pk.locator("table tbody tr").count() == n_out, "the filter is kept"
     assert pk.locator("table tbody tr").count() == n_out, "same rows after coming back"
     pk.screenshot(path=f"{OUT}/64_back_keeps_place.png")
+    # the floating pricing calculator: opens over the page, by hand or from a SKU / barcode
+    url_before = pk.url
+    pk.click(".pcalc-fab"); pk.wait_for_selector(".pcalc")
+    pk.fill(".pcalc-fields label:has-text('التكلفة') input", "50")
+    wait_text(pk, ".pcalc-box.main", "ر.س")
+    pk.fill(".pcalc-fields label:has-text('سعر البيع') input", "60")
+    wait_text(pk, ".pcalc-at", "بيخسر")
+    pk.fill(".pcalc-fields label:has-text('سعر البيع') input", "200")
+    wait_text(pk, ".pcalc-at", "يحقق الهدف")
+    pk.fill(".pcalc-code input", "6281000000011"); pk.click(".pcalc-code button")
+    wait_text(pk, ".pcalc-prod", "N40292817")
+    assert pk.url == url_before, "the page stays as it is"
+    pk.screenshot(path=f"{OUT}/65_price_calc.png")
+    pk.keyboard.press("Escape"); pk.wait_for_timeout(200)
+    assert pk.locator(".pcalc").count() == 0, "Esc closes it"
     # the lists' search boxes find products by barcode too (the barcode of N40292817A/B)
     pk.goto(URL + "#/noon-tools/problems"); pk.wait_for_selector(".npp-table tbody tr")
     pk.fill("input.npp-q", "6281000000011")

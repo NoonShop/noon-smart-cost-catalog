@@ -6,6 +6,7 @@ import { Loading, ErrorBox, can } from './ui.jsx'
 import AuthScreen, { SetPassword } from './pages/AuthScreen.jsx'
 import Dashboard from './pages/Dashboard.jsx'
 import TopBar from './pages/TopBar.jsx'
+import PriceCalc from './pages/PriceCalc.jsx'
 import './shell.css'
 const Catalog = lazy(() => import('./pages/Catalog.jsx'))   // loaded the first time the page opens
 const Product = lazy(() => import('./pages/Product.jsx'))   // loaded the first time the page opens
@@ -232,6 +233,7 @@ export default function App() {
         <TopBar route={route} pages={nav} counts={counts} profile={profile} />
         <main className="content"><Suspense fallback={<Loading />}>{page}</Suspense></main>
       </div>
+      {nav.some((n) => n.path === 'catalog') && <PriceCalc />}
     </div>
   )
 }
