@@ -70,14 +70,13 @@ with sync_playwright() as pw:
         open_hr(hr, t); page_ok(hr, f"HR «{t or 'home'}»")
 
     open_hr(hr, "")
-    stats = dict(zip(hr.locator(".stats .stat .muted").all_inner_texts(), hr.locator(".stats .stat .v").all_inner_texts()))
+    head = hr.inner_text(".db-board header"); n_of = lambda k: hr.locator(f".db-filters [data-k={k}] b").inner_text()
     if is_friday:
-        check("home: no «مش على البصمة» counter on a day off", "مش على البصمة" not in stats, str(stats))
+        check("home: a day off says so, nobody «مش على البصمة»", "النهارده راحة" in head and hr.locator("[data-k=noPunch]").count() == 0, head)
     else:
-        check("home: كريم and the admin counted «مش على البصمة», nobody absent", stats.get("مش على البصمة") == "2" and stats.get("غايب") == "0", str(stats))
-    check("home: counted out of who should be here", ("من 0" if is_friday else "من 3") in stats.get("حاضر", ""), str(stats))
-    if not is_friday:
-        check("home: the 3 who punched today are present", stats.get("حاضر", "").startswith("3 "), str(stats))
+        off = hr.inner_text(".db-board [data-k=noPunch]")
+        check("home: كريم and the admin are «مش على البصمة», nobody absent", "كريم" in off and "مدير الاختبار" in off and n_of("absent") == "0", off)
+        check("home: the 3 who punched today, out of 3", "3 من 3" in head and n_of("here") == "3" and hr.locator(".db-line .in").count() == 3, head)
 
     open_hr(hr, "payroll")
     hr.click("button[aria-label='الفترة اللي قبلها']"); hr.wait_for_timeout(500)
@@ -330,8 +329,10 @@ with sync_playwright() as pw:
     emp.click("button.pill:has-text('شهادة')"); emp.locator("label.f:has-text('مقدمة') input").fill("بنك مصر"); emp.click("button:has-text('ابعت الطلب')"); emp.wait_for_selector(".list .item:has-text('بنك مصر')", timeout=10000)
     emp.locator("label.check:has-text('من غير اسمي') input").check(); emp.locator(".card:has(h2:text-is('شكوى أو اقتراح')) textarea").fill("المكتب محتاج مروحة"); emp.locator(".card:has(h2:text-is('شكوى أو اقتراح')) button.primary").click(); emp.wait_for_timeout(1200)
     check("services: three requests and an anonymous complaint", sql("select count(*) from public.hr_services") == "3" and sql("select count(*) from public.hr_complaints where employee_id is null") == "1"); page_ok(emp, "my services after"); shot(emp, "my_services")
-    open_hr(emp, "my-file"); emp.locator("label.f:has-text('الرقم القومي') input").fill("29512251234567"); emp.wait_for_timeout(200)
-    check("file: the birth date comes from the national id", emp.locator("label.f:has-text('تاريخ الميلاد') input").input_value() == "1995-12-25")
+    born = t0 + datetime.timedelta(days=5)   # so his birthday is always within the two weeks shown on the home page
+    if (born.month, born.day) == (2, 29): born += datetime.timedelta(days=1)
+    open_hr(emp, "my-file"); emp.locator("label.f:has-text('الرقم القومي') input").fill(f"295{born:%m%d}1234567"); emp.wait_for_timeout(200)
+    check("file: the birth date comes from the national id", emp.locator("label.f:has-text('تاريخ الميلاد') input").input_value() == f"1995-{born:%m-%d}")
     emp.locator("label.f:has-text('العنوان') input").fill("مدينة نصر"); emp.locator("label.f:has-text('بتقبض إزاي') select").select_option("instapay"); emp.locator("label.f:has-text('حساب') input").fill("ahmed@instapay")
     emp.click("button:has-text('احفظ البيانات')"); emp.wait_for_timeout(1500)
     check("file: saved, and the locked fields are locked", sql("select address || pay_account from public.hr_employee_info") == "مدينة نصرahmed@instapay" and emp.locator("label.f:has-text('الرقم القومي') input").is_disabled())
@@ -380,10 +381,10 @@ with sync_playwright() as pw:
     sql(f"insert into public.hr_requests (employee_id, type, start_date, end_date, status, reason) select id, 'annual', '{work}', '{work}', 'pending', 'فرح' from public.hr_employees where code = '103'")
     emp2 = "كارت شخصي"; sql(f"insert into public.hr_services (employee_id, kind, details) values ('{aid}', 'other', '{emp2}')")
     open_hr(hr, ""); body = hr.inner_text("body"); page_ok(hr, "home, full")
-    check("home: waiting for a decision", "مستني قرارك" in body and "فرح" in body and emp2 in body); check("home: the contract that ends and the training ahead", "عقد أحمد بيخلص" in body and "تدريب خدمة العملاء" in body, body[-1500:]); check("home: his birthday", "عيد ميلاد" in body or t0.month != 12)
+    check("home: waiting for a decision", "مستني قرارك" in body and "فرح" in body and emp2 in body); check("home: the contract that ends and the training ahead", "عقد أحمد بيخلص" in body and "تدريب خدمة العملاء" in body, body[-1500:]); check("home: his birthday", "عيد ميلاد" in body)
     wd = t0 - datetime.timedelta(days=1) if is_friday else t0
     hr.clock.set_fixed_time(datetime.datetime(wd.year, wd.month, wd.day, 15, 0)); open_hr(hr, ""); hr.wait_for_timeout(500); shot(hr, "dash")
-    hr.locator(".dash-tiles .stat", has=hr.locator("text=حاضر")).first.click(); check("home: a counter lists its people", "حاضر (" in hr.inner_text("body"), hr.inner_text("body")[:600])
+    n = int(hr.locator(".db-filters [data-k=here] b").inner_text()); hr.click(".db-filters [data-k=here]"); check("home: a counter lists its people", n > 0 and hr.locator(".db-line").count() == n, str(n))
     hr.set_viewport_size({"width": 390, "height": 844}); open_hr(hr, ""); hr.wait_for_timeout(400); shot(hr, "dash_m")
     check("home: fits a phone", hr.evaluate("document.documentElement.scrollWidth <= 392"), str(hr.evaluate("document.documentElement.scrollWidth")))
     emp.set_viewport_size({"width": 390, "height": 844})

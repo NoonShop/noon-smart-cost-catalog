@@ -40,13 +40,15 @@ export function nextYearly(today, date) {
 
 // اللي جاي في الأيام اللي جاية: أعياد ميلاد، سنين شغل، إجازات رسمية، تدريب، آخر يوم لحد مستقيل
 export function upcoming(ctx, days = 14) {
-  const out = []; const lim = addDays(ctx.today, days); const inR = (d) => d >= ctx.today && d <= lim;
+  const out = []; const years = {}; const lim = addDays(ctx.today, days); const inR = (d) => d >= ctx.today && d <= lim;
   for (const e of ctx.employees) {
     if (!e.active) continue;
     const i = infoOf(ctx, e.id);
     if (i.birth_date) { const d = nextYearly(ctx.today, i.birth_date); if (inR(d)) out.push({ d, icon: '🎂', t: `عيد ميلاد ${e.full_name}`, href: `#/hr/employee/${e.id}` }); }
-    if (e.hire_date && e.hire_date < ctx.today) { const d = nextYearly(ctx.today, e.hire_date); const n = +d.slice(0, 4) - +e.hire_date.slice(0, 4); if (n > 0 && inR(d)) out.push({ d, icon: '🏅', t: `${e.full_name} بيكمّل ${n === 1 ? 'سنة' : n === 2 ? 'سنتين' : n <= 10 ? `${n} سنين` : `${n} سنة`} معانا`, href: `#/hr/employee/${e.id}` }); }
+    if (e.hire_date && e.hire_date < ctx.today) { const d = nextYearly(ctx.today, e.hire_date); const n = +d.slice(0, 4) - +e.hire_date.slice(0, 4); if (n > 0 && inR(d)) (years[`${d}|${n}`] ||= []).push(e); }
   }
+  // اللي اتعيّنوا في نفس اليوم في سطر واحد
+  for (const [k, l] of Object.entries(years)) { const n = +k.slice(11); const names = l.length > 3 ? `${l.slice(0, 3).map((e) => e.full_name).join('، ')} و${l.length - 3} كمان` : l.map((e) => e.full_name).join('، '); out.push({ d: k.slice(0, 10), icon: '🏅', t: `${names}: ${n === 1 ? 'سنة' : n === 2 ? 'سنتين' : n <= 10 ? `${n} سنين` : `${n} سنة`} معانا`, href: l.length === 1 ? `#/hr/employee/${l[0].id}` : '#/hr/employees' }); }
   for (const h of ctx.holidays) if (inR(h.day)) out.push({ d: h.day, icon: '🏖️', t: `إجازة رسمية: ${h.name}`, href: '#/hr/rules' });
   const name = (id) => ctx.employees.find((e) => e.id === id);
   const tr = {};

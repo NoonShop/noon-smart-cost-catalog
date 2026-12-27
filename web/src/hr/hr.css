@@ -127,36 +127,116 @@
 .hr-app .org-box { display: inline-flex; flex-direction: column; gap: 2px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; text-decoration: none; color: var(--text) !important; }
 .hr-app .org > li > .org-box { background: var(--green-soft); border-color: transparent; }
 
-/* الصفحة الرئيسية */
-.hr-app .dash-cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
-.hr-app .dash-quick { display: flex; gap: 6px; flex-wrap: wrap; }
-.hr-app .dash-strip { display: flex; gap: 2px; height: 14px; border-radius: 7px; overflow: hidden; background: #EEF0ED; }
-.hr-app .dash-tiles { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
-.hr-app .dash-tiles .stat { border: 1px solid var(--line); text-align: start; cursor: pointer; padding: 10px 12px; align-items: flex-start; }
-.hr-app .dash-tiles .stat.on, .hr-app .dash-teams button.on { border-color: var(--green); box-shadow: inset 0 0 0 1px var(--green); }
-.hr-app .dash-teams { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
-.hr-app .dash-teams button { display: flex; flex-direction: column; gap: 6px; text-align: start; background: #FAFBF9; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; font-size: 13px; }
-.hr-app .dash-teams .bar { display: block; }
-.hr-app .dash-big { font-size: 28px; font-weight: 700; }
-.hr-app .dash-big small { font-size: 13px; font-weight: 500; color: var(--muted); }
-.hr-app a.alert { color: inherit; text-decoration: none; margin: 0; padding: 6px 0; }
+/* الصفحة الرئيسية: لوحة اليوم الغامقة هي البطل، والباقي أبيض وهادي */
+.hr-app .db h1, .hr-app .db h2, .hr-app .db-board header p, .hr-app .db-pay b { font-family: 'Noto Kufi Arabic', 'IBM Plex Sans Arabic', sans-serif; }
+.hr-app .db { font-variant-numeric: tabular-nums; }
+.hr-app .db .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.hr-app .db-quick { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.hr-app .dash-cols { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 5fr); gap: 16px; align-items: start; }
+.hr-app .db-panel { border-radius: 10px; padding: 20px; gap: 16px; }
+.hr-app .db-panel h2 { font-size: 16px; line-height: 1.6; }
+.hr-app .db-panel h3 { font-size: 14px; }
+.hr-app .db-n { color: var(--red); font-size: 18px; }
+.hr-app .db-empty { color: var(--muted); font-size: 14px; }
+
+.hr-app .db-board { --mint: #86D7B0; --late: #FFB648; --gone: #FF9A8B; --rest: #A5C3F2; --rule: rgba(255, 255, 255, .11); --soft: #B9CEC6; background: #0E3B30; color: #fff; border-radius: 20px; padding: 24px 28px 18px; display: flex; flex-direction: column; gap: 18px; }
+.hr-app .db-board header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px 24px; flex-wrap: wrap; }
+.hr-app .db-board h1 { font-size: 15px; font-weight: 600; color: var(--soft); line-height: 1.6; }
+.hr-app .db-board header p { margin: 0; font-size: 32px; font-weight: 700; line-height: 1.5; }
+.hr-app .db-device { font-size: 13px; color: var(--soft); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 4px; }
+.hr-app .db-device i { width: 8px; height: 8px; border-radius: 4px; background: var(--mint); }
+.hr-app .db-device i.bad { background: var(--gone); }
+.hr-app .db-device span { border-inline-start: 1px solid var(--rule); padding-inline-start: 8px; }
+.hr-app .db-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.hr-app .db-filters button { min-height: 38px; padding: 0 14px; border-radius: 19px; border: 1px solid var(--rule); background: transparent; color: #fff; font-size: 14px; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; }
+.hr-app .db-filters button b { font-size: 16px; }
+.hr-app .db-filters button.zero { color: var(--soft); cursor: default; }
+.hr-app .db-filters button:not(:disabled):hover { border-color: var(--soft); }
+.hr-app .db-filters button[aria-pressed=true] { background: #fff; color: #0E3B30; border-color: #fff; }
+.hr-app .db-filters i { width: 9px; height: 9px; border-radius: 3px; background: var(--mint); }
+.hr-app .db-filters i.late { background: var(--late); } .hr-app .db-filters i.absent { background: var(--gone); } .hr-app .db-filters i.leave { background: var(--rest); }
+.hr-app .db-filters i.notYet { background: transparent; border: 2px solid var(--soft); }
+.hr-app .db-filters select { margin-inline-start: auto; height: 38px; max-width: 100%; border-radius: 8px; border: 1px solid var(--rule); background: #164A3D; color: #fff; padding: 0 10px; font-size: 14px; }
+.hr-app .db-filters select option { background: #fff; color: var(--text); }
+.hr-app .db-board :focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
+.hr-app .db-axis, .hr-app .db-line, .hr-app .db-grid { display: grid; grid-template-columns: 170px minmax(0, 1fr) 150px; column-gap: 16px; }
+.hr-app .db-axis { height: 38px; font-size: 12px; color: var(--soft); }
+.hr-app .db-axis > div { position: relative; }
+.hr-app .db-axis > div span { position: absolute; bottom: 4px; transform: translateX(50%); white-space: nowrap; }
+.hr-app .db-lines { position: relative; }
+.hr-app .db-grid { position: absolute; inset: 0; pointer-events: none; }
+.hr-app .db-grid > div { grid-column: 2; position: relative; }
+.hr-app .db-grid i { position: absolute; inset-block: 0; border-inline-start: 1px solid var(--rule); }
+.hr-app .db-grid em { position: absolute; inset-block: -4px 0; border-inline-start: 2px solid var(--yellow); z-index: 2; }
+.hr-app .db-grid em span { position: absolute; bottom: 100%; inset-inline-start: -1px; transform: translateX(50%); background: var(--yellow); color: #1B2420; font: 700 12px/20px 'IBM Plex Sans Arabic', sans-serif; padding: 0 8px; border-radius: 4px; white-space: nowrap; }
+.hr-app a.db-line { min-height: 36px; align-items: center; color: #fff; text-decoration: none; border-top: 1px solid var(--rule); font-size: 14px; }
+.hr-app a.db-line:hover { background: rgba(255, 255, 255, .05); }
+.hr-app .db-line .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.hr-app .db-line .track { position: relative; height: 16px; }
+.hr-app .db-line .track i { position: absolute; inset-block: 0; border-radius: 3px; }
+.hr-app .db-line .shift { background: rgba(255, 255, 255, .08); }
+.hr-app .db-line .in { background: var(--mint); min-width: 4px; }
+.hr-app .db-line .in.open { border-end-end-radius: 0; border-start-end-radius: 0; }
+.hr-app .db-line .gap { background: repeating-linear-gradient(45deg, var(--late) 0 3px, transparent 3px 7px); }
+.hr-app .db-line.absent .shift { background: none; border: 1px dashed var(--gone); }
+.hr-app .db-line.leave .shift { background: var(--rest); opacity: .45; }
+.hr-app .db-line .at { font-size: 13px; color: var(--soft); white-space: nowrap; text-align: end; display: flex; flex-direction: column; line-height: 1.35; padding-block: 2px; }
+.hr-app .db-line .at small, .hr-app .db-line.notYet .at { color: var(--late); font-size: 12px; }
+.hr-app .db-line.absent .at { color: var(--gone); font-weight: 600; } .hr-app .db-line.leave .at { color: var(--rest); }
+.hr-app .db-none { padding: 14px 0; color: var(--soft); }
+.hr-app .db-board footer { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 13px; color: var(--soft); border-top: 1px solid var(--rule); padding-top: 12px; align-items: center; }
+.hr-app .db-board footer a, .hr-app .db-board footer button { color: #fff; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 4px; }
+.hr-app .db-board footer a { margin-inline-start: auto; }
+
+.hr-app .db-dec > div { border-top: 1px solid var(--line-2); }
+.hr-app .db-dec > div > button { width: 100%; display: flex; align-items: center; gap: 14px; text-align: start; background: none; border: 0; padding: 12px 0; cursor: pointer; }
+.hr-app .db-dec .w { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(90px, 150px) minmax(0, 1fr); gap: 0 14px; font-size: 14px; }
+.hr-app .db-dec .w small { grid-column: 2; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hr-app .db-dec .age { font-size: 13px; color: var(--muted); white-space: nowrap; } .hr-app .db-dec .age.old { color: var(--amber); font-weight: 600; }
+.hr-app .db-dec .body { padding: 0 0 16px; }
+.hr-app .db-dec .body > .stack { border: 0 !important; background: #F7F8F6; border-radius: 8px !important; padding: 14px !important; }
+.hr-app .db-dec .body > .stack > .between:first-child { display: none; }
+
+.hr-app .db-pay { display: flex; gap: 24px; align-items: flex-end; justify-content: space-between; }
+.hr-app .db-pay > div { display: flex; flex-direction: column; }
+.hr-app .db-pay b { font-size: 26px; line-height: 1.5; } .hr-app .db-pay .ded b { font-size: 18px; color: var(--red); }
+.hr-app .db-pay span { font-size: 13px; color: var(--muted); }
+.hr-app .db-list a { display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line-2); color: var(--text); text-decoration: none; font-size: 14px; line-height: 1.6; }
+.hr-app .db-list a:hover span, .hr-app .db-next a:hover span { text-decoration: underline; text-underline-offset: 4px; }
+.hr-app .db-list i { width: 4px; border-radius: 2px; flex: none; }
+.hr-app .db-next a { display: flex; gap: 14px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line-2); color: var(--text); text-decoration: none; font-size: 14px; }
+.hr-app .db-next time { width: 52px; flex: none; text-align: center; font-size: 12px; color: var(--muted); display: flex; flex-direction: column; line-height: 1.4; } .hr-app .db-next time b { font-size: 18px; color: var(--green); }
+.hr-app .db-next small { display: block; color: var(--muted); font-size: 12px; }
+.hr-app .db-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; border-top: 1px solid var(--line); padding-top: 16px; }
+.hr-app .db-cmp { width: 100%; border-collapse: collapse; font-size: 13px; }
+.hr-app .db-cmp th, .hr-app .db-cmp td { text-align: start; padding: 8px 0; padding-inline-end: 12px; border-top: 1px solid var(--line-2); font-weight: 400; white-space: nowrap; }
+.hr-app .db-cmp thead th { border: 0; color: var(--muted); font-size: 12px; padding-top: 0; }
+.hr-app .db-late { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; font-size: 13px; color: var(--text); text-decoration: none; }
+.hr-app .db-late small { color: var(--muted); } .hr-app .db-late i { grid-column: 1 / -1; height: 5px; border-radius: 0 3px 3px 0; background: var(--late-bar, #C98500); border-start-start-radius: 0; }
+.hr-app a.alert { color: inherit; text-decoration: none; margin: 0; padding: 0; }
 .hr-app a.alert:hover { text-decoration: underline; }
 .hr-app .dash-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; }
 .hr-app .dash-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-inline-end: 6px; }
-.hr-app .dash-chart { display: flex; gap: 6px; height: 150px; }
-.hr-app .dash-chart a { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; align-items: center; text-decoration: none; color: var(--muted); border-radius: 8px; padding-top: 4px; }
+.hr-app .dash-chart { display: flex; gap: 6px; height: 170px; }
+.hr-app .dash-chart a { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; align-items: center; text-decoration: none; color: var(--muted); border-radius: 6px; padding-top: 4px; }
 .hr-app .dash-chart a.on { background: #F1F4F0; color: var(--text); }
-.hr-app .dash-chart .col { flex: 1; width: 100%; max-width: 20px; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; min-height: 0; }
+.hr-app .dash-chart .col { flex: 1; width: 100%; max-width: 22px; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; min-height: 0; }
 .hr-app .dash-chart .col i { display: block; width: 100%; border-radius: 1px; }
 .hr-app .dash-chart .col i:first-child { border-radius: 4px 4px 1px 1px; }
-.hr-app .dash-chart .x { font-size: 11px; }
-@media (max-width: 900px) {
-  .hr-app .dash-cols { grid-template-columns: minmax(0, 1fr); }
-  .hr-app .dash-quick { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; padding-bottom: 2px; }
-  .hr-app .dash-quick .btn { flex: 0 0 auto; }
-  .hr-app .dash-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .hr-app .dash-tiles .stat .v { font-size: 22px; }
-  .hr-app .dash-teams { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.hr-app .dash-chart .x { font-size: 12px; }
+@media (max-width: 1000px) { .hr-app .dash-cols { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 700px) {
+  .hr-app .db-quick { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; } .hr-app .db-quick .btn { flex: none; }
+  .hr-app .db-board { padding: 18px 16px 14px; border-radius: 16px; gap: 14px; }
+  .hr-app .db-board header p { font-size: 25px; }
+  .hr-app .db-filters button { padding: 0 11px; font-size: 13px; } .hr-app .db-filters select { margin: 0; width: 100%; height: 42px; }
+  .hr-app .db-axis, .hr-app .db-grid { grid-template-columns: minmax(0, 1fr); } .hr-app .db-axis > span { display: none; } .hr-app .db-grid > div { grid-column: 1; }
+  .hr-app .db-line { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; padding: 8px 0; }
+  .hr-app .db-line .track { grid-column: 1 / -1; grid-row: 2; height: 12px; } .hr-app .db-line .at { flex-direction: row-reverse; gap: 8px; }
+  .hr-app .db-axis > div span:nth-child(even) { display: none; }
+  .hr-app .db-board footer a { margin: 0; }
+  .hr-app .db-panel { padding: 16px; } .hr-app .db-two { grid-template-columns: minmax(0, 1fr); }
+  .hr-app .db-dec .w { grid-template-columns: minmax(0, 1fr); } .hr-app .db-dec .w small { grid-column: 1; } .hr-app .db-dec > div > button { gap: 10px; }
 }
 
 /* صفحتي: مداخل سريعة */

@@ -70,7 +70,9 @@ jobs:
           timeout -k 10 800 docker compose exec -T storage sh -c '
             root="${FILE_STORAGE_BACKEND_PATH:-${STORAGE_FILE_BACKEND_PATH:-/var/lib/storage}}"; cd "$root"
             dirs=$(find . -maxdepth 4 -type d -name hr-attachments)
-            if [ -z "$dirs" ]; then echo "no hr-attachments folder under $root" >&2; exit 4; fi
+            if [ -z "$dirs" ]; then
+              echo "no hr-attachments folder under $root yet: an empty archive (the backup job compares it with the database)" >&2
+              mkdir -p /tmp/hr-empty; tar -czf - -C /tmp/hr-empty .; exit 0; fi
             tar -czf - $dirs' </dev/null
           SH
           # a complete, readable archive with as many files as the database knows about
