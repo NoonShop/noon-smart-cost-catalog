@@ -70,13 +70,13 @@ with sync_playwright() as pw:
         open_hr(hr, t); page_ok(hr, f"HR «{t or 'home'}»")
 
     open_hr(hr, "")
-    head = hr.inner_text(".db-board header"); n_of = lambda k: hr.locator(f".db-filters [data-k={k}] b").inner_text()
+    kpi = hr.inner_text(".db-kpis [data-k=here]"); n_of = lambda k: hr.locator(f".db-donut [data-k={k}] b").inner_text()
     if is_friday:
-        check("home: a day off says so, nobody «مش على البصمة»", "النهارده راحة" in head and hr.locator("[data-k=noPunch]").count() == 0, head)
+        check("home: a day off says so, nobody «مش على البصمة»", "النهارده راحة" in kpi and hr.locator("[data-k=noPunch]").count() == 0, kpi)
     else:
-        off = hr.inner_text(".db-board [data-k=noPunch]")
+        off = hr.inner_text("[data-k=noPunch]")
         check("home: كريم and the admin are «مش على البصمة», nobody absent", "كريم" in off and "مدير الاختبار" in off and n_of("absent") == "0", off)
-        check("home: the 3 who punched today, out of 3", "3 من 3" in head and n_of("here") == "3" and hr.locator(".db-line .in").count() == 3, head)
+        check("home: the 3 who punched today, out of 3", "من 3" in kpi and hr.inner_text(".db-kpis [data-k=here] b") == "3", kpi)
 
     open_hr(hr, "payroll")
     hr.click("button[aria-label='الفترة اللي قبلها']"); hr.wait_for_timeout(500)
@@ -381,10 +381,10 @@ with sync_playwright() as pw:
     sql(f"insert into public.hr_requests (employee_id, type, start_date, end_date, status, reason) select id, 'annual', '{work}', '{work}', 'pending', 'فرح' from public.hr_employees where code = '103'")
     emp2 = "كارت شخصي"; sql(f"insert into public.hr_services (employee_id, kind, details) values ('{aid}', 'other', '{emp2}')")
     open_hr(hr, ""); body = hr.inner_text("body"); page_ok(hr, "home, full")
-    check("home: waiting for a decision", "مستني قرارك" in body and "فرح" in body and emp2 in body); check("home: the contract that ends and the training ahead", "عقد أحمد بيخلص" in body and "تدريب خدمة العملاء" in body, body[-1500:]); check("home: his birthday", "عيد ميلاد" in body)
+    check("home: waiting for a decision", "طلبات مستنية ردك" in body and "فرح" in body and emp2 in body); check("home: the contract that ends and the training ahead", "عقد أحمد بيخلص" in body and "تدريب خدمة العملاء" in body, body[-1500:]); check("home: his birthday", "عيد ميلاد" in body)
     wd = t0 - datetime.timedelta(days=1) if is_friday else t0
     hr.clock.set_fixed_time(datetime.datetime(wd.year, wd.month, wd.day, 15, 0)); open_hr(hr, ""); hr.wait_for_timeout(500); shot(hr, "dash")
-    n = int(hr.locator(".db-filters [data-k=here] b").inner_text()); hr.click(".db-filters [data-k=here]"); check("home: a counter lists its people", n > 0 and hr.locator(".db-line").count() == n, str(n))
+    n = int(hr.locator(".db-donut [data-k=ontime] b").inner_text()); hr.click(".db-donut [data-k=ontime]"); check("home: a status lists its people", n > 0 and hr.locator(".db-person").count() == n, str(n))
     hr.set_viewport_size({"width": 390, "height": 844}); open_hr(hr, ""); hr.wait_for_timeout(400); shot(hr, "dash_m")
     check("home: fits a phone", hr.evaluate("document.documentElement.scrollWidth <= 392"), str(hr.evaluate("document.documentElement.scrollWidth")))
     emp.set_viewport_size({"width": 390, "height": 844})

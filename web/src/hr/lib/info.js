@@ -57,7 +57,8 @@ export function upcoming(ctx, days = 14) {
   for (const s of ctx.services || []) if (s.kind === 'resignation' && s.status === 'approved' && inR(s.on_date) && name(s.employee_id)?.active) out.push({ d: s.on_date, icon: '👋', t: `آخر يوم لـ ${name(s.employee_id).full_name}`, href: `#/hr/employee/${s.employee_id}` });
   return out.sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
 }
-export const inDays = (today, d) => { const n = daysBetween(today, d); return n === 0 ? 'النهارده' : n === 1 ? 'بكرة' : n < 0 ? `من ${-n} يوم` : `بعد ${n} يوم`; };
+export const nDays = (n) => (n === 2 ? 'يومين' : n > 2 && n < 11 ? `${n} أيام` : `${n} يوم`);
+export const inDays = (today, d) => { const n = daysBetween(today, d); return n === 0 ? 'النهارده' : n === 1 ? 'بكرة' : n < 0 ? `من ${nDays(-n)}` : `بعد ${nDays(n)}`; };
 
 // مين اترد عليه ومين لسه: لايحة بنسختها الحالية
 export const policyRead = (ctx, p, empId) => (ctx.policyReads || []).some((r) => r.policy_id === p.id && r.employee_id === empId && r.version === p.version);
