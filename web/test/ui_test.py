@@ -1118,6 +1118,12 @@ with sync_playwright() as pw:
     wait_text(pk, ".pcalc-at", "بيخسر")
     pk.fill(".pcalc-fields label:has-text('سعر البيع') input", "200")
     wait_text(pk, ".pcalc-at", "يحقق الهدف")
+    t_health = pk.inner_text(".pcalc-box.main")
+    pk.select_option(".pcalc-pick label:has-text('الفئة') select", index=1)          # a category on Noon's normal fees
+    wait_text(pk, ".pcalc-pick", "رسوم نون العادية")
+    assert pk.locator(".pcalc-pick label:has-text('حجم الشحنة')").count() == 1, "the size shows for Noon's normal fees"
+    pk.wait_for_function("t => document.querySelector('.pcalc-box.main').innerText !== t", arg=t_health, timeout=3000)
+    pk.select_option(".pcalc-pick label:has-text('الفئة') select", "health")
     pk.fill(".pcalc-code input", "6281000000011"); pk.click(".pcalc-code button")
     wait_text(pk, ".pcalc-prod", "N40292817")
     assert pk.url == url_before, "the page stays as it is"

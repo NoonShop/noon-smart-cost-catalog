@@ -41,3 +41,7 @@
 .pcalc-break dt { color: var(--ink-2); }
 .pcalc-break dd { margin: 0; text-align: left; }
 @media print { .pcalc-fab, .pcalc { display: none; } }
+.pcalc-pick { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.pcalc-pick label { display: flex; flex-direction: column; gap: 3px; font-size: .82rem; color: var(--ink-2); flex: 1; min-width: 0; }
+.pcalc-pick select { width: 100%; }
+.pcalc-pick-row { display: flex; gap: 8px; }

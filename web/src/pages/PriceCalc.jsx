@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { productPricing, pricingSettings, skusForBarcode } from '@api'
+import { productPricing, pricingSettings, pricingLists, skusForBarcode } from '@api'
 import { money } from '../lib/format.js'
 import { paramsOf, calc, solve, displayPrice, isLosing } from '../lib/pricing.js'
 import './PriceCalc.css'
 
 // The pricing calculator, a click away on every page: a round button at the bottom left opens it over the page
-// (the page stays as it is). With a SKU or barcode it uses that product's cost, category and contract (same as the
-// product page); without one it prices a cost by hand on شوب's contract (flat commission, no VAT on medical items).
+// (the page stays as it is). With a SKU or barcode it uses that product's cost, category, size, VAT and contract
+// (same as the product page); by hand the person picks the category (its contract comes with it: health / home /
+// Noon's normal fees), the delivery size and the VAT — the same lists as the product page.
 const pc = (x) => (Number.isFinite(x) ? `${(x * 100).toFixed(1)}%` : '—')
 const num = (v) => (v === '' || v === null || v === undefined ? null : Number(String(v).replace(',', '.')))
 
@@ -42,6 +43,10 @@ function Panel({ onClose }) {
   const [cost, setCost] = useState('')
   const [target, setTarget] = useState('')
   const [price, setPrice] = useState('')
+  const [lists, setLists] = useState(null)
+  const [cat, setCat] = useState('health')
+  const [size, setSize] = useState('std_parcel_250')
+  const [vat, setVat] = useState('auto')       // auto = exempt for the health category, 15% otherwise
   const first = useRef(null)
 
   useEffect(() => { first.current?.focus() }, [])
@@ -52,6 +57,7 @@ function Panel({ onClose }) {
       setSettings(s)
       setTarget((t) => (t === '' && s?.target_pct != null ? String(Number(s.target_pct)) : t))
     }).catch(() => {})
+    pricingLists().then((l) => alive && setLists(l)).catch(() => {})
     return () => { alive = false }
   }, [])
 
@@ -81,8 +87,16 @@ function Panel({ onClose }) {
   }
   function byHand() { setProd(null); setCode(''); setErr('') }
 
-  // the calculator's inputs: the product's own (category, size, VAT, contract) or شوب's contract by hand
-  const base = useMemo(() => prod || (settings ? { settings, contract: 'health', vat_exempt: true } : null), [prod, settings])
+  // the calculator's inputs: the product's own (category, size, VAT, contract) or what is picked by hand
+  const c0 = lists?.categories?.find((x) => x.code === cat) || lists?.categories?.[0]
+  const z0 = lists?.sizes?.find((x) => x.code === size) || lists?.sizes?.[0]
+  const exempt = vat === 'auto' ? c0?.contract === 'health' : vat === 'exempt'
+  const base = useMemo(() => {
+    if (prod) return prod
+    if (!settings || !c0) return null
+    return { settings, contract: c0.contract || null, vat_exempt: exempt, r1: c0.rate_low, lim: c0.rate_limit, r2: c0.rate_high,
+      portion: c0.portion, u25: z0?.fee_under, o25: z0?.fee_over }
+  }, [prod, settings, c0, z0, exempt])
   const p = useMemo(() => {
     const c = num(cost); const t = num(target)
     if (!base || c === null || !Number.isFinite(c) || c < 0) return null
@@ -114,7 +128,29 @@ function Panel({ onClose }) {
             {prod.vat_exempt ? ' · معفي من الضريبة' : ' · ضريبة 15%'} <button type="button" className="linkish" onClick={byHand}>احسب بإيدك</button></div>
         </div>
       ) : (
-        <div className="muted small pcalc-prod">بإيدك: عقد شوب{settings ? ` (عمولة ${Number(settings.health_rate)}%)` : ''}، من غير ضريبة، والإعلانات والتخزين وباقي الرسوم من إعدادات التسعير.</div>
+        <div className="pcalc-pick">
+          <label>الفئة<select value={cat} onChange={(e) => setCat(e.target.value)}>
+            {(lists?.categories || []).map((x) => <option key={x.code} value={x.code}>{x.name_ar}</option>)}
+          </select></label>
+          <div className="muted small">{!c0 ? '…' : c0.contract === 'health'
+            ? `عقد الصحة في شوب: عمولة ${settings ? Number(settings.health_rate) : '…'}% شاملة التوصيل`
+            : c0.contract === 'home'
+              ? `عقد المنزل في شوب: عمولة ${settings ? Number(settings.home_rate) : '…'}% + ${settings ? money(settings.home_fixed) : '…'} للقطعة`
+              : `رسوم نون العادية: عمولة ${Number(c0.rate_low)}%${c0.rate_limit ? ` لحد ${money(c0.rate_limit)} و${Number(c0.rate_high)}% فوقه` : ''} + توصيل FBN`}</div>
+          <div className="pcalc-pick-row">
+            {!c0?.contract && (
+              <label>حجم الشحنة<select value={size} onChange={(e) => setSize(e.target.value)}>
+                {(lists?.sizes || []).map((x) => <option key={x.code} value={x.code}>{x.name_ar}</option>)}
+              </select></label>
+            )}
+            <label>ضريبة المنتج<select value={vat} onChange={(e) => setVat(e.target.value)}>
+              <option value="auto">تلقائي ({c0?.contract === 'health' ? 'معفي — صحة' : 'خاضع 15%'})</option>
+              <option value="exempt">معفي</option>
+              <option value="vat">خاضع 15%</option>
+            </select></label>
+          </div>
+          <div className="muted small">والإعلانات والتخزين وباقي الرسوم من إعدادات التسعير.</div>
+        </div>
       )}
 
       <div className="pcalc-fields">
