@@ -93,3 +93,28 @@ end $$;
 delete from public.account_access;
 select set_config('request.jwt.claim.role', '', false);
 select set_config('request.jwt.claim.sub', '', false);
+
+-- 0131: the server's functions (service key) use any account; account_allowed answers for a person
+do $$
+declare emp uuid; adm uuid;
+begin
+  perform set_config('request.headers', '{"accept-profile":"acct_storeco"}', true);
+  perform set_config('request.jwt.claim.role', 'service_role', true);
+  perform set_config('request.jwt.claim.sub', '', true);
+  perform public.account_request_check();
+  perform set_config('request.headers', '', true);
+  perform set_config('request.jwt.claim.role', '', true);
+  select id into emp from public.profiles where role <> 'admin' and active order by created_at limit 1;
+  select id into adm from public.profiles where role = 'admin' and active order by created_at limit 1;
+  if emp is not null then
+    assert public.account_allowed(emp, 'shop') = 'public', 'shop for everyone';
+    assert public.account_allowed(emp, 'storeco') is null, 'storeco not given';
+    assert public.account_allowed(emp, '') = 'public', 'empty = shop';
+  end if;
+  if adm is not null then assert public.account_allowed(adm, 'storeco') = 'acct_storeco', 'admin: all'; end if;
+  assert public.account_allowed(coalesce(adm, emp), 'mega') is null, 'mega is off';
+end $$;
+do $$ begin
+  assert not exists (select 1 from acct_storeco.pricing_categories where contract is not null), 'storeco: no contract';
+  assert exists (select 1 from public.pricing_categories where contract is not null), 'شوب keeps its contract';
+end $$;
