@@ -400,6 +400,38 @@ with sync_playwright() as pw:
     try: hr.wait_for_selector("text=طلب جه لوحده", timeout=45000); came = True
     except Exception: came = False
     check("home: refreshes by itself", came and int(hr.inner_text(".db-kpis [data-k=ask] b")) == int(before) + 1, before)
+    # loading never hangs: a request with no answer is asked again, and a dead server gives an error with a button
+    asked = []
+    def first_hangs(route):
+        asked.append(1)
+        if len(asked) > 1: route.continue_()
+    hr.route("**/rest/v1/hr_punches*", first_hangs); hr.goto(URL + "#/hr"); hr.reload()
+    try: hr.wait_for_selector("text=التحميل بياخد وقت أطول", timeout=15000); slow = True
+    except Exception: slow = False
+    check("loading: says it is taking long", slow)
+    try: hr.wait_for_selector(".db-kpis", timeout=30000); came = True
+    except Exception: came = False
+    check("loading: a request that never answers is asked again", came and len(asked) >= 2, str(len(asked))); hr.unroute("**/rest/v1/hr_punches*")
+    hr.route("**/rest/v1/hr_*", lambda r: r.abort()); hr.reload()
+    try: hr.wait_for_selector("button:has-text('جرّب تاني')", timeout=15000); told = "مش بيرد" in hr.inner_text(".hr-app .err")
+    except Exception: told = False
+    check("loading: no connection gives an error and a button", told); shot(hr, "load_error", False); hr.unroute("**/rest/v1/hr_*")
+    if told: hr.click("button:has-text('جرّب تاني')")
+    try: hr.wait_for_selector(".db-kpis", timeout=15000); came = True
+    except Exception: came = False
+    check("loading: the button loads the page", came)
+    # more than one page of punches: every one arrives, once
+    sql("insert into public.hr_punches (device_sn, device_user_id, punched_at, source) select 'BULK', (g % 50)::text, date_trunc('day', now()::timestamp) - interval '20 days' + (g / 100) * interval '1 minute', 'device' from generate_series(1, 8200) g on conflict do nothing")
+    want = int(sql("select count(*) from public.hr_punches where device_sn = 'BULK'")); ids = []
+    def grab(r):
+        if "/hr_punches?" in r.url and r.request.method == "GET":
+            try: ids.extend(x["id"] for x in r.json() if x["device_sn"] == "BULK")
+            except Exception as e: ids.append(str(e))
+    hr.on("response", grab); open_hr(hr, "")
+    try: hr.wait_for_selector(".db-kpis", timeout=15000)
+    except Exception: pass
+    hr.remove_listener("response", grab); check("loading: pages of punches miss nothing", len(set(ids)) == want == len(ids) and want > 4000, f"{len(set(ids))}/{len(ids)} of {want}")
+    sql("delete from public.hr_punches where device_sn = 'BULK'")
     emp.set_viewport_size({"width": 390, "height": 844})
     for t in ["me", "my-services", "my-file"]:
         open_hr(emp, t); shot(emp, "m_" + t); check(f"phone: {t} fits", emp.evaluate("document.documentElement.scrollWidth <= 392"), str(emp.evaluate("document.documentElement.scrollWidth")))

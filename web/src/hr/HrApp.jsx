@@ -41,18 +41,25 @@ import './hr.css';
 
 const EVERY = 3 * 60000;
 
+// أول تحميل: لو طوّل بيقول كده وبيدّي زرار، بدل ما الصفحة تبان واقفة
+function FirstLoad() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setSlow(true), 10000); return () => clearTimeout(t); }, []);
+  return <><Loading />{slow && <div className="empty">التحميل بياخد وقت أطول من العادي. <button className="btn" onClick={() => window.location.reload()}>حدّث الصفحة</button></div>}</>;
+}
+
 export default function HrApp({ param = '', query = '', profile }) {
   const [ctx, setCtx] = useState(null);
   const [error, setError] = useState(null);
-  const seq = useRef(0); const busy = useRef(0); const at = useRef(0);
+  const seq = useRef(0); const busy = useRef(0); const at = useRef(0); const last = useRef(null);
   // quiet: تحديث من ورا. لو فشل بيسيب اللي معروض، ولو حد حفظ حاجة في النص، تحميله هو اللي بيكسب
   const reload = useCallback(async (quiet = false) => {
     const silent = quiet === true; if (silent && busy.current) return null;
     const n = ++seq.current; busy.current++;
     try {
       if (!silent) setError(null);
-      const c = await loadContext(); c.loadedAt = Date.now(); at.current = c.loadedAt;
-      if (n === seq.current) { setCtx(c); setError(null); } return c;
+      const c = await loadContext(null, silent ? last.current : null); c.loadedAt = Date.now(); at.current = c.loadedAt;
+      if (n === seq.current) { last.current = c; setCtx(c); setError(null); } return c;
     } catch (e) { if (!silent) setError(e); return null; } finally { busy.current--; }
   }, []);
   useEffect(() => { reload(); }, [reload]);
@@ -69,9 +76,9 @@ export default function HrApp({ param = '', query = '', profile }) {
     const noAccess = /JSON object requested|0 rows|PGRST116/.test(String(error.message || error));
     return <div className="hr-app"><div className="page">{noAccess
       ? <div className="card"><h2>مالكش صفحة في شؤون الموظفين</h2><div className="muted">حسابك مش مربوط بموظف. كلم الـ HR يربطه من صفحة الموظفين.</div></div>
-      : <ErrorBox error={error} />}</div></div>;
+      : <><ErrorBox error={error} /><button className="btn" style={{ alignSelf: "flex-start", marginTop: 12 }} onClick={() => reload()}>جرّب تاني</button></>}</div></div>;
   }
-  if (!ctx) return <div className="hr-app"><Loading /></div>;
+  if (!ctx) return <div className="hr-app"><FirstLoad /></div>;
 
   const isHr = !!ctx.access.manage;
   const canPay = !!ctx.access.payroll;

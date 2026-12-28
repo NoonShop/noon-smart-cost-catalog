@@ -1,69 +1,72 @@
-import { supabase, fetchAll, must } from './supabase.js';
-import { periodFor, cairoToday, computeDays, summarize, annualBalance, scheduleOn, leaveYearOf, leaveYearRange } from './engine.js';
+import { supabase, fetchAll, ask, read } from './supabase.js';
+import { addDays, periodFor, cairoToday, computeDays, summarize, annualBalance, scheduleOn, leaveYearOf, leaveYearRange } from './engine.js';
 
 // بيجيب كل اللي الصفحات محتاجاه. الموظف العادي بيشوف بياناته بس (الصلاحيات في قاعدة البيانات).
-export async function loadContext(since) {
-  const today = cairoToday();
-  const access = await must(supabase.rpc('hr_access'));
-  const [settings, shifts, holidays, employees, teams] = await Promise.all([
-    must(supabase.from('hr_settings').select('*').eq('id', 1).single()),
-    must(supabase.from('hr_shifts').select('*').order('name')),
-    must(supabase.from('hr_holidays').select('*').order('day')),
-    fetchAll(() => supabase.from('hr_employees').select('*').order('full_name')),
-    supabase.from('hr_teams').select('*').order('sort').then((r) => r.data || []),
-  ]);
-  // من أول السنة؛ وفي أول 3 شهور بنحمّل السنة اللي فاتت كمان (رصيدها بيتقفل: ترحيل أو فلوس)
-  const year = Number(periodFor(today, settings.payroll_start_day).from.slice(0, 4));
-  const cal = `${today.slice(5, 7) <= '03' ? Math.min(year, Number(today.slice(0, 4)) - 1) : year}-01-01`;
-  // سنة الإجازات بتبدأ مع شهور المرتب (يوم 28 ديسمبر): نحمّل من أولها، وأول 3 شهور منها السنة اللي قبلها كمان
-  const ly = leaveYearOf(today, settings.payroll_start_day ?? 28);
-  const lyFrom = leaveYearRange(periodFor(today, settings.payroll_start_day ?? 28).key.slice(5, 7) <= '03' ? ly - 1 : ly, settings.payroll_start_day ?? 28).from;
-  const start = since || (lyFrom < cal ? lyFrom : cal);
-  const [devices, deviceUsers] = await Promise.all([
-    supabase.from('hr_devices').select('*').order('created_at').then((r) => r.data || []),
-    supabase.from('hr_device_users').select('*').then((r) => r.data || []),
-  ]);
-  const soft = (q) => q.then((r) => r.data || []);   // جداول 0095: لو التحديث لسه ما اتطبقش ترجع فاضية
-  const [loans, salaryChanges, documents, letters] = await Promise.all([
-    soft(supabase.from('hr_loans').select('*').order('created_at')),
-    soft(supabase.from('hr_salary_changes').select('*').order('effective_from')),
-    soft(supabase.from('hr_documents').select('*').order('created_at', { ascending: false })),
-    soft(supabase.from('hr_letters').select('*').order('letter_date', { ascending: false })),
-  ]);
-  // جداول 0119
-  const [assignments, seasons, swaps, leaveYears] = await Promise.all([
-    soft(supabase.from('hr_shift_assignments').select('*').order('from_date')),
-    soft(supabase.from('hr_season_hours').select('*').order('from_date')),
-    soft(supabase.from('hr_holiday_swaps').select('*')),
-    soft(supabase.from('hr_leave_years').select('*')),
-  ]);
-  // جداول 0122
-  const [appeals, announcements, announcementReads, assets, onboarding] = await Promise.all([
-    soft(supabase.from('hr_appeals').select('*').order('created_at', { ascending: false })),
-    soft(supabase.from('hr_announcements').select('*').order('created_at', { ascending: false }).limit(50)),
-    soft(supabase.from('hr_announcement_reads').select('*').order('read_at', { ascending: false })),
-    soft(supabase.from('hr_assets').select('*').order('given_on')),
-    soft(supabase.from('hr_onboarding').select('employee_id,step')),
-  ]);
-  // جداول 0124
-  const [info, services, complaints, policies, policyReads, reviews, trainings] = await Promise.all([
-    soft(supabase.from('hr_employee_info').select('*')),
-    soft(supabase.from('hr_services').select('*').order('created_at', { ascending: false }).limit(500)),
-    soft(supabase.from('hr_complaints').select('*').order('sent_on', { ascending: false }).limit(300)),
-    soft(supabase.from('hr_policies').select('*').order('created_at')),
-    soft(supabase.from('hr_policy_reads').select('*')),
-    soft(supabase.from('hr_reviews').select('*').order('review_date', { ascending: false })),
-    soft(supabase.from('hr_trainings').select('*').order('start_on', { ascending: false })),
-  ]);
-  const [punches, requests, exceptions, adjustments, firstPunches] = await Promise.all([
-    fetchAll(() => supabase.from('hr_punches').select('id,device_sn,device_user_id,punched_at,source,note').gte('punched_at', start).order('punched_at')),
-    fetchAll(() => supabase.from('hr_requests').select('*').gte('end_date', start).order('created_at', { ascending: false })),
-    fetchAll(() => supabase.from('hr_exceptions').select('*').gte('day', start)),
-    fetchAll(() => supabase.from('hr_adjustments').select('*').order('created_at')),
+// كله بيتطلب مرة واحدة سوا؛ البصمات والطلبات بس بتستنى القواعد (منها أول السنة).
+// prev: التحديث اللي من ورا بيجيب بصمات آخر 40 يوم بس، والأقدم من اللي متحمّل.
+export async function loadContext(since, prev) {
+  const today = cairoToday(); const db = supabase;
+  const soft = (build) => ask(build).then((r) => r.data || []);   // جدول لسه مااتعملش أو مش مسموح: فاضي. النت قاطع: خطأ
+  const all = (t, order, asc = true) => soft(() => db.from(t).select('*').order(order, { ascending: asc }));
+  const settingsP = read(() => db.from('hr_settings').select('*').eq('id', 1).single());
+  const datedP = settingsP.then(async (settings) => {
+    const start = since || loadFrom(today, settings.payroll_start_day ?? 28);
+    const cut = prev?.since === start && addDays(today, -40) > start ? addDays(today, -40) : null;
+    const [punches, requests, exceptions] = await Promise.all([
+      fetchAll(() => db.from('hr_punches').select('id,device_sn,device_user_id,punched_at,source,note').gte('punched_at', cut || start).order('punched_at').order('id')),
+      fetchAll(() => db.from('hr_requests').select('*').gte('end_date', start).order('created_at', { ascending: false }).order('id')),
+      fetchAll(() => db.from('hr_exceptions').select('*').gte('day', start).order('id')),
+    ]);
+    return { since: start, punches: cut ? prev.punches.filter((p) => p.punched_at < cut).concat(punches) : punches, requests, exceptions };
+  });
+  const rest = {
+    access: read(() => db.rpc('hr_access')),
+    shifts: read(() => db.from('hr_shifts').select('*').order('name')),
+    holidays: read(() => db.from('hr_holidays').select('*').order('day')),
+    employees: fetchAll(() => db.from('hr_employees').select('*').order('full_name').order('id')),
+    adjustments: fetchAll(() => db.from('hr_adjustments').select('*').order('created_at').order('id')),
     // 0105: لو التحديث لسه ما اتطبقش ترجع null والغياب يتحسب زي الأول
-    supabase.rpc('hr_first_punches').then((r) => (r.error ? null : r.data || []), () => null),
-  ]);
-  return { today, since: start, access, settings, shifts, holidays, employees, teams, loans, salaryChanges, documents, letters, assignments, seasons, swaps, leaveYears, appeals, announcements, announcementReads, assets, onboarding, info, services, complaints, policies, policyReads, reviews, trainings, punches, requests, exceptions, adjustments, firstPunches, devices, deviceUsers };
+    firstPunches: ask(() => db.rpc('hr_first_punches')).then((r) => (r.error ? null : r.data || [])),
+    teams: all('hr_teams', 'sort'),
+    devices: all('hr_devices', 'created_at'),
+    deviceUsers: soft(() => db.from('hr_device_users').select('*')),
+    loans: all('hr_loans', 'created_at'),
+    salaryChanges: all('hr_salary_changes', 'effective_from'),
+    documents: all('hr_documents', 'created_at', false),
+    letters: all('hr_letters', 'letter_date', false),
+    // 0119
+    assignments: all('hr_shift_assignments', 'from_date'),
+    seasons: all('hr_season_hours', 'from_date'),
+    swaps: soft(() => db.from('hr_holiday_swaps').select('*')),
+    leaveYears: soft(() => db.from('hr_leave_years').select('*')),
+    // 0122
+    appeals: all('hr_appeals', 'created_at', false),
+    announcements: soft(() => db.from('hr_announcements').select('*').order('created_at', { ascending: false }).limit(50)),
+    announcementReads: all('hr_announcement_reads', 'read_at', false),
+    assets: all('hr_assets', 'given_on'),
+    onboarding: soft(() => db.from('hr_onboarding').select('employee_id,step')),
+    // 0124
+    info: soft(() => db.from('hr_employee_info').select('*')),
+    services: soft(() => db.from('hr_services').select('*').order('created_at', { ascending: false }).limit(500)),
+    complaints: soft(() => db.from('hr_complaints').select('*').order('sent_on', { ascending: false }).limit(300)),
+    policies: all('hr_policies', 'created_at'),
+    policyReads: soft(() => db.from('hr_policy_reads').select('*')),
+    reviews: all('hr_reviews', 'review_date', false),
+    trainings: all('hr_trainings', 'start_on', false),
+  };
+  const keys = Object.keys(rest);
+  const [settings, dated, ...got] = await Promise.all([settingsP, datedP, ...keys.map((k) => rest[k])]);
+  return { today, settings, ...dated, ...Object.fromEntries(keys.map((k, i) => [k, got[i]])) };
+}
+
+// أول يوم نحمّل منه: من أول السنة؛ وفي أول 3 شهور السنة اللي فاتت كمان (رصيدها بيتقفل: ترحيل أو فلوس).
+// سنة الإجازات بتبدأ مع شهور المرتب (يوم 28 ديسمبر)، فنحمّل من أولها هي كمان.
+export function loadFrom(today, startDay) {
+  const p = periodFor(today, startDay); const year = Number(p.from.slice(0, 4));
+  const cal = `${today.slice(5, 7) <= '03' ? Math.min(year, Number(today.slice(0, 4)) - 1) : year}-01-01`;
+  const ly = leaveYearOf(today, startDay);
+  const lyFrom = leaveYearRange(p.key.slice(5, 7) <= '03' ? ly - 1 : ly, startDay).from;
+  return lyFrom < cal ? lyFrom : cal;
 }
 
 // رقم الموظف على جهاز البصمة، والجهاز اللي متسجل عليه (نفس الرقم ممكن يتكرر على جهازين)
