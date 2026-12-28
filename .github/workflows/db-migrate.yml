@@ -93,3 +93,8 @@ jobs:
               | psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 --single-transaction
             echo "# ✅ اتطبّق على قاعدة البيانات: $f" >> "$GITHUB_STEP_SUMMARY"
           done
+          # every Noon account (ستوركو، ميجا…) gets the same change in its own copy (0130)
+          if [ "$(psql "$DATABASE_URL" -X -A -t -c "select to_regprocedure('app_private.accounts_sync()') is not null")" = "t" ]; then
+            psql "$DATABASE_URL" -X -q -A -t -v ON_ERROR_STOP=1 -c "select app_private.accounts_sync()" > /tmp/acct.json
+            echo "# 🔁 الحسابات اتحدّثت: $(cat /tmp/acct.json)" >> "$GITHUB_STEP_SUMMARY"
+          fi
