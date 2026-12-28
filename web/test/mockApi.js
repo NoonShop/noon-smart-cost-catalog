@@ -1975,9 +1975,9 @@ export function currentAccount() {
   return mockAccounts.find((a) => a.code === code) || mockAccounts[0]
 }
 export const myAccounts = () => delay({ list: mockAccounts, current: currentAccount() })
-export async function setAccount(a) {
+export async function setAccount(a, to = '') {
   try { if (!a || a.code === 'shop') localStorage.removeItem('noon.account.v1'); else localStorage.setItem('noon.account.v1', JSON.stringify({ ...a, functions: [], tables: [] })) } catch { /* */ }
-  window.location.hash = '#/'
+  window.location.hash = `#/${to}`
   window.location.reload()
 }
 export const accountAccess = () => delay(mockAccess)
@@ -1986,3 +1986,9 @@ export async function setAccountAccess(profileId, codes) {
   codes.forEach((c) => mockAccess.push({ profile_id: profileId, account_code: c }))
   return delay(null)
 }
+export const accountsOverview = () => delay(mockAccounts.filter((a) => a.ready).map((a, i) => ({
+  code: a.code, name_ar: a.name_ar,
+  overview: { sales: { day: '2026-12-27', revenue: 43736 / (i + 1), units: 1224 / (i + 1), revenue_30: 1026096 / (i + 1), units_30: 30541 / (i + 1) },
+              stock: { value: 729832 / (i + 1), units: 51000 / (i + 1) }, restock: { out: 120 / (i + 1), soon: 56 },
+              issues: { losing: 41 - i * 30, not_live: 12, buy_box_lost: 30, cost_up: 4, no_cost: 3 * i, stagnant_value: 54940 / (i + 1) } },
+})))

@@ -42,6 +42,13 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -q -r requirements.txt
+      # the other Noon accounts' checks (their team tasks and business alerts) first, so شوب's run sends them too (0134)
+      - name: Other Noon accounts — check and close their notifications
+        if: ${{ !inputs.test }}
+        continue-on-error: true
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python -m noon_catalog.accounts sql "select app_private.notify_check()"
       - name: Check, close and e-mail notifications
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -63,5 +70,4 @@ jobs:
         if: ${{ !cancelled() && !inputs.test }}
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        working-directory: engine
         run: python -m noon_catalog.accounts sql "select public.refresh_pages_if_changed()"

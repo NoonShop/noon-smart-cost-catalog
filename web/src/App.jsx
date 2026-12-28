@@ -6,7 +6,8 @@ import { Loading, ErrorBox, can } from './ui.jsx'
 import AuthScreen, { SetPassword } from './pages/AuthScreen.jsx'
 import Dashboard from './pages/Dashboard.jsx'
 import TopBar from './pages/TopBar.jsx'
-import AccountSwitch from './pages/AccountSwitch.jsx'
+import AccountSwitch, { AccountJump } from './pages/AccountSwitch.jsx'
+import AllAccounts from './pages/AllAccounts.jsx'
 import PriceCalc from './pages/PriceCalc.jsx'
 import './shell.css'
 const Catalog = lazy(() => import('./pages/Catalog.jsx'))   // loaded the first time the page opens
@@ -154,6 +155,8 @@ export default function App() {
   const [path, query = ''] = route.split('?')
   const [section, ...rest] = path.split('/')
   const param = decodeURIComponent(rest.join('/'))
+  // «@storeco/…»: a link of another Noon account (0134)
+  if (section.startsWith('@')) return <AccountJump code={section.slice(1)} to={[rest.join('/'), query].filter(Boolean).join('?')} />
 
   // تطبيق BeCare = شؤون الموظفين بس، مهما كانت صلاحية الحساب على الموقع:
   // الموظف بيشوف حاجته هو، والمدير ومسؤول الـ HR بيشوفوا قسم شؤون الموظفين كله. الموقع الكامل من المتصفح.
@@ -184,6 +187,7 @@ export default function App() {
   switch (section) {
     case 'catalog': page = <Catalog key={query} initialFilter={query} />; break
     case 'product': page = <Product sku={param} profile={profile} />; break
+    case 'all-accounts': page = profile.role === 'admin' ? <AllAccounts /> : <Dashboard profile={profile} />; break
     case 'check': page = <ProductsCheck />; break
     case 'review': page = <Review profile={profile} />; break
     case 'noon-tools': page = <NoonTools tab={param || 'overview'} profile={profile} />; break
@@ -214,7 +218,7 @@ export default function App() {
             <div className="brand-sub">كتالوج تكاليف Noon</div>
           </div>
         </div>
-        {nav.some((n) => n.path === 'catalog') && <AccountSwitch />}
+        {nav.some((n) => n.path === 'catalog') && <AccountSwitch admin={profile.role === 'admin'} allOpen={section === 'all-accounts'} />}
         <Suspense fallback={null}><NotificationBell profile={profile} /></Suspense>
         <nav>
           {nav.map((n, i) => {

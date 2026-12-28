@@ -55,17 +55,21 @@ function remember(a, objs) {
 }
 
 // open another account: every page starts over on it (nothing of the last account's pages is kept)
-export async function setAccount(a) {
+export async function setAccount(a, to = '') {
   if (!a || a.schema_name === 'public') {
     try { localStorage.removeItem(ACCT_KEY) } catch { /* */ }
   } else {
     remember(a, check(await sb.rpc('account_objects')))
   }
   try { sessionStorage.clear() } catch { /* */ }
-  window.location.hash = '#/'
+  window.location.hash = `#/${to}`
   window.location.reload()
 }
 
+// «الكل مع بعض»: every account's dashboard figures (admins)
+export async function accountsOverview() {
+  return check(await sb.rpc('accounts_overview'))
+}
 export async function setAccountAccess(profileId, codes) {
   return check(await sb.rpc('set_account_access', { p_profile: profileId, p_codes: codes }))
 }

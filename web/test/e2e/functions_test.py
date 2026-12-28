@@ -75,7 +75,7 @@ with sync_playwright() as pw:
     admin.click("button:has-text('تحديث من نون')"); admin.wait_for_timeout(2500)
     gh = calls("github")
     check("product page: «تحديث من نون» starts noon-product.yml for this SKU",
-          len(gh) == 1 and gh[0]["workflow"] == "noon-product.yml" and gh[0]["body"].get("inputs") == {"sku": "E2E-1"}
+          len(gh) == 1 and gh[0]["workflow"] == "noon-product.yml" and gh[0]["body"].get("inputs") == {"sku": "E2E-1", "account": "shop"}
           and gh[0]["path"].startswith("/repos/e2e/repo/") and gh[0]["headers"].get("authorization") == "Bearer e2e-github", str(gh))
     check("product page: the request is recorded as dispatched by the admin",
           sql("select status || '|' || requester from public.noon_product_requests where sku = 'E2E-1'") == "dispatched|المدير")
@@ -97,7 +97,7 @@ with sync_playwright() as pw:
     syncer = login(b, "syncer@test")
     reset()
     r = call_fn(syncer, "noon-sync-product", {"sku": "e2e-3"})
-    check("editor with «مزامنة منتج»: allowed, SKU found whatever the case", r["status"] == 202 and calls("github")[0]["body"]["inputs"] == {"sku": "E2E-3"}, str(r))
+    check("editor with «مزامنة منتج»: allowed, SKU found whatever the case", r["status"] == 202 and calls("github")[0]["body"]["inputs"] == {"sku": "E2E-3", "account": "shop"}, str(r))
 
     # ---------- «صحة النظام»: run-job, backup-now, sync-odoo ----------
     reset(); go(admin, "settings/health")
@@ -111,7 +111,7 @@ with sync_playwright() as pw:
     wf = sorted(c["workflow"] for c in calls("github"))
     check("health page: each button starts its own workflow", wf == sorted(["noon-sync.yml", "noon-sync.yml", "notify.yml", "db-backup.yml", "scheduled-jobs.yml"]), str(got))
     check("health page: full and sales-only Noon syncs ask for the right parts",
-          ("noon-sync.yml", '{"only": ""}') in got and ("noon-sync.yml", '{"only": "sales,orders,movement"}') in got, str(got))
+          ("noon-sync.yml", '{"account": "shop", "only": ""}') in got and ("noon-sync.yml", '{"account": "shop", "only": "sales,orders,movement"}') in got, str(got))
     check("health page: the Odoo sync asks for the cost refresh", ("scheduled-jobs.yml", '{"job": "cost-refresh"}') in got, str(got))
     check("backup-now: the request is in db_backups", sql("select count(*) from public.db_backups where trigger = 'manual'") == "1")
     check("sync-odoo: the request is in sync_requests", sql("select count(*) from public.sync_requests where status = 'dispatched'") == "1")

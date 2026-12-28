@@ -1,0 +1,17 @@
+.allac-wrap { overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: 14px; }
+.allac { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.allac th, .allac td { padding: .6rem .9rem; text-align: start; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.allac td, .allac thead th:not(:first-child) { text-align: end; }
+.allac tbody th { font-weight: 500; color: #3a3d42; }
+.allac tbody tr:last-child > * { border-bottom: 0; }
+.allac thead th { vertical-align: bottom; background: #fafafa; }
+.allac-acct { border: 0; background: none; font: inherit; font-weight: 700; font-size: 1rem; cursor: pointer; padding: 0; color: #1f1f1f; text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 3px; text-underline-offset: 4px; }
+.allac-acct:hover { text-decoration-color: #1f1f1f; }
+.allac-acct:focus-visible { outline: 2px solid #1f1f1f; outline-offset: 3px; border-radius: 3px; }
+.allac-day { display: block; font-size: .72rem; color: var(--muted); font-weight: 400; margin-top: .15rem; }
+.allac-group th { background: #f4f4f2; font-size: .78rem; color: var(--muted); font-weight: 600; padding: .4rem .9rem; }
+.allac td small { color: var(--muted); font-size: .72rem; }
+.allac .allac-total { background: #fffbd6; font-weight: 700; }
+.allac td.t-bad { color: #c02a1d; font-weight: 600; }
+.allac td.t-warn { color: #a06a00; font-weight: 600; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
