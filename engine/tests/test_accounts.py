@@ -1,0 +1,42 @@
+"""A Noon sync for another account (NOON_ACCOUNT) writes that account's copy only; شوب is untouched (0130)."""
+from __future__ import annotations
+
+import psycopg
+import pytest
+
+from noon_catalog import db
+from noon_catalog import noon_sync as ns
+from tests.test_noon_sync import ADMIN, TODAY, FakeClient, dsn, one  # noqa: F401
+
+pytestmark = pytest.mark.skipif(not ADMIN, reason="NOON_TEST_PG not set")
+
+
+def test_storeco_sync_stays_in_storeco(dsn):  # noqa: F811
+    shop_products = one(dsn, "select count(*) from public.products")
+    shop_runs = one(dsn, "select count(*) from public.noon_sync_runs")
+    with db._connect(dsn, "storeco") as conn:
+        res = ns.sync(FakeClient(), ns.NoonStore(conn), today=TODAY, sleep=lambda s: None)
+    assert res["status"] == "completed", res
+    assert one(dsn, "select count(*) from acct_storeco.products") == 2
+    assert one(dsn, "select count(*) from acct_storeco.noon_daily_sales") > 0
+    assert one(dsn, "select count(*) from acct_storeco.noon_sync_runs") == 1
+    # شوب: nothing changed
+    assert one(dsn, "select count(*) from public.products") == shop_products
+    assert one(dsn, "select count(*) from public.noon_sync_runs") == shop_runs
+    assert one(dsn, "select count(*) from public.noon_daily_sales") == 0
+
+
+def test_rewrite_only_account_names():
+    rw = db._AccountRewrite("acct_x", "acct_x_private", {"public": {"products", "noon_orders"}, "app_private": {"page_cache"}})
+    q = "select * from public.products p join public.products_extra e using (id), public.odoo_products, app_private.page_cache"
+    assert rw(q) == ("select * from acct_x.products p join public.products_extra e using (id), public.odoo_products, "
+                     "acct_x_private.page_cache")
+
+
+def test_unknown_or_off_account(dsn):  # noqa: F811
+    with pytest.raises(db.DatabaseError):
+        db._connect(dsn, "nope")
+    with pytest.raises(db.DatabaseError):
+        db._connect(dsn, "mega")     # switched off until its key is in
+    with psycopg.connect(dsn) as c:
+        assert c.execute("select count(*) from public.accounts").fetchone()[0] >= 3

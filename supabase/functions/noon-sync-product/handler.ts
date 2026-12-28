@@ -11,6 +11,9 @@ export interface Deps {
   /** This product's update running, or asked for in the last few minutes? */
   busy(sku: string): Promise<boolean>;
   dispatch(sku: string): Promise<void>;
+  /** Which Noon account (body.account, empty = شوب): false when this person may not use it. Then every
+   *  lookup above works on that account's copy, and the workflow runs for it. */
+  useAccount?(userId: string, code: string): Promise<boolean>;
   record(row: { sku: string; requested_by: string; requester: string | null; status: "dispatched" | "rejected" | "failed"; message: string }): Promise<void>;
 }
 
@@ -32,12 +35,17 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   if (!user) return json(401, { ok: false, message: "لازم تسجل دخول الأول" });
 
   let asked = "";
+  let account = "";
   try {
     const body = await req.json();
     if (body && typeof body.sku === "string") asked = body.sku.trim();
+    if (body && typeof body.account === "string") account = body.account.trim();
   } catch { /* no body */ }
   if (!asked) return json(400, { ok: false, message: "اكتب الـ SKU" });
 
+  if (deps.useAccount && !(await deps.useAccount(user.id, account))) {
+    return json(403, { ok: false, message: "حساب نون ده مش متاح ليك" });
+  }
   const profile = await deps.getProfile(user.id);
   const requester = profile?.full_name || user.email || null;
   let allowed = profile?.active && (profile.role === "admin" ||

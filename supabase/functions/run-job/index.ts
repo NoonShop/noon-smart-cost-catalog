@@ -53,13 +53,23 @@ Deno.serve(async (req) => {
   if (!profile?.active || profile.role !== "admin") return json(403, { ok: false, message: "تشغيل المزامنات من هنا للمدير بس" });
 
   let job = "";
-  try { job = String((await req.json())?.job ?? ""); } catch { /* no body */ }
+  let account = "";
+  try { const b = await req.json(); job = String(b?.job ?? ""); account = String(b?.account ?? "").trim().toLowerCase(); } catch { /* no body */ }
   const spec = JOBS[job];
   if (!spec) return json(400, { ok: false, message: "مزامنة مش معروفة" });
 
+  // Noon jobs run for one Noon account (شوب by default); its own copy of the data (migration 0130)
+  let db: any = admin;
+  if (spec.noon) {
+    const { data: schema } = await admin.rpc("account_allowed", { p_profile: u.user.id, p_code: account });
+    if (!schema) return json(403, { ok: false, message: "حساب نون ده مش متاح" });
+    if (schema !== "public") db = admin.schema(schema);
+    account = account || "shop";
+  }
+
   if (spec.noon) {
     const since = new Date(Date.now() - 3 * 3600_000).toISOString();
-    const { data: running } = await admin.from("noon_sync_runs").select("id").eq("status", "running")
+    const { data: running } = await db.from("noon_sync_runs").select("id").eq("status", "running")
       .neq("trigger", "product").gte("started_at", since).limit(1);
     if (running?.length) return json(409, { ok: false, message: "فيه مزامنة نون شغالة دلوقتي — استنى لما تخلص" });
   }
@@ -69,7 +79,7 @@ Deno.serve(async (req) => {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
                "User-Agent": "noon-smart-cost-catalog" },
-    body: JSON.stringify({ ref: "main", ...(spec.inputs ? { inputs: spec.inputs } : {}) }),
+    body: JSON.stringify({ ref: "main", ...(spec.inputs ? { inputs: spec.noon ? { ...spec.inputs, account } : spec.inputs } : {}) }),
   });
   if (res.status !== 204) return json(502, { ok: false, message: `تعذر البدء: GitHub رد بـ ${res.status}` });
   return json(202, { ok: true, message: spec.started });

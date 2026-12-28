@@ -107,7 +107,29 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: python -c "from noon_catalog import config; from noon_catalog.db import _connect; c=_connect(config.database_url()); c.execute('select public.refresh_overview_cache()'); c.commit(); print('restock counts refreshed')"
+        run: python -c "from noon_catalog import config; from noon_catalog.db import _connect; c=_connect(config.database_url()); c.execute('select public.restock_claims_save()'); c.execute('select public.refresh_overview_cache()'); c.commit(); print('restock counts refreshed')"
+      # the other Noon accounts (ستوركو، ميجا…): Odoo's shared data is already in; each account's own catalog
+      # gets its costs, pictures, movement figures and dashboard counts (each one on its own copy, 0130)
+      - name: Other Noon accounts — costs from Odoo (read-only)
+        if: ${{ !cancelled() }}
+        env:
+          ODOO_URL: ${{ secrets.ODOO_URL }}
+          ODOO_DB: ${{ secrets.ODOO_DB }}
+          ODOO_LOGIN: ${{ secrets.ODOO_LOGIN }}
+          ODOO_API_KEY: ${{ secrets.ODOO_API_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python -m noon_catalog.accounts run noon_catalog.cost_refresh --trigger ${{ github.event_name == 'schedule' && 'scheduled' || 'manual' }}
+      - name: Other Noon accounts — pictures from Odoo, movement, dashboard counts
+        if: ${{ !cancelled() }}
+        env:
+          ODOO_URL: ${{ secrets.ODOO_URL }}
+          ODOO_DB: ${{ secrets.ODOO_DB }}
+          ODOO_LOGIN: ${{ secrets.ODOO_LOGIN }}
+          ODOO_API_KEY: ${{ secrets.ODOO_API_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          python -m noon_catalog.accounts run noon_catalog.odoo_images || true
+          python -m noon_catalog.accounts sql "select public.refresh_movement(); select public.restock_claims_save(); select public.refresh_overview_cache()"
 
   # Only the pictures from Odoo (read-only), when asked by hand
   odoo-pictures:

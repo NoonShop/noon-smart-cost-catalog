@@ -30,8 +30,16 @@ const workflow = Deno.env.get("GITHUB_WORKFLOW") ?? "scheduled-jobs.yml";
 const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
-Deno.serve((req) =>
-  handle(req, {
+Deno.serve((req) => {
+  // the Noon account of this request (شوب = public; others their own copy, migration 0130)
+  let db: any = admin;
+  return handle(req, {
+    async useAccount(userId, code) {
+      const { data: schema } = await admin.rpc("account_allowed", { p_profile: userId, p_code: code });
+      if (!schema) return false;
+      db = schema === "public" ? admin : admin.schema(schema);
+      return true;
+    },
     async getUser(authHeader) {
       if (!authHeader) return null;
       const client = createClient(url, anonKey, {
@@ -46,17 +54,17 @@ Deno.serve((req) =>
       return data;
     },
     async runningRun() {
-      const { data } = await admin.from("cost_runs").select("id, started_at")
+      const { data } = await db.from("cost_runs").select("id, started_at")
         .eq("status", "running").gte("started_at", ago(180)).order("id", { ascending: false }).limit(1);
       return data?.[0] ?? null;
     },
     async recentDispatch() {
-      const { data } = await admin.from("sync_requests").select("id, requested_at")
+      const { data } = await db.from("sync_requests").select("id, requested_at")
         .eq("status", "dispatched").gte("requested_at", ago(3)).limit(1);
       return data?.[0] ?? null;
     },
     async findProduct(sku) {
-      const { data } = await admin.from("products").select("sku, barcode, cost_locked").ilike("sku", sku.replace(/[%_\\]/g, "\\$&"))
+      const { data } = await db.from("products").select("sku, barcode, cost_locked").ilike("sku", sku.replace(/[%_\\]/g, "\\$&"))
         .limit(1);
       return data?.[0] ?? null;
     },
@@ -76,7 +84,7 @@ Deno.serve((req) =>
       if (res.status !== 204) throw new Error(`GitHub رد بـ ${res.status}`);
     },
     async record(row) {
-      await admin.from("sync_requests").insert(row);
+      await db.from("sync_requests").insert(row);
     },
-  })
-);
+  });
+});

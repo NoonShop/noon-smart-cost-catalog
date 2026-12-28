@@ -138,6 +138,9 @@ def choose_sku_column(records: list[dict], known: set[str]) -> tuple[str | None,
         share = sum(v in known for v in vals) / len(vals) if vals else 0.0
         if share > best_share:
             best, best_share = col, share
+    if best is None and not known:
+        # a new account's first sync: nothing to check against yet — Noon's child SKU is the SKU the catalog uses
+        best = next((c for c in ("sku_child", "sku", "psku_code") if c in records[0]), None)
     return best, best_share
 
 
@@ -871,6 +874,9 @@ def main() -> int:
         print(f"❌ {type(exc).__name__}: {str(exc).splitlines()[0][:300] if str(exc) else ''}", file=sys.stderr)
         return 1
     summary = render_summary(result)
+    from .db import current_account
+    if current_account() != "shop":
+        summary = f"## حساب نون: {current_account()}\n\n" + summary
     step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if step_summary:
         with open(step_summary, "a", encoding="utf-8") as fh:

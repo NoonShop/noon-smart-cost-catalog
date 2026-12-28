@@ -28,8 +28,18 @@ const ghApi = Deno.env.get("GITHUB_API") ?? "https://api.github.com";
 const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
-Deno.serve((req) =>
-  handle(req, {
+Deno.serve((req) => {
+  // the Noon account of this request (شوب = public; others their own copy, migration 0130)
+  let db: any = admin;
+  let account = "shop";
+  return handle(req, {
+    async useAccount(userId, code) {
+      const { data: schema } = await admin.rpc("account_allowed", { p_profile: userId, p_code: code });
+      if (!schema) return false;
+      account = (code || "shop").toLowerCase();
+      db = schema === "public" ? admin : admin.schema(schema);
+      return true;
+    },
     async getUser(authHeader) {
       if (!authHeader) return null;
       const client = createClient(url, anonKey, {
@@ -44,25 +54,25 @@ Deno.serve((req) =>
       return data;
     },
     async findProduct(sku) {
-      const { data } = await admin.from("products").select("sku, partner_sku")
+      const { data } = await db.from("products").select("sku, partner_sku")
         .ilike("sku", sku.replace(/[%_\\]/g, "\\$&")).limit(1);
       const p = data?.[0];
       return p ? { sku: p.sku, partner_sku: (p.partner_sku ?? "").trim() || null } : null;
     },
     async submittedTask(userId, sku) {
-      const { data: product } = await admin.from("products").select("id")
+      const { data: product } = await db.from("products").select("id")
         .ilike("sku", sku.replace(/[%_\\]/g, "\\$&")).limit(1);
       const id = product?.[0]?.id;
       if (!id) return false;
-      const { data } = await admin.from("team_work_items").select("id").eq("product_id", id).eq("assignee", userId)
+      const { data } = await db.from("team_work_items").select("id").eq("product_id", id).eq("assignee", userId)
         .eq("status", "checking").gte("submitted_at", ago(60)).limit(1);
       return Boolean(data?.length);
     },
     async busy(sku) {
       const [run, request] = await Promise.all([
-        admin.from("noon_sync_runs").select("id").eq("trigger", "product").eq("scope_sku", sku)
+        db.from("noon_sync_runs").select("id").eq("trigger", "product").eq("scope_sku", sku)
           .eq("status", "running").gte("started_at", ago(15)).limit(1),
-        admin.from("noon_product_requests").select("id").eq("sku", sku).eq("status", "dispatched")
+        db.from("noon_product_requests").select("id").eq("sku", sku).eq("status", "dispatched")
           .gte("requested_at", ago(2)).limit(1),
       ]);
       return Boolean(run.data?.length || request.data?.length);
@@ -78,12 +88,12 @@ Deno.serve((req) =>
           "X-GitHub-Api-Version": "2022-11-28",
           "User-Agent": "noon-smart-cost-catalog",
         },
-        body: JSON.stringify({ ref: "main", inputs: { sku } }),
+        body: JSON.stringify({ ref: "main", inputs: { sku, account } }),
       });
       if (res.status !== 204) throw new Error(`GitHub رد بـ ${res.status}`);
     },
     async record(row) {
-      await admin.from("noon_product_requests").insert(row);
+      await db.from("noon_product_requests").insert(row);
     },
-  })
-);
+  });
+});

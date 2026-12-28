@@ -12,12 +12,16 @@ on:
         description: "Request made from the site (leave empty by hand)"
         required: false
         default: ""
+      account:
+        description: "Noon account: shop (شوب), storeco (ستوركو)…"
+        required: false
+        default: "shop"
 
 permissions:
   contents: read
 
 concurrency:
-  group: noon-product-${{ inputs.sku }}
+  group: noon-product-${{ inputs.account || 'shop' }}-${{ inputs.sku }}
   cancel-in-progress: false
 
 jobs:
@@ -43,7 +47,8 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Update the product from Noon (read-only)
         env:
-          NOON_CREDENTIALS_JSON: ${{ secrets.NOON_CREDENTIALS_JSON }}
+          NOON_CREDENTIALS_JSON: ${{ secrets[(inputs.account || 'shop') == 'shop' && 'NOON_CREDENTIALS_JSON' || format('NOON_CREDENTIALS_JSON_{0}', inputs.account)] }}
+          NOON_ACCOUNT: ${{ inputs.account || 'shop' }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           NOON_SKU: ${{ inputs.sku }}
         run: python -m noon_catalog.noon_product

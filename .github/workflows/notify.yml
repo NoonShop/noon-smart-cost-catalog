@@ -59,3 +59,9 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python -c "from noon_catalog import config; from noon_catalog.db import _connect; c=_connect(config.database_url()); r=c.execute('select public.refresh_pages_if_changed()').fetchone()[0]; c.commit(); print('pages copy refreshed' if r else 'pages copy up to date')"
+      - name: The same for the other Noon accounts (ستوركو…)
+        if: ${{ !cancelled() && !inputs.test }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        working-directory: engine
+        run: python -m noon_catalog.accounts sql "select public.refresh_pages_if_changed()"

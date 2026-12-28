@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 from typing import Any
 
 import psycopg
@@ -11,10 +13,86 @@ class DatabaseError(RuntimeError):
     """Connection problems, explained in Arabic, without echoing the connection string."""
 
 
-def _connect(dsn: str) -> psycopg.Connection:
+# ------------------------------------------------------------------ Noon accounts
+# شوب lives in the public schema; every other Noon account (ستوركو، ميجا…) has its own copy of the account tables and
+# functions in acct_<code> / acct_<code>_private (migration 0130). A run for another account sets NOON_ACCOUNT=<code>:
+# the connection then sends every account table / function it names (public.products, app_private.page_cache…) to
+# that account's copy, and unqualified names find the account's copy first. Odoo, HR, users stay shared.
+def current_account() -> str:
+    return (os.environ.get("NOON_ACCOUNT") or "shop").strip().lower() or "shop"
+
+
+class _AccountRewrite:
+    def __init__(self, pub: str, priv: str, names: dict[str, set[str]]):
+        self.pub, self.priv = pub, priv
+        alt = lambda ns: "|".join(sorted((re.escape(n) for n in names.get(ns, ())), key=len, reverse=True))
+        self.re_pub = re.compile(r"\bpublic\.(" + alt("public") + r")\b") if names.get("public") else None
+        self.re_priv = re.compile(r"\bapp_private\.(" + alt("app_private") + r")\b") if names.get("app_private") else None
+
+    def __call__(self, query: Any) -> Any:
+        if not isinstance(query, str):
+            return query
+        if self.re_pub:
+            query = self.re_pub.sub(lambda m: f"{self.pub}.{m.group(1)}", query)
+        if self.re_priv:
+            query = self.re_priv.sub(lambda m: f"{self.priv}.{m.group(1)}", query)
+        return query
+
+
+class _AccountCursor(psycopg.Cursor):
+    rewrite: _AccountRewrite | None = None
+
+    def execute(self, query, params=None, **kw):
+        return super().execute(self.rewrite(query) if self.rewrite else query, params, **kw)
+
+    def executemany(self, query, params_seq, **kw):
+        return super().executemany(self.rewrite(query) if self.rewrite else query, params_seq, **kw)
+
+
+def _use_account(conn: psycopg.Connection, code: str) -> None:
+    row = conn.execute("select schema_name, active from public.accounts where code = %s", (code,)).fetchone()
+    if not row:
+        raise DatabaseError(f"حساب نون «{code}» مش متسجل في الموقع")
+    pub, active = row
+    if pub == "public":
+        return
+    if not active:
+        raise DatabaseError(f"حساب نون «{code}» مقفول في الموقع")
+    priv = pub + "_private"
+    names: dict[str, set[str]] = {"public": set(), "app_private": set()}
+    for ns, name in conn.execute(
+            """select case n.nspname when %s then 'public' else 'app_private' end, c.relname
+                 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                where n.nspname in (%s, %s) and c.relkind in ('r', 'v', 'p')
+               union
+               select case n.nspname when %s then 'public' else 'app_private' end, p.proname
+                 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname in (%s, %s)
+               union
+               select case n.nspname when %s then 'public' else 'app_private' end, t.typname
+                 from pg_type t join pg_namespace n on n.oid = t.typnamespace join pg_class c on c.oid = t.typrelid
+                where n.nspname in (%s, %s) and t.typtype = 'c' and c.relkind = 'c'""",
+            (pub, pub, priv) * 3).fetchall():
+        names[ns].add(name)
+    if not names["public"]:
+        raise DatabaseError(f"حساب نون «{code}» لسه ماتعملوش نسخة في قاعدة البيانات")
+    conn.execute(f'set search_path to "{pub}", "{priv}", public, app_private, extensions')
+    cls = type("AccountCursor", (_AccountCursor,), {"rewrite": _AccountRewrite(pub, priv, names)})
+    conn.cursor_factory = cls
+
+
+def _connect(dsn: str, account: str | None = None) -> psycopg.Connection:
     # prepare_threshold=None keeps it compatible with connection poolers (Supabase pooler).
     try:
-        return psycopg.connect(dsn, prepare_threshold=None, connect_timeout=20)
+        conn = psycopg.connect(dsn, prepare_threshold=None, connect_timeout=20)
+        code = account or current_account()
+        if code != "shop":
+            prev = conn.autocommit
+            conn.autocommit = True
+            try:
+                _use_account(conn, code)
+            finally:
+                conn.autocommit = prev
+        return conn
     except psycopg.Error as exc:
         detail = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
         hint = ""

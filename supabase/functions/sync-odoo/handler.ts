@@ -13,6 +13,9 @@ export interface Deps {
   recentDispatch(): Promise<{ id: number; requested_at: string } | null>;
   /** The product asked for (case-insensitive SKU), or null. */
   findProduct(sku: string): Promise<{ sku: string; barcode: string | null; cost_locked: boolean } | null>;
+  /** Which Noon account (body.account, empty = شوب): false when this person may not use it. Then the lookups and the
+   *  request work on that account's copy; the Odoo job refreshes every account and each one takes its own request. */
+  useAccount?(userId: string, code: string): Promise<boolean>;
   /** Asks GitHub to run the workflow. Throws on failure. */
   dispatch(): Promise<void>;
   record(row: {
@@ -40,10 +43,15 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
 
   // Optional body {"sku": "..."} → sync that product only; no body → whole catalog.
   let askedSku: string | null = null;
+  let account = "";
   try {
     const body = await req.json();
     if (body && typeof body.sku === "string" && body.sku.trim()) askedSku = body.sku.trim();
+    if (body && typeof body.account === "string") account = body.account.trim();
   } catch { /* no body */ }
+  if (deps.useAccount && !(await deps.useAccount(user.id, account))) {
+    return json(403, { ok: false, message: "حساب نون ده مش متاح ليك" });
+  }
 
   const profile = await deps.getProfile(user.id);
   const requester = profile?.full_name || user.email || null;

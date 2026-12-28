@@ -37,12 +37,6 @@ const db = {
 
 export function currentAccount() { return acct }
 
-// The jobs on the server (Noon sync, Odoo cost refresh, a product's live sync) work on شوب only for now: on another
-// account they would change شوب's data, so they say so instead (each account gets its own sync next).
-function shopOnly() {
-  if (acct.schema_name !== 'public') throw new Error(`المزامنة من هنا لسه لشوب بس — مزامنة حساب ${acct.name_ar} بتتجهز`)
-}
-
 // the accounts this person may open (admins: all; شوب for everyone), and the one open now. A remembered account that
 // was taken away (or switched off) falls back to شوب.
 export async function myAccounts() {
@@ -171,8 +165,7 @@ export async function productSyncStatus(sku) {
 }
 // sku given → that product only; no sku → whole catalog
 export async function requestSync(sku) {
-  shopOnly()
-  const { data, error } = await sb.functions.invoke('sync-odoo', { method: 'POST', body: sku ? { sku } : {} })
+  const { data, error } = await sb.functions.invoke('sync-odoo', { method: 'POST', body: sku ? { sku, account: acct.code } : { account: acct.code } })
   if (error) {
     let message = error.message
     try { message = (await error.context.json()).message || message } catch { /* keep default */ }
@@ -312,8 +305,7 @@ export async function systemHealth() {
   return check(await db.rpc('system_health'))
 }
 export async function runJob(job) {
-  shopOnly()
-  const { data, error } = await sb.functions.invoke('run-job', { method: 'POST', body: { job } })
+  const { data, error } = await sb.functions.invoke('run-job', { method: 'POST', body: { job, account: acct.code } })
   if (error) {
     let message = error.message
     try { message = (await error.context.json()).message || message } catch { /* keep default */ }
@@ -525,8 +517,7 @@ export async function noonProductSyncStatus(sku) {
   return { lastRun: run.data[0] || null, lastRequest: request.data[0] || null }
 }
 export async function requestNoonProductSync(sku) {
-  shopOnly()
-  const { data, error } = await sb.functions.invoke('noon-sync-product', { method: 'POST', body: { sku } })
+  const { data, error } = await sb.functions.invoke('noon-sync-product', { method: 'POST', body: { sku, account: acct.code } })
   if (error) {
     let message = error.message
     try { message = (await error.context.json()).message || message } catch { /* keep default */ }
