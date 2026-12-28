@@ -47,3 +47,49 @@ do $$ begin
   assert not exists (select 1 from public.odoo_showroom_claims where account_code = 'storeco' and barcode = '881000001' and transfer > 0), 'storeco took nothing';
 end $$;
 \echo 'accounts share tests passed'
+
+-- 0133: «الكل مع بعض» for the admin, one entry per account
+select set_config('request.jwt.claim.role', 'authenticated', false),
+       set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+do $$
+declare j jsonb;
+begin
+  if not app_private.has_role(array['admin']::public.app_role[]) then return; end if;
+  j := public.accounts_overview();
+  assert jsonb_array_length(j) = 2, format('شوب + ستوركو %s', j);
+  assert j->0->>'code' = 'shop' and j->1->>'code' = 'storeco', 'in order';
+  assert j->1->'overview' ? 'sales' and not (j->1->'overview' ? 'error'), format('storeco figures %s', j->1);
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000f1', false);
+do $$ begin
+  if app_private.has_role(array['admin']::public.app_role[]) then return; end if;
+  begin perform public.accounts_overview(); assert false, 'admins only';
+  exception when insufficient_privilege then null; end;
+end $$;
+select set_config('request.jwt.claim.role', '', false);
+select set_config('request.jwt.claim.sub', '', false);
+
+-- 0134: a notification from ستوركو has its own key, its name, a link that opens it; the checks close only their own
+do $$
+declare c text; u uuid := '00000000-0000-0000-0000-0000000000a1'; r record;
+begin
+  select code into c from public.notify_types where active order by code limit 1;
+  assert c is not null and exists (select 1 from public.profiles where id = u and active), 'a notification type and the admin';
+  perform app_private.notify_push(u, c, 'acct-test:1', 'عنوان', 'تفاصيل', 'product/TR1');
+  perform acct_storeco_private.notify_push(u, c, 'acct-test:1', 'عنوان', 'تفاصيل', 'product/TR1');
+  select * into r from public.notifications where user_id = u and key = 'storeco:acct-test:1' and resolved_at is null;
+  assert found and r.account_code = 'storeco' and r.title = '[ستوركو] عنوان' and r.link = '@storeco/product/TR1', format('storeco %s', r);
+  select * into r from public.notifications where user_id = u and key = 'acct-test:1' and resolved_at is null;
+  assert found and r.account_code = 'shop' and r.title = 'عنوان' and r.link = 'product/TR1', format('شوب %s', r);
+  -- شوب's checks (search path public) close شوب's only
+  update public.notifications set resolved_at = now() where user_id = u and key like '%acct-test:1' and resolved_at is null;
+  assert (select resolved_at from public.notifications where key = 'storeco:acct-test:1') is null, 'storeco''s stays open';
+  assert (select resolved_at from public.notifications where key = 'acct-test:1') is not null, 'شوب''s closed';
+  -- ستوركو's code closes its own
+  set local search_path = acct_storeco, acct_storeco_private, public, app_private;
+  update public.notifications set resolved_at = now() where key = 'storeco:acct-test:1';
+  reset search_path;
+  assert (select resolved_at from public.notifications where key = 'storeco:acct-test:1') is not null, 'storeco closes its own';
+  delete from public.notifications where key like '%acct-test:1';
+end $$;
+\echo 'accounts notify tests passed'
