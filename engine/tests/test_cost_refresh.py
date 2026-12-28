@@ -68,6 +68,7 @@ PRODUCTS = [
     {"id": 9, "barcode": "999", "display_name": "Archived", "active": False},
     {"id": 10, "barcode": "1010", "display_name": "Hussein item"},
     {"id": 11, "barcode": "1111", "display_name": "Outsider bulk"},
+    {"id": 12, "barcode": "1212", "display_name": "Old buy only"},
 ]
 PARTNERS = [{"id": 501, "name": "مورد الشامبو"}, {"id": 502, "name": "Bulk Vendor LLC"}]
 ORDERS = [
@@ -85,22 +86,24 @@ ORDERS = [
     {"id": 22, "name": "P22", "buyer_ids": [OUT], "date_approve": "2026-11-05 08:00:00", "currency_id": SAR, "partner_id": 501},
 ]
 LINES = [
-    {"id": 100, "order_id": 10, "product_id": 1, "price_unit": 10.0, "product_uom": UNITS},
-    {"id": 110, "order_id": 11, "product_id": 1, "price_unit": 12.0, "product_uom": UNITS},   # latest team order
-    {"id": 120, "order_id": 12, "product_id": 1, "price_unit": 15.0, "product_uom": UNITS},   # outsider only
-    {"id": 130, "order_id": 13, "product_id": 1, "price_unit": 1.0, "product_uom": UNITS},    # not confirmed
+    {"id": 100, "order_id": 10, "product_id": 1, "price_unit": 10.0, "product_uom": UNITS, "product_qty": 100},  # > 3 months
+    {"id": 110, "order_id": 11, "product_id": 1, "price_unit": 12.0, "product_uom": UNITS, "product_qty": 30},
+    {"id": 120, "order_id": 12, "product_id": 1, "price_unit": 15.0, "product_uom": UNITS, "product_qty": 10},   # small: left out
+    {"id": 130, "order_id": 13, "product_id": 1, "price_unit": 1.0, "product_uom": UNITS, "product_qty": 500},   # not confirmed
     {"id": 131, "order_id": 13, "product_id": False, "price_unit": 0.0, "product_uom": False, "display_type": "line_section"},
-    {"id": 140, "order_id": 14, "product_id": 2, "price_unit": 5.0, "product_uom": UNITS},
-    {"id": 141, "order_id": 14, "product_id": 2, "price_unit": 6.0, "product_uom": UNITS},    # same order, other price
-    {"id": 150, "order_id": 15, "product_id": 3, "price_unit": 8.0, "product_uom": UNITS},
-    {"id": 151, "order_id": 15, "product_id": 3, "price_unit": 8.0, "product_uom": UNITS},    # same price twice
-    {"id": 160, "order_id": 16, "product_id": 7, "price_unit": 3.0, "product_uom": UNITS, "product_qty": 2},     # 2 pieces: ignored
-    {"id": 170, "order_id": 17, "product_id": 8, "price_unit": 2.0, "product_uom": UNITS},
-    {"id": 180, "order_id": 18, "product_id": 9, "price_unit": 70.0, "product_uom": CARTON},
-    {"id": 190, "order_id": 19, "product_id": 10, "price_unit": 4.5, "product_uom": UNITS},
-    {"id": 210, "order_id": 21, "product_id": 11, "price_unit": 9.0, "product_uom": UNITS, "product_qty": 50},
-    {"id": 220, "order_id": 22, "product_id": 11, "price_unit": 7.0, "product_uom": UNITS, "product_qty": 20},    # newer but only 20 → not > 20
+    {"id": 140, "order_id": 14, "product_id": 2, "price_unit": 5.0, "product_uom": UNITS, "product_qty": 30},
+    {"id": 141, "order_id": 14, "product_id": 2, "price_unit": 6.0, "product_uom": UNITS, "product_qty": 90},    # weighted
+    {"id": 150, "order_id": 15, "product_id": 3, "price_unit": 8.0, "product_uom": UNITS, "product_qty": 25},
+    {"id": 151, "order_id": 15, "product_id": 3, "price_unit": 8.0, "product_uom": UNITS, "product_qty": 25},
+    {"id": 160, "order_id": 16, "product_id": 7, "price_unit": 3.0, "product_uom": UNITS, "product_qty": 2},     # small, but all there is
+    {"id": 170, "order_id": 17, "product_id": 8, "price_unit": 2.0, "product_uom": UNITS, "product_qty": 40},
+    {"id": 180, "order_id": 18, "product_id": 9, "price_unit": 70.0, "product_uom": CARTON},                     # no quantity
+    {"id": 190, "order_id": 19, "product_id": 10, "price_unit": 4.5, "product_uom": UNITS, "product_qty": 60},
+    {"id": 210, "order_id": 21, "product_id": 11, "price_unit": 9.0, "product_uom": UNITS, "product_qty": 50},   # > 3 months
+    {"id": 220, "order_id": 22, "product_id": 11, "price_unit": 7.0, "product_uom": UNITS, "product_qty": 20},   # 20: small, only recent
+    {"id": 101, "order_id": 10, "product_id": 12, "price_unit": 6.0, "product_uom": UNITS, "product_qty": 40},   # only an old order
 ]
+TODAY = __import__("datetime").date(2026, 12, 28)   # 3 months back: 2026-09-29
 
 
 class FakeClient:
@@ -189,7 +192,7 @@ def dsn():
         conn.execute("update public.noon_buyers set odoo_user_id = 27 where display_name_ar = 'اسلام ثروت'")
         rows = [{"sku": s, "barcode": b} for s, b in [
             ("A1", "111"), ("A2", "111"), ("B", "222"), ("C", "333"), ("D", "444"), ("E", "555"),
-            ("F", ""), ("G", "777"), ("H", "888"), ("I", "999"), ("J", "1010"), ("K", "1111")]]
+            ("F", ""), ("G", "777"), ("H", "888"), ("I", "999"), ("J", "1010"), ("K", "1111"), ("L", "1212")]]
         conn.execute("select public.import_noon_catalog('excel', 't.xlsx', null, '{}', %s::jsonb)",
                      (json.dumps(rows),))
     yield url
@@ -213,63 +216,80 @@ def scalar(url, sql):
 
 # ------------------------------------------------------------------------------------------ tests
 def test_full_refresh(dsn):
+    """Owner decision 2026-12-28: average purchase price of the last 3 months, weighted by quantity, any buyer;
+    lines of 20 pieces or fewer left out unless they are all there is; nothing in 3 months → latest order."""
     client = FakeClient()
     with Store(dsn) as store:
-        counts = cr.run(client, store, "manual")
+        counts = cr.run(client, store, "manual", today=TODAY)
 
     p = products(dsn)
-    # shared barcode → two SKUs, same cost, separate records; multi-buyer order with a team member counts
+    # shared barcode → two SKUs, same cost; P10 is older than 3 months, P12's 10 pieces are left out → P11 alone
     for sku in ("A1", "A2"):
         assert p[sku]["match_status"] == "matched"
         assert float(p[sku]["unit_price"]) == 12.0 and p[sku]["cost_source_po"] == "P11"
-        assert p[sku]["cost_buyer_name"] == "عبدالله الوراقي"
-        assert str(p[sku]["cost_order_date"]).startswith("2026-10-01 08:00:00")
-        assert p[sku]["cost_vendor_name"] == "مورد الشامبو"
-    assert p["B"]["match_status"] == "ambiguous_po_lines" and p["B"]["unit_price"] is None
+        assert p[sku]["cost_buyer_name"] == "عبدالله الوراقي، Outsider"
+        assert p[sku]["cost_vendor_name"] == "مورد الشامبو" and float(p[sku]["cost_po_qty"]) == 30
+        assert "طلب الشراء الوحيد في آخر 3 شهور" in p[sku]["review_reason"]
+    # two lines of one order at different prices: no longer «ambiguous» — weighted (5×30 + 6×90) / 120
+    assert p["B"]["match_status"] == "matched" and float(p["B"]["unit_price"]) == 5.75
+    assert float(p["B"]["cost_po_qty"]) == 120 and "متوسط 2 سطر شراء" in p["B"]["review_reason"]
     assert p["C"]["match_status"] == "matched" and float(p["C"]["unit_price"]) == 8.0
     assert p["D"]["match_status"] == "barcode_not_in_odoo"
     assert p["E"]["match_status"] == "multiple_odoo_products"
     assert p["F"]["match_status"] == "no_barcode"
-    assert p["G"]["match_status"] == "no_team_po" and p["G"]["unit_price"] is None
-    assert "أكبر من 20" in p["G"]["review_reason"]
-    # no team PO → latest outside PO with qty > 20 (the newer 20-piece order is not enough), with a note
-    k = p["K"]
-    assert k["match_status"] == "matched_outside_team" and float(k["unit_price"]) == 9.0
-    assert k["cost_source_po"] == "P21" and k["cost_buyer_name"] == "Outsider"
-    assert k["cost_vendor_name"] == "Bulk Vendor LLC" and float(k["cost_po_qty"]) == 50
-    assert "P21" in k["review_reason"] and "Outsider" in k["review_reason"] and "50" in k["review_reason"]
-    assert scalar(dsn, "select public.is_review_status('matched_outside_team')") is False
-    assert scalar(dsn, "select vendor_name from cost_history where sku = 'K'") == "Bulk Vendor LLC"
+    # only a 2-piece order: it's the price we have
+    assert p["G"]["match_status"] == "matched" and float(p["G"]["unit_price"]) == 3.0
+    assert "قطعة أو أقل" in p["G"]["review_reason"]
+    # the 50-piece order is older than 3 months; the 20-piece one is all the 3 months have
+    assert p["K"]["match_status"] == "matched" and float(p["K"]["unit_price"]) == 7.0 and p["K"]["cost_source_po"] == "P22"
+    # nothing in 3 months → the latest order, whenever it was
+    assert p["L"]["match_status"] == "matched" and float(p["L"]["unit_price"]) == 6.0 and p["L"]["cost_source_po"] == "P10"
+    assert "مفيش شراء في آخر 3 شهور" in p["L"]["review_reason"]
     assert p["H"]["match_status"] == "ambiguous_po_lines" and "عملة" in p["H"]["review_reason"]
-    assert p["I"]["match_status"] == "matched" and p["I"]["uom_name"] == "Carton"   # archived product, UoM as-is
-    # new team member linked by exact name (archived user, ى/ي spelling) and used immediately
+    assert p["I"]["match_status"] == "matched" and p["I"]["uom_name"] == "Carton" and float(p["I"]["unit_price"]) == 70.0
     assert p["J"]["match_status"] == "matched" and p["J"]["cost_buyer_name"] == "حسين شوقى"
-    assert scalar(dsn, "select odoo_user_id from noon_buyers where display_name_ar = 'حسين شوقي'") == 30
-    # same name on two Odoo users → never guessed
-    assert scalar(dsn, "select odoo_user_id from noon_buyers where display_name_ar = 'احمد التراس'") is None
-    assert any("احمد التراس" in w for w in counts["warnings"])
+    assert scalar(dsn, "select public.is_review_status('matched')") is False
+    assert scalar(dsn, "select note from cost_history where sku = 'B'").startswith("متوسط 2 سطر شراء")
+    details = scalar(dsn, "select details from cost_run_results where sku = 'B'")
+    assert details["method"] == "avg_3m" and details["lines"] == 2
 
-    assert counts["total"] == 12 and counts["cost_updated"] == 6 and counts["review"] == 6
-    assert scalar(dsn, "select count(*) from cost_history where change_type = 'odoo_refresh'") == 6
+    assert counts["total"] == 13 and counts["cost_updated"] == 9 and counts["review"] == 4
+    assert scalar(dsn, "select count(*) from cost_history where change_type = 'odoo_refresh'") == 9
     multi = scalar(dsn, "select details from cost_run_results where sku = 'E'")
     assert len(multi["candidates"]) == 2
     assert all(m in READ_ONLY_METHODS for _, m in client.calls)
 
     # second run, nothing new in Odoo → no new history rows, costs unchanged
     with Store(dsn) as store:
-        counts2 = cr.run(client, store, "scheduled")
-    assert counts2["cost_unchanged"] == 6 and counts2["cost_updated"] == 0
-    assert scalar(dsn, "select count(*) from cost_history where change_type = 'odoo_refresh'") == 6
-    assert products(dsn)["K"]["match_status"] == "matched_outside_team"
+        counts2 = cr.run(client, store, "scheduled", today=TODAY)
+    assert counts2["cost_unchanged"] == 9 and counts2["cost_updated"] == 0
+    assert scalar(dsn, "select count(*) from cost_history where change_type = 'odoo_refresh'") == 9
 
-    # a newer team order arrives with the same price → logged (owner decision)
+    # a newer order arrives at another price → the average moves and is logged
     client.data["purchase.order"].append({"id": 20, "name": "P20", "buyer_ids": [27], "date_approve": "2026-11-20 08:00:00", "currency_id": SAR})
-    client.data["purchase.order.line"].append({"id": 200, "order_id": 20, "product_id": 3, "price_unit": 8.0, "product_uom": UNITS})
+    client.data["purchase.order.line"].append({"id": 200, "order_id": 20, "product_id": 3, "price_unit": 10.0, "product_uom": UNITS, "product_qty": 50})
     client._by_id = {m: {r["id"]: r for r in rows} for m, rows in client.data.items()}
     with Store(dsn) as store:
-        counts3 = cr.run(client, store, "scheduled")
+        counts3 = cr.run(client, store, "scheduled", today=TODAY)
     assert counts3["cost_updated"] == 1
-    assert products(dsn)["C"]["cost_source_po"] == "P20"
+    c = products(dsn)["C"]
+    assert c["cost_source_po"] == "P20" and float(c["unit_price"]) == 9.0    # (8×25 + 8×25 + 10×50) / 100
+
+
+def test_average_keeps_the_latest_unit_and_riyal():
+    mp = cr.Mapping(MAPPING)
+    team = cr.Team(ids=set(), names={}, all_users={25: "عبدالله"})
+    orders = {1: {"id": 1, "name": "PA", "buyer_ids": [25], "date_approve": "2026-12-01 08:00:00", "currency_id": SAR},
+              2: {"id": 2, "name": "PB", "buyer_ids": [25], "date_approve": "2026-12-10 08:00:00", "currency_id": SAR},
+              3: {"id": 3, "name": "PC", "buyer_ids": [25], "date_approve": "2026-12-12 08:00:00", "currency_id": USD}}
+    lines = [{"id": 1, "order_id": [1, "PA"], "price_unit": 10.0, "product_uom": UNITS, "product_qty": 30},
+             {"id": 2, "order_id": [2, "PB"], "price_unit": 120.0, "product_uom": CARTON, "product_qty": 30},
+             {"id": 3, "order_id": [3, "PC"], "price_unit": 1.0, "product_uom": CARTON, "product_qty": 999}]
+    out = cr.analyze_product(lines, orders, team, mp, 20, TODAY)
+    # the USD order is left out; the latest riyal line is a carton → only carton lines are averaged
+    assert out.status == "matched" and out.unit_price == 120.0 and out.uom == "Carton" and out.po_name == "PB"
+    assert "بوحدة غير" in out.reason
+    assert cr.analyze_product([], {}, team, mp, 20, TODAY).status == "no_team_po"
 
 
 def test_refresh_stops_when_odoo_structure_changed(dsn):
@@ -299,7 +319,7 @@ def test_single_product_sync_from_website_request(dsn):
     with Store(dsn) as store:
         req = store.claim_sync_request()
         assert req["sku"] == "C"
-        counts = cr.run(client, store, "manual", "c", req["id"])
+        counts = cr.run(client, store, "manual", "c", req["id"], today=TODAY)
         assert store.claim_sync_request() is None, "a request is used by one run only"
     assert counts["total"] == 1 and counts["cost_updated"] == 1
     p = products(dsn)
@@ -312,7 +332,7 @@ def test_single_product_sync_from_website_request(dsn):
     with psycopg.connect(dsn, autocommit=True) as conn:
         conn.execute("update products set barcode = '333' where sku = 'F'")
     with Store(dsn) as store:
-        cr.run(client, store, "manual", "F")
+        cr.run(client, store, "manual", "F", today=TODAY)
     assert products(dsn)["F"]["match_status"] == "matched"
 
     # whole-catalog request (no target) → full run
@@ -321,5 +341,5 @@ def test_single_product_sync_from_website_request(dsn):
     with Store(dsn) as store:
         req = store.claim_sync_request()
         assert req["sku"] is None
-        counts = cr.run(client, store, "manual", req["sku"], req["id"])
-    assert counts["total"] == 12
+        counts = cr.run(client, store, "manual", req["sku"], req["id"], today=TODAY)
+    assert counts["total"] == 13

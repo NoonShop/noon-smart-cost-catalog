@@ -3,13 +3,14 @@
 For every SKU in the catalog:
   1. no barcode                         → no_barcode (review)
   2. barcode → Odoo product.product     → 0: barcode_not_in_odoo, >1: multiple_odoo_products (review)
-  3. PO lines of that product whose order has at least one Noon-team buyer and a confirmation date
-                                        → none: fallback (owner decision 2026-11-29) to the latest confirmed
-                                          PO of anyone whose line quantity is > outside_team_min_qty (20)
-                                          → matched_outside_team (accepted, with a note); none either:
-                                          no_team_po (review, old cost kept)
-  4. latest confirmed order(s)          → one price/UoM: matched; several different prices: ambiguous_po_lines
-  The vendor (purchase.order partner) and the line quantity are stored with the cost source.
+  3. its confirmed purchase-order lines, whoever the buyer (owner decision 2026-12-28 — the buyer no longer counts):
+     the unit cost is the AVERAGE PRICE WEIGHTED BY QUANTITY of the lines confirmed in the last 3 months
+     (AVERAGE_DAYS). Lines of `outside_team_min_qty` (20) pieces or fewer are left out of the average — unless the
+     3 months have only such small lines: then they are the price we have, and they are averaged.
+     Nothing in the 3 months → the latest confirmed order, whenever it was (its lines averaged the same way).
+     Only lines in the unit of measure of the latest line, and in SAR, are averaged.
+     None at all → no_team_po (review, old cost kept).
+  The latest line is kept as the cost's purchase order (with its vendor); how the cost was made is the reason.
 
 Costs are never computed here: results are sent to public.apply_cost_result(), which owns every rule.
 Field names come from the approved mapping (app_settings.odoo_field_mapping), never from the code.
@@ -20,6 +21,7 @@ Usage:  python -m noon_catalog.cost_refresh [--trigger manual|scheduled]
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import os
 import sys
 from collections import defaultdict
@@ -129,95 +131,110 @@ class Outcome:
     qty: float | None = None
 
 
-def _pick_latest(usable, mp: Mapping):
-    """usable = [(line, order, buyers)]. Returns (chosen tuple, None) or (None, ambiguity Outcome)."""
-    lp, lu = mp.f("line_price"), mp.f("line_uom")
-    od, on, oc = mp.f("order_date"), mp.f("order_name"), mp.f("order_currency")
-    latest = max(o[od] for _, o, _ in usable)
-    top = [t for t in usable if t[1][od] == latest]
-    candidates = [{"po": o.get(on), "line_id": line["id"], "price": line.get(lp), "uom": m2o(line.get(lu))[1],
-                   "currency": m2o(o.get(oc))[1]} for line, o, _ in top]
-    if any(c["currency"] not in (None, CURRENCY) for c in candidates):
-        return None, top, Outcome("ambiguous_po_lines", "أحدث طلب شراء بعملة غير الريال السعودي — يحتاج مراجعة",
-                                  details={"candidates": candidates})
-    if len({(c["price"], c["uom"]) for c in candidates}) > 1:
-        return None, top, Outcome("ambiguous_po_lines",
-                                  f"أحدث طلب شراء ({latest}) فيه أكثر من سطر/سعر لنفس المنتج — يحتاج مراجعة",
-                                  details={"candidates": candidates})
-    return min(top, key=lambda t: t[0]["id"]), top, None   # identical price/UoM: first line
+AVERAGE_DAYS = 90
 
 
 def _fmt_qty(q) -> str:
     return f"{q:g}" if isinstance(q, (int, float)) else str(q)
 
 
+def _num(v) -> float | None:
+    """Odoo sends False for an empty number."""
+    return None if v is None or isinstance(v, bool) else float(v)
+
+
 def analyze_product(lines: list[dict], orders: dict[int, dict], team: Team, mp: Mapping,
-                    min_qty: float = 20) -> Outcome:
-    """Pick the cost for ONE Odoo product from its purchase-order lines.
-    1) latest confirmed PO with a Noon-team buyer;
-    2) none → latest confirmed PO of anyone whose line quantity is greater than `min_qty`
-       (owner decision 2026-11-29) → matched_outside_team, with a note."""
+                    min_qty: float = 20, today: dt.date | None = None) -> Outcome:
+    """The cost of ONE Odoo product from its purchase-order lines (owner decision 2026-12-28):
+    weighted average (by quantity) of the confirmed lines of the last AVERAGE_DAYS days, whoever bought;
+    lines of `min_qty` pieces or fewer left out unless they are all there is; nothing recent → latest order."""
     lo, lp, lu = mp.f("line_order"), mp.f("line_price"), mp.f("line_uom")
-    ob, od, on = mp.f("order_buyers"), mp.f("order_date"), mp.f("order_name")
+    ob, od, on, oc = mp.f("order_buyers"), mp.f("order_date"), mp.f("order_name"), mp.f("order_currency")
     ov = mp.f("order_vendor") if mp.has("order_vendor") else None
     lq = mp.f("line_qty") if mp.has("line_qty") else None
+    today = today or dt.date.today()
 
-    team_usable, outside_usable = [], []
+    usable, foreign = [], []
     for line in lines:
         order = orders.get(m2o(line.get(lo))[0])
-        if not order or not order.get(od):
+        if not order or not order.get(od) or _num(line.get(lp)) is None:
             continue
-        buyers = order.get(ob) or []
-        team_buyers = [u for u in buyers if u in team.ids]
-        if team_buyers:
-            team_usable.append((line, order, team_buyers))
-        elif lq and (line.get(lq) or 0) > min_qty:
-            outside_usable.append((line, order, buyers))
-
-    outside = not team_usable
-    usable = team_usable or outside_usable
+        cur = m2o(order.get(oc))[1]
+        (usable if cur in (None, CURRENCY) else foreign).append((line, order))
     if not usable:
-        return Outcome("no_team_po", "لا يوجد طلب شراء لهذا المنتج من مشتري فريق Noon، "
-                       f"ولا طلب شراء من خارج الفريق بكمية أكبر من {_fmt_qty(min_qty)}" if lq else None)
+        if foreign:
+            return Outcome("ambiguous_po_lines", "طلبات الشراء بتاعة المنتج ده بعملة غير الريال السعودي — يحتاج مراجعة",
+                           details={"currencies": sorted({m2o(o.get(oc))[1] or "" for _, o in foreign})})
+        return Outcome("no_team_po", "مفيش أي طلب شراء مؤكد للمنتج ده في Odoo")
 
-    chosen, top, bad = _pick_latest(usable, mp)
-    if bad:
-        if outside:
-            bad.reason = "مفيش طلب شراء من فريق Noon، وآخر طلب شراء من خارج الفريق: " + bad.reason
-            bad.details["outside_team"] = True
-        return bad
-
-    line, order, buyers = chosen
-    vendor_id, vendor_name = m2o(order.get(ov)) if ov else (None, None)
-    qty = line.get(lq) if lq else None
-    if isinstance(qty, bool):      # Odoo sends False for an empty number
-        qty = None
-    if outside:
-        names = [team.all_users.get(u, str(u)) for u in buyers]
-        buyer_name = "، ".join(names) if names else "بدون مشتري محدد"
+    since = (today - dt.timedelta(days=AVERAGE_DAYS)).isoformat()
+    recent = [t for t in usable if str(t[1][od])[:10] >= since]
+    qty_of = (lambda line: _num(line.get(lq))) if lq else (lambda line: None)
+    if recent:
+        # a line with no quantity can't be called small; it stays in
+        big = [t for t in recent if qty_of(t[0]) is None or qty_of(t[0]) > min_qty]
+        pool, small_only, method = (big or recent), not big, "recent"
     else:
-        buyer_name = "، ".join(team.names.get(u, str(u)) for u in buyers)
-    details = {"same_price_lines": len(top)} if len(top) > 1 else {}
-    reason = None
-    if outside:
-        reason = (f"مفيش طلب شراء من فريق Noon — التكلفة من آخر طلب شراء ({order.get(on)}) "
-                  f"للمشتري {buyer_name} بكمية {_fmt_qty(qty)} (أكبر من {_fmt_qty(min_qty)})")
-        details["outside_team"] = True
+        latest = max(str(o[od]) for _, o in usable)
+        pool, small_only, method = [t for t in usable if str(t[1][od]) == latest], False, "latest"
+
+    ref_line, ref_order = max(pool, key=lambda t: (str(t[1][od]), t[0]["id"]))
+    uom = m2o(ref_line.get(lu))[1]
+    same_uom = [t for t in pool if m2o(t[0].get(lu))[1] == uom]
+    other_uom = len(pool) - len(same_uom)
+
+    qtys = [qty_of(line) for line, _ in same_uom]
+    total_qty = sum(q for q in qtys if q) if any(qtys) else None
+    if all(q and q > 0 for q in qtys):
+        price = sum(_num(line.get(lp)) * qty_of(line) for line, _ in same_uom) / total_qty
+    else:   # some line without a quantity: a plain average
+        price = sum(_num(line.get(lp)) for line, _ in same_uom) / len(same_uom)
+    price = round(price, 4)
+
+    order_names = []
+    for _, o in sorted(same_uom, key=lambda t: (str(t[1][od]), t[0]["id"]), reverse=True):
+        if o.get(on) not in order_names:
+            order_names.append(o.get(on))
+    buyer_ids = []
+    for _, o in same_uom:
+        for u in o.get(ob) or []:
+            if u not in buyer_ids:
+                buyer_ids.append(u)
+    names = [team.all_users.get(u) or team.names.get(u) or str(u) for u in buyer_ids]
+    vendor_id, vendor_name = m2o(ref_order.get(ov)) if ov else (None, None)
+
+    shown = "، ".join(order_names[:4]) + (f" و{len(order_names) - 4} غيرهم" if len(order_names) > 4 else "")
+    if method == "recent":
+        if len(same_uom) == 1:
+            reason = f"من طلب الشراء الوحيد في آخر 3 شهور ({shown})"
+        else:
+            reason = f"متوسط {len(same_uom)} سطر شراء في آخر 3 شهور، موزون بالكمية ({shown})"
+        if small_only:
+            reason += f" — كلها كميات {_fmt_qty(min_qty)} قطعة أو أقل، ومفيش غيرها"
+    else:
+        reason = f"مفيش شراء في آخر 3 شهور — من آخر طلب شراء ({shown}، {str(ref_order[od])[:10]})"
+    if other_uom:
+        reason += f" — اتساب {other_uom} سطر بوحدة غير «{uom}»"
+
     return Outcome(
-        "matched_outside_team" if outside else "matched",
+        "matched",
         reason=reason,
-        unit_price=line.get(lp),
-        uom=m2o(line.get(lu))[1],
-        po_name=order.get(on),
-        po_id=order["id"],
-        line_id=line["id"],
-        buyer_name=buyer_name,
-        buyer_id=buyers[0] if buyers else None,
-        order_date=order[od],
-        details=details,
+        unit_price=price,
+        uom=uom,
+        po_name=ref_order.get(on),
+        po_id=ref_order["id"],
+        line_id=ref_line["id"],
+        buyer_name="، ".join(names) if names else "بدون مشتري محدد",
+        buyer_id=buyer_ids[0] if buyer_ids else None,
+        order_date=ref_order[od],
+        details={"method": "avg_3m" if method == "recent" else "latest_order", "lines": len(same_uom),
+                 "orders": order_names, "since": since if method == "recent" else None,
+                 "small_only": small_only, "other_uom_lines": other_uom,
+                 "prices": [{"po": o.get(on), "price": _num(line.get(lp)), "qty": qty_of(line),
+                             "date": str(o[od])[:10]} for line, o in same_uom][:30]},
         vendor_name=vendor_name or None,
         vendor_id=vendor_id or None,
-        qty=qty,
+        qty=total_qty,
     )
 
 
@@ -240,8 +257,7 @@ def find_products_by_barcode(client: OdooClient, barcodes: list[str], mp: Mappin
 
 def fetch_lines_and_orders(client: OdooClient, product_ids: list[int], team: Team, mp: Mapping,
                            min_qty: float = 20):
-    """Team lines for all products; for products with no team line, also the confirmed lines of
-    anyone with quantity > min_qty (fallback). Read-only."""
+    """Every confirmed purchase-order line of these products, whoever the buyer (2026-12-28). Read-only."""
     lo, lpr = mp.f("line_order"), mp.f("line_product")
     lq = mp.f("line_qty") if mp.has("line_qty") else None
     base = [
@@ -249,17 +265,7 @@ def fetch_lines_and_orders(client: OdooClient, product_ids: list[int], team: Tea
         [mp.f("line_display_type"), "=", False],
     ]
     line_fields = [lo, lpr, mp.f("line_price"), mp.f("line_uom")] + ([lq] if lq else [])
-    lines = client.search_read("purchase.order.line",
-                               [[lpr, "in", product_ids], [f"{lo}.{mp.f('order_buyers')}", "in", sorted(team.ids)]] + base,
-                               line_fields, order="id")
-    with_team = {m2o(line.get(lpr))[0] for line in lines}
-    missing = [pid for pid in product_ids if pid not in with_team]
-    if lq and missing:
-        seen = {line["id"] for line in lines}
-        for line in client.search_read("purchase.order.line",
-                                       [[lpr, "in", missing], [lq, ">", min_qty]] + base, line_fields, order="id"):
-            if line["id"] not in seen:
-                lines.append(line)
+    lines = client.search_read("purchase.order.line", [[lpr, "in", product_ids]] + base, line_fields, order="id")
 
     order_ids = sorted({m2o(line.get(lo))[0] for line in lines if m2o(line.get(lo))[0]})
     order_fields = [mp.f("order_name"), mp.f("order_date"), mp.f("order_buyers"), mp.f("order_currency")]
@@ -277,7 +283,7 @@ def fetch_lines_and_orders(client: OdooClient, product_ids: list[int], team: Tea
 
 # ---------------------------------------------------------------------------- run
 def run(client: OdooClient, store, trigger: str, only_sku: str | None = None,
-        request_id: int | None = None) -> dict[str, Any]:
+        request_id: int | None = None, today: dt.date | None = None) -> dict[str, Any]:
     """`store` is noon_catalog.db.Store (or a test double). `only_sku` limits the run to one product."""
     mp = Mapping.from_settings(store.load_setting("odoo_field_mapping"))
     run_id = store.start_cost_run(trigger, only_sku, request_id)
@@ -286,8 +292,6 @@ def run(client: OdooClient, store, trigger: str, only_sku: str | None = None,
         team = resolve_team(client, store.load_buyers())
         for buyer_row_id, uid, name in team.links_found:
             store.link_buyer(buyer_row_id, uid, name)
-        if not team.ids:
-            raise MappingError("لا يوجد أي مشتري من فريق Noon مربوط بمستخدم في Odoo")
 
         try:
             min_qty = float(store.load_setting("outside_team_min_qty") or 20)
@@ -326,7 +330,7 @@ def run(client: OdooClient, store, trigger: str, only_sku: str | None = None,
                     results_by_odoo[pid] = Outcome("odoo_error", f"خطأ أثناء قراءة طلبات الشراء: {exc}")
                 continue
             for pid in part:
-                results_by_odoo[pid] = analyze_product(by_product.get(pid, []), orders, team, mp, min_qty)
+                results_by_odoo[pid] = analyze_product(by_product.get(pid, []), orders, team, mp, min_qty, today)
 
         # Several SKUs may share one barcode: each SKU gets its own result row
         for sku, hit in resolved.items():
@@ -369,7 +373,7 @@ def main() -> int:
         f"- بدون تغيير: **{counts.get('cost_unchanged', 0)}**",
         f"- تحتاج مراجعة: **{counts.get('review', 0)}**",
         f"- حسب الحالة: `{counts.get('by_outcome', {})}`",
-        f"- مشترو الفريق المستخدمون: {'، '.join(counts['team_buyers'])}",
+        "- الطريقة: متوسط سعر الشراء في آخر 3 شهور موزون بالكمية (أي مشتري)",
     ] + [f"- ⚠️ {w}" for w in counts["warnings"]]
     text = "\n".join(lines) + "\n"
     if os.environ.get("GITHUB_STEP_SUMMARY"):

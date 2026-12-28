@@ -146,10 +146,11 @@ export default function Product({ sku, profile }) {
                   </div>
                 )}
                 <dl className="kv">
-                  <dt>طلب الشراء</dt><dd className="mono" dir="ltr">{p.cost_source_po}</dd>
+                  {p.match_status === 'matched' && p.review_reason && <><dt>طريقة الحساب</dt><dd>{p.review_reason}</dd></>}
+                  <dt>آخر طلب شراء</dt><dd className="mono" dir="ltr">{p.cost_source_po}</dd>
                   <dt>المورد</dt><dd className="vendor-name">{p.cost_vendor_name || '—'}</dd>
-                  <dt>المشتري</dt><dd>{p.cost_buyer_name || '—'}{p.match_status === 'matched_outside_team' ? <small className="muted"> (من خارج الفريق)</small> : null}</dd>
-                  {p.cost_po_qty != null && <><dt>الكمية في الطلب</dt><dd>{plain(p.cost_po_qty)}{p.uom_name ? <small className="muted"> {p.uom_name}</small> : null}</dd></>}
+                  <dt>المشترين</dt><dd>{p.cost_buyer_name || '—'}{p.match_status === 'matched_outside_team' ? <small className="muted"> (من خارج الفريق)</small> : null}</dd>
+                  {p.cost_po_qty != null && <><dt>الكمية في الحساب</dt><dd>{plain(p.cost_po_qty)}{p.uom_name ? <small className="muted"> {p.uom_name}</small> : null}</dd></>}
                   <dt>تاريخ التأكيد</dt><dd>{dateTime(p.cost_order_date)}</dd>
                   <dt>منتج Odoo</dt><dd>{p.odoo_product_ref || '—'} {p.odoo_product_id ? <small className="muted">#{p.odoo_product_id}</small> : null}</dd>
                   <dt>آخر تحديث</dt><dd>{dateTime(p.cost_updated_at)}</dd>
