@@ -41,3 +41,6 @@
 @media (max-width: 760px) { .acct-grid { grid-template-columns: 1fr; } }
 .noon-accts { border: 1px solid var(--line, #e3e3e3); border-radius: 8px; padding: .5rem .8rem .7rem; display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; align-items: center; }
 .noon-accts legend { padding: 0 .3rem; }
+.contract-line { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .7rem .9rem; margin: .4rem 0 1rem; border: 1px solid var(--line); border-radius: 10px; background: #fafafa; }
+.contract-line.on { border-color: #e8d36a; background: #fffbe6; }
+.contract-line > div { display: flex; flex-direction: column; gap: .15rem; }

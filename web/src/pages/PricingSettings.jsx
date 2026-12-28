@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { pricingSettings, updatePricingSettings, pricingSettingsLog, pricingLists } from '@api'
+import { pricingSettings, updatePricingSettings, pricingSettingsLog, pricingLists, setPricingContract, currentAccount } from '@api'
 import { dateTime } from '../lib/format.js'
 import { useLoad, Loading, ErrorBox, Notice } from '../ui.jsx'
 
@@ -11,12 +11,13 @@ const FIELDS = [
   ['offplatform_pct', 'مصروفات خارج المنصة', 'راتب الإعلانات وسيارة التخزين', '%'],
   ['returns_pct', 'مخصص المرتجعات', 'مرتجعات شوب حوالي 0.7% + رسوم الإرجاع', '%'],
   ['extra_storage', 'تخزين إضافي للقطعة', 'اختياري: 2.75 لكل قدم مكعب شهرياً', 'ر.س'],
-  ['health_rate', 'عمولة عقد الصحة في شوب', 'شاملة التوصيل', '%'],
+  ['health_rate', 'عمولة عقد الصحة', 'شاملة التوصيل', '%'],
   ['ad_credit_pct', 'دعم إعلاني من عقدي الصحة والمنزل', 'رصيد إعلاني بنسبة من سعر العميل', '%'],
-  ['home_rate', 'عمولة عقد المنزل في شوب', 'كل فئات المنزل', '%'],
+  ['home_rate', 'عمولة عقد المنزل', 'كل فئات المنزل', '%'],
   ['home_fixed', 'رسوم ثابتة للقطعة في عقد المنزل', 'بدل رسوم التوصيل، بدون ضريبة', 'ر.س'],
 ]
-const LABEL = Object.fromEntries([...FIELDS.map(([k, l]) => [k, l]), ['home_from', 'بداية عقد المنزل'], ['home_to', 'نهاية عقد المنزل'], ['fee_vat', 'ضريبة رسوم نون كتكلفة']])
+const CONTRACT_FIELDS = ['health_rate', 'ad_credit_pct', 'home_rate', 'home_fixed']
+const LABEL = Object.fromEntries([...FIELDS.map(([k, l]) => [k, l]), ['home_from', 'بداية عقد المنزل'], ['home_to', 'نهاية عقد المنزل'], ['fee_vat', 'ضريبة رسوم نون كتكلفة'], ['contract', 'العقد مع نون']])
 
 /** The calculator's percentages: everyone sees them, only the admin changes them (checked by the database too). */
 export default function PricingSettings({ isAdmin }) {
@@ -32,6 +33,20 @@ export default function PricingSettings({ isAdmin }) {
   if (error) return <section className="card"><h2>إعدادات التسعير</h2><ErrorBox error={error} onRetry={reload} /></section>
   const s = data.s
   const f = form || { ...s }
+  const hasContract = data.lists.categories.some((c) => c.contract)
+  const acct = currentAccount()
+
+  async function toggleContract() {
+    const on = !hasContract
+    if (!window.confirm(on
+      ? `ترجّع العقد لحساب ${acct.name_ar}؟ الفئات هترجع زي ما كانت وكل الأسعار هتتحسب من جديد.`
+      : `حساب ${acct.name_ar} مالوش عقد مع نون؟ كل الفئات هتتحسب بالرسوم العادية وكل الأسعار هتتحسب من جديد. (العقد بيتحفظ، وتقدر ترجّعه)`)) return
+    setBusy(true); setErr(null)
+    try {
+      await setPricingContract(on)
+      setForm(null); setFlash(on ? 'العقد رجع — كل الأسعار اتحسبت من جديد' : 'اتشال العقد — كل الأسعار اتحسبت بالرسوم العادية'); reload()
+    } catch (x) { setErr(x) } finally { setBusy(false) }
+  }
   const set = (k, v) => setForm({ ...f, [k]: v })
 
   async function save(e) {
@@ -53,17 +68,25 @@ export default function PricingSettings({ isAdmin }) {
 
   return (
     <section className="card pricing-settings">
-      <h2>إعدادات التسعير <small className="muted">(حاسبة نون شوب)</small></h2>
-      <p className="muted small">أقل سعر للعميل (شامل الضريبة) يحقق الربح المستهدف بعد العمولة والتوصيل والإعلانات والتخزين والمرتجعات. حساب نون شوب ستور لكل المنتجات. {isAdmin ? 'أي تغيير بيعيد حساب كل المنتجات وبيتسجل.' : 'المدير بس اللي يقدر يغيّرها.'}</p>
+      <h2>إعدادات التسعير <small className="muted">(حساب {acct.name_ar})</small></h2>
+      <p className="muted small">أقل سعر للعميل (شامل الضريبة) يحقق الربح المستهدف بعد العمولة والتوصيل والإعلانات والتخزين والمرتجعات، لكل منتجات حساب {acct.name_ar}. {isAdmin ? 'أي تغيير بيعيد حساب كل المنتجات وبيتسجل.' : 'المدير بس اللي يقدر يغيّرها.'}</p>
       {flash && <Notice>{flash}</Notice>}
+      <div className={hasContract ? 'contract-line on' : 'contract-line'}>
+        <div>
+          <b>{hasContract ? `حساب ${acct.name_ar} عليه عقد مع نون` : `حساب ${acct.name_ar} مالوش عقد مع نون`}</b>
+          <small className="muted">{hasContract ? 'فئات العقد بتتحسب بعمولة العقد، والباقي بالرسوم العادية.' : 'كل الفئات بتتحسب بعمولة نون العادية ورسوم التوصيل حسب الحجم.'}</small>
+        </div>
+        {isAdmin && <button type="button" className="btn btn-sm" disabled={busy} onClick={toggleContract}>{hasContract ? 'شيل العقد' : 'رجّع العقد'}</button>}
+      </div>
       <form onSubmit={save}>
         <div className="settings-grid">
-          {FIELDS.map(([k, label, hint, unit]) => (
+          {FIELDS.filter(([k]) => hasContract || !CONTRACT_FIELDS.includes(k)).map(([k, label, hint, unit]) => (
             <label key={k} className="field">{label} <small className="muted">({unit})</small>
               <input type="number" step="0.01" min="0" dir="ltr" value={f[k] ?? ''} disabled={!isAdmin || busy} onChange={(e) => set(k, e.target.value)} />
               <small className="muted">{hint}</small>
             </label>
           ))}
+          {hasContract && <>
           <label className="field">عقد المنزل ساري من
             <input type="date" value={f.home_from || ''} disabled={!isAdmin || busy} onChange={(e) => set('home_from', e.target.value)} />
           </label>
@@ -71,6 +94,7 @@ export default function PricingSettings({ isAdmin }) {
             <input type="date" value={f.home_to || ''} disabled={!isAdmin || busy} onChange={(e) => set('home_to', e.target.value)} />
             <small className="muted">بعدها فئات المنزل بتتحسب بالرسوم العادية تلقائي</small>
           </label>
+          </>}
         </div>
         <label className="field toggle-line">
           <span><input type="checkbox" checked={!!f.fee_vat} disabled={!isAdmin || busy} onChange={(e) => set('fee_vat', e.target.checked)} /> احتساب ضريبة 15% على رسوم نون كتكلفة</span>

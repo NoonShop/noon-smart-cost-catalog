@@ -553,6 +553,10 @@ export async function pricingSettings() {
 export async function updatePricingSettings(values) {
   return check(await db.rpc('update_pricing_settings', { p_values: values }))
 }
+/** Admin only: this Noon account has a contract with Noon (on) or is priced on Noon's normal fees (off). */
+export async function setPricingContract(on) {
+  return check(await db.rpc('set_pricing_contract', { p_on: on }))
+}
 export async function pricingSettingsLog() {
   return check(await db.from('pricing_change_log').select('*').is('product_id', null).order('changed_at', { ascending: false }).limit(50))
 }

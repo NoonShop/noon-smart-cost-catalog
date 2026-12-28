@@ -1992,3 +1992,4 @@ export const accountsOverview = () => delay(mockAccounts.filter((a) => a.ready).
               stock: { value: 729832 / (i + 1), units: 51000 / (i + 1) }, restock: { out: 120 / (i + 1), soon: 56 },
               issues: { losing: 41 - i * 30, not_live: 12, buy_box_lost: 30, cost_up: 4, no_cost: 3 * i, stagnant_value: 54940 / (i + 1) } },
 })))
+export async function setPricingContract(on) { return delay(on ? 7 : 7) }

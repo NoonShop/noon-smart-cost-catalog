@@ -93,3 +93,19 @@ begin
   delete from public.notifications where key like '%acct-test:1';
 end $$;
 \echo 'accounts notify tests passed'
+
+-- 0136: the contract switch, per account
+do $$
+declare before jsonb;
+begin
+  select jsonb_object_agg(code, contract) into before from public.pricing_categories where contract is not null;
+  assert app_private.pricing_contract_set(false) > 0, 'off';
+  assert not exists (select 1 from public.pricing_categories where contract is not null), 'no contract on شوب';
+  assert app_private.pricing_contract_set(false) = 0, 'already off';
+  assert app_private.pricing_contract_set(true) > 0, 'on again';
+  assert (select jsonb_object_agg(code, contract) from public.pricing_categories where contract is not null) = before, 'as it was';
+  -- ستوركو never had one here: nothing to bring back
+  begin perform acct_storeco_private.pricing_contract_set(true); assert false, 'nothing saved';
+  exception when sqlstate 'P0001' then null; end;
+  assert (select count(*) from public.pricing_change_log where field = 'contract') = 2;
+end $$;
