@@ -1,0 +1,31 @@
+name: Noon key check
+
+# Checks a Noon account's key (the secret NOON_CREDENTIALS_JSON_<ACCOUNT>) without showing it: sign in + report list.
+on:
+  workflow_dispatch:
+    inputs:
+      account:
+        description: "Account (e.g. STORECO, MEGA)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: [self-hosted, noon-server]
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r requirements.txt
+      - name: Sign in to Noon with the account's key
+        env:
+          ACCOUNT_NAME: ${{ inputs.account }}
+          NOON_CREDENTIALS_JSON: ${{ secrets[format('NOON_CREDENTIALS_JSON_{0}', inputs.account)] }}
+        run: python -m noon_catalog.noon_key_check | tee -a "$GITHUB_STEP_SUMMARY"
