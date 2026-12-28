@@ -6,6 +6,7 @@ import { Loading, ErrorBox, can } from './ui.jsx'
 import AuthScreen, { SetPassword } from './pages/AuthScreen.jsx'
 import Dashboard from './pages/Dashboard.jsx'
 import TopBar from './pages/TopBar.jsx'
+import AccountSwitch from './pages/AccountSwitch.jsx'
 import PriceCalc from './pages/PriceCalc.jsx'
 import './shell.css'
 const Catalog = lazy(() => import('./pages/Catalog.jsx'))   // loaded the first time the page opens
@@ -213,6 +214,7 @@ export default function App() {
             <div className="brand-sub">كتالوج تكاليف Noon</div>
           </div>
         </div>
+        {nav.some((n) => n.path === 'catalog') && <AccountSwitch />}
         <Suspense fallback={null}><NotificationBell profile={profile} /></Suspense>
         <nav>
           {nav.map((n, i) => {

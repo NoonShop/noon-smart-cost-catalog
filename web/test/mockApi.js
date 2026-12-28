@@ -1961,3 +1961,28 @@ const PROB = {
 export const productNoonProblems = (sku) => delay(sku === 'N40292817B' ? { problems: [PROB.stock_issue, PROB.content_brand, PROB.returns], saleable: 0 } : { problems: [], saleable: 12 })
 export const noonProblems = () => delay(products.slice(0, 6).map((p, i) => ({ id: p.id, sku: p.sku, product_name: p.product_name, live: i % 2 === 1, stock: 9 - i,
   problems: [[PROB.stock_issue, PROB.returns], [PROB.content_brand], [PROB.inbound_qc, PROB.returns], [PROB.stock_issue], [PROB.returns], [PROB.content_brand, PROB.inbound_qc]][i] })))
+
+// ------------------------------------------------------------------ Noon accounts (switcher)
+const mockAccounts = [
+  { code: 'shop', name_ar: 'شوب', schema_name: 'public', active: true, ready: true },
+  { code: 'storeco', name_ar: 'ستوركو', schema_name: 'acct_storeco', active: true, ready: true },
+  { code: 'mega', name_ar: 'ميجا', schema_name: 'acct_mega', active: true, ready: false },
+]
+const mockAccess = []
+export function currentAccount() {
+  let code = 'shop'
+  try { code = JSON.parse(localStorage.getItem('noon.account.v1') || 'null')?.code || 'shop' } catch { /* */ }
+  return mockAccounts.find((a) => a.code === code) || mockAccounts[0]
+}
+export const myAccounts = () => delay({ list: mockAccounts, current: currentAccount() })
+export async function setAccount(a) {
+  try { if (!a || a.code === 'shop') localStorage.removeItem('noon.account.v1'); else localStorage.setItem('noon.account.v1', JSON.stringify({ ...a, functions: [], tables: [] })) } catch { /* */ }
+  window.location.hash = '#/'
+  window.location.reload()
+}
+export const accountAccess = () => delay(mockAccess)
+export async function setAccountAccess(profileId, codes) {
+  for (let i = mockAccess.length - 1; i >= 0; i--) if (mockAccess[i].profile_id === profileId) mockAccess.splice(i, 1)
+  codes.forEach((c) => mockAccess.push({ profile_id: profileId, account_code: c }))
+  return delay(null)
+}

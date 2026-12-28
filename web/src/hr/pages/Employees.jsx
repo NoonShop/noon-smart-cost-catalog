@@ -10,7 +10,7 @@ import { exportEmployees, ImportModal } from '../components/EmployeesSheet.jsx';
 import { missingOf } from '../lib/info.js';
 import { listUsers, setUserAccess, inviteUser } from '@api';
 import { ROLE, DEFAULT_EDITOR_PERMISSIONS } from '../../lib/format.js';
-import { PermissionPicker, AccountEditor, ROLE_HINT } from '../../pages/AccountTools.jsx';
+import { PermissionPicker, AccountEditor, NoonAccountsPicker, ROLE_HINT } from '../../pages/AccountTools.jsx';
 
 const blank = { code: '', full_name: '', phone: '', email: '', team_id: '', odoo_name: '', department: '', job_title: '', profile_id: '', shift_id: '', base_salary: 0,
   annual_leave_days: '', opening_leave_used: 0, device_user_id: '', device_sn: '', hire_date: '', custom_start: '', custom_end: '', custom_grace: '', custom_work_days: null, custom_past_midnight: false, active: true };
@@ -206,6 +206,7 @@ function AccountAdmin({ emp, me, reload, onDeleted }) {
       </label>
       {role === 'editor' && <PermissionPicker value={perms} onChange={setPerms} disabled={self} />}
       {changed && <button type="button" className="btn primary" style={{ alignSelf: 'flex-start' }} disabled={busy || (role === 'editor' && !perms.length)} onClick={() => save()}>احفظ الصلاحية</button>}
+      {u.role !== 'viewer' && <NoonAccountsPicker userId={u.id} role={u.role} onDone={(m) => toast(m)} onError={(e) => toast(e.message)} />}
       <details><summary className="small">الإيميل وكلمة السر ومسح الحساب</summary>
         <AccountEditor u={u} self={self} onDone={(m) => { toast(m); setN((x) => x + 1); reload(); }} onDeleted={(m) => { toast(m); reload(); onDeleted(); }} onError={(e) => toast(e.message)} />
       </details>

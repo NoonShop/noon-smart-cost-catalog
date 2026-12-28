@@ -21,6 +21,10 @@ services:
 
   rest:
     mem_limit: 256m
+    environment:
+      # the schema list (شوب + every Noon account) and the per-account access check come from the database:
+      # app_private.pgrst_pre_config (migration 0130). Needs that migration in before this is deployed.
+      PGRST_DB_PRE_CONFIG: app_private.pgrst_pre_config
 
   functions:
     mem_limit: 512m

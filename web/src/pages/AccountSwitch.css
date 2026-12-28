@@ -1,0 +1,12 @@
+.nacct { margin: 0 .2rem .8rem; }
+.nacct-label { display: block; color: #8a8f96; font-size: .72rem; padding: 0 .55rem .3rem; }
+.nacct-opts { display: flex; gap: 3px; background: #2a2c30; border-radius: 9px; padding: 3px; }
+.nacct-opt {
+  flex: 1; min-width: 0; border: 0; background: transparent; color: #cfd2d6; font: inherit; font-size: .85rem;
+  padding: .38rem .3rem; border-radius: 7px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.nacct-opt:hover:not(:disabled) { background: #383b40; color: #fff; }
+.nacct-opt.on { background: #fff; color: #1f1f1f; font-weight: 700; cursor: default; }
+.nacct-opt:disabled:not(.on) { opacity: .45; cursor: not-allowed; }
+.nacct-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+@media (max-width: 820px) { .nacct { margin: 0 0 .6rem; } }
