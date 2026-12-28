@@ -139,6 +139,7 @@ jobs:
           sudo apt-get install -y -q "postgresql-client-$major"
           echo "PG_BIN=/usr/lib/postgresql/$major/bin" >> "$GITHUB_ENV"
 
+      # acct_*: every other Noon account's own copy of the data (ستوركو، ميجا…, migration 0130)
       - name: Dump (read-only)
         run: |
           stamp=$(TZ=Africa/Cairo date +%Y-%m-%d_%H%M)
@@ -146,6 +147,7 @@ jobs:
           "$PG_BIN/pg_dump" "$DATABASE_URL" \
             --format=custom --compress=9 --no-owner --no-privileges \
             --schema=public --schema=auth --schema=storage --schema=monitor \
+            --schema='acct_*' \
             --file="noon-catalog-$stamp.dump"
           # make sure the file is a complete, readable dump before keeping it
           "$PG_BIN/pg_restore" --list "noon-catalog-$stamp.dump" > contents.txt

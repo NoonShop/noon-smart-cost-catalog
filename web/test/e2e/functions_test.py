@@ -112,7 +112,7 @@ with sync_playwright() as pw:
     check("health page: each button starts its own workflow", wf == sorted(["noon-sync.yml", "noon-sync.yml", "notify.yml", "db-backup.yml", "scheduled-jobs.yml"]), str(got))
     check("health page: full and sales-only Noon syncs ask for the right parts",
           ("noon-sync.yml", '{"account": "shop", "only": ""}') in got and ("noon-sync.yml", '{"account": "shop", "only": "sales,orders,movement"}') in got, str(got))
-    check("health page: the Odoo sync asks for the cost refresh", ("scheduled-jobs.yml", '{"job": "cost-refresh"}') in got, str(got))
+    check("health page: the Odoo sync asks for the cost refresh", ("scheduled-jobs.yml", '{"account": "shop", "job": "cost-refresh"}') in got, str(got))
     check("backup-now: the request is in db_backups", sql("select count(*) from public.db_backups where trigger = 'manual'") == "1")
     check("sync-odoo: the request is in sync_requests", sql("select count(*) from public.sync_requests where status = 'dispatched'") == "1")
     r = call_fn(editor, "run-job", {"job": "notify"})

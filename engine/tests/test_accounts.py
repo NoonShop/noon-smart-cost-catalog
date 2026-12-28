@@ -40,3 +40,19 @@ def test_unknown_or_off_account(dsn):  # noqa: F811
         db._connect(dsn, "mega")     # switched off until its key is in
     with psycopg.connect(dsn) as c:
         assert c.execute("select count(*) from public.accounts").fetchone()[0] >= 3
+
+
+def test_ready_switches_on_an_account_by_its_key(dsn, monkeypatch):  # noqa: F811
+    from noon_catalog import accounts
+    monkeypatch.setenv("DATABASE_URL", dsn)
+    monkeypatch.delenv("NOON_CREDENTIALS_JSON", raising=False)
+    assert accounts.ready("shop") is True
+    assert accounts.ready("mega") is False                       # no key: skipped, stays off
+    assert one(dsn, "select active from public.accounts where code = 'mega'") is False
+    monkeypatch.setenv("NOON_CREDENTIALS_JSON", '{"k": 1}')
+    assert accounts.ready("mega") is True                        # its key is in: switched on, its copy built
+    assert one(dsn, "select active from public.accounts where code = 'mega'") is True
+    assert one(dsn, "select to_regclass('acct_mega.products') is not null") is True
+    assert accounts.other_accounts(dsn) == ["storeco", "mega"]
+    monkeypatch.setenv("NOON_ONLY_ACCOUNT", "mega")
+    assert accounts.main(["list"]) == 0

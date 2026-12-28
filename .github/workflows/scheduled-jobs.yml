@@ -13,6 +13,10 @@ on:
         type: choice
         options: [cost-refresh, odoo-pictures, keep-alive]
         default: cost-refresh
+      account:
+        description: "cost-refresh only: one Noon account (shop, storeco…) — empty = every account"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -69,6 +73,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - name: Refresh costs from Odoo (read-only)
+        if: ${{ inputs.account == '' || inputs.account == 'shop' }}
         env:
           ODOO_URL: ${{ secrets.ODOO_URL }}
           ODOO_DB: ${{ secrets.ODOO_DB }}
@@ -77,7 +82,7 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python -m noon_catalog.cost_refresh --trigger ${{ github.event_name == 'schedule' && 'scheduled' || 'manual' }}
       - name: Read Odoo transfers showroom ⇄ Noon Shop (read-only) + growth/stagnation
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (inputs.account == '' || inputs.account == 'shop') }}
         env:
           ODOO_URL: ${{ secrets.ODOO_URL }}
           ODOO_DB: ${{ secrets.ODOO_DB }}
@@ -86,7 +91,7 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python -m noon_catalog.odoo_noon_transfers
       - name: Read Odoo showroom stock + open purchase orders (read-only) for the restock list
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (inputs.account == '' || inputs.account == 'shop') }}
         env:
           ODOO_URL: ${{ secrets.ODOO_URL }}
           ODOO_DB: ${{ secrets.ODOO_DB }}
@@ -95,7 +100,7 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python -m noon_catalog.odoo_supply
       - name: Product pictures from Odoo where Noon has none (read-only)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (inputs.account == '' || inputs.account == 'shop') }}
         env:
           ODOO_URL: ${{ secrets.ODOO_URL }}
           ODOO_DB: ${{ secrets.ODOO_DB }}
@@ -104,29 +109,31 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python -m noon_catalog.odoo_images
       - name: Dashboard restock counts (kept so the page stays fast)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (inputs.account == '' || inputs.account == 'shop') }}
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: python -c "from noon_catalog import config; from noon_catalog.db import _connect; c=_connect(config.database_url()); c.execute('select public.restock_claims_save()'); c.execute('select public.refresh_overview_cache()'); c.commit(); print('restock counts refreshed')"
       # the other Noon accounts (ستوركو، ميجا…): Odoo's shared data is already in; each account's own catalog
       # gets its costs, pictures, movement figures and dashboard counts (each one on its own copy, 0130)
       - name: Other Noon accounts — costs from Odoo (read-only)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && inputs.account != 'shop' }}
         env:
           ODOO_URL: ${{ secrets.ODOO_URL }}
           ODOO_DB: ${{ secrets.ODOO_DB }}
           ODOO_LOGIN: ${{ secrets.ODOO_LOGIN }}
           ODOO_API_KEY: ${{ secrets.ODOO_API_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          NOON_ONLY_ACCOUNT: ${{ inputs.account }}
         run: python -m noon_catalog.accounts run noon_catalog.cost_refresh --trigger ${{ github.event_name == 'schedule' && 'scheduled' || 'manual' }}
       - name: Other Noon accounts — pictures from Odoo, movement, dashboard counts
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && inputs.account != 'shop' }}
         env:
           ODOO_URL: ${{ secrets.ODOO_URL }}
           ODOO_DB: ${{ secrets.ODOO_DB }}
           ODOO_LOGIN: ${{ secrets.ODOO_LOGIN }}
           ODOO_API_KEY: ${{ secrets.ODOO_API_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          NOON_ONLY_ACCOUNT: ${{ inputs.account }}
         run: |
           python -m noon_catalog.accounts run noon_catalog.odoo_images || true
           python -m noon_catalog.accounts sql "select public.refresh_movement(); select public.restock_claims_save(); select public.refresh_overview_cache()"

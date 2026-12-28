@@ -329,6 +329,9 @@ def main() -> int:
         print(f"❌ {type(exc).__name__}: {str(exc).splitlines()[0][:300] if str(exc) else ''}", file=sys.stderr)
         return 1
     summary = render_summary(result)
+    from .db import current_account
+    if current_account() != "shop":
+        summary = f"## حساب نون: {current_account()}\n\n" + summary
     step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if step_summary:
         with open(step_summary, "a", encoding="utf-8") as fh:

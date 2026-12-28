@@ -9,16 +9,26 @@ on:
   schedule:
     - cron: "3 4 * * *"     # every day 06:03 Cairo (04:03 UTC)
   workflow_dispatch:
+    inputs:
+      account:
+        description: "Noon account: shop (شوب), storeco (ستوركو)… — empty = every account"
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
-concurrency:
-  group: noon-sync        # never at the same time as the daily sync (they wait for each other)
-  cancel-in-progress: false
-
 jobs:
   noon-backfill:
+    # every Noon account, one after the other, each with its own key and its own copy of the data (0130)
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        account: ${{ fromJSON(inputs.account && format('["{0}"]', inputs.account) || '["shop","storeco","mega"]') }}
+    concurrency:
+      group: noon-sync-${{ matrix.account }}   # never at the same time as the account's daily sync
+      cancel-in-progress: false
     runs-on: [self-hosted, noon-server]   # on our server, next to the database
     timeout-minutes: 175
     defaults:
@@ -36,10 +46,20 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt pytest
-      - run: python -m pytest -q tests/test_noon_discovery.py
-      - name: Read Noon's old data (read-only)
+      # an account whose Noon key isn't in GitHub yet is skipped; one switched off is switched on by its key
+      - name: Account ready?
+        id: ready
         env:
-          NOON_CREDENTIALS_JSON: ${{ secrets.NOON_CREDENTIALS_JSON }}
+          NOON_CREDENTIALS_JSON: ${{ secrets[matrix.account == 'shop' && 'NOON_CREDENTIALS_JSON' || format('NOON_CREDENTIALS_JSON_{0}', matrix.account)] }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python -m noon_catalog.accounts ready ${{ matrix.account }}
+      - if: steps.ready.outputs.ok == 'true'
+        run: python -m pytest -q tests/test_noon_discovery.py
+      - name: Read Noon's old data (read-only)
+        if: steps.ready.outputs.ok == 'true'
+        env:
+          NOON_CREDENTIALS_JSON: ${{ secrets[matrix.account == 'shop' && 'NOON_CREDENTIALS_JSON' || format('NOON_CREDENTIALS_JSON_{0}', matrix.account)] }}
+          NOON_ACCOUNT: ${{ matrix.account }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           NOON_BACKFILL_MINUTES: "150"
         run: python -m noon_catalog.noon_backfill

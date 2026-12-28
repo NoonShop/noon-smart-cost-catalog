@@ -33,11 +33,13 @@ const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOSt
 Deno.serve((req) => {
   // the Noon account of this request (شوب = public; others their own copy, migration 0130)
   let db: any = admin;
+  let account = "shop";
   return handle(req, {
     async useAccount(userId, code) {
       const { data: schema } = await admin.rpc("account_allowed", { p_profile: userId, p_code: code });
       if (!schema) return false;
       db = schema === "public" ? admin : admin.schema(schema);
+      account = (code || "shop").toLowerCase();
       return true;
     },
     async getUser(authHeader) {
@@ -79,7 +81,7 @@ Deno.serve((req) => {
           "X-GitHub-Api-Version": "2022-11-28",
           "User-Agent": "noon-smart-cost-catalog",
         },
-        body: JSON.stringify({ ref: "main", inputs: { job: "cost-refresh" } }),
+        body: JSON.stringify({ ref: "main", inputs: { job: "cost-refresh", account } }),
       });
       if (res.status !== 204) throw new Error(`GitHub رد بـ ${res.status}`);
     },
