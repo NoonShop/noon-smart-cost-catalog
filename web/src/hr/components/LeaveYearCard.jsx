@@ -1,16 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import { kickPush } from '../../lib/app.js';
 import { supabase } from '../lib/supabase.js';
-import { yearBalance } from '../lib/data.js';
+import { yearBalance, leaveYearNow, leaveYearSpan, leaveYearMonth } from '../lib/data.js';
 import { leaveCash, mergeRules } from '../lib/engine.js';
 import { money, num, periodLabel } from '../lib/format.js';
 import { toast } from './ui.jsx';
 
 // رصيد السنة اللي خلصت، في صفحة الموظف أول 3 شهور: يختار يترحّل ولا ياخد فلوس، والـ HR بيعتمد
 export default function LeaveYearCard({ ctx, emp, reload }) {
-  const year = +ctx.today.slice(0, 4) - 1;
+  const year = leaveYearNow(ctx) - 1;
+  const span = leaveYearSpan(ctx, year);
   const [busy, setBusy] = useState(false);
-  const show = ctx.today.slice(5, 7) <= '03' && ctx.since <= `${year}-01-01` && !(emp.hire_date && emp.hire_date > `${year}-12-31`);
+  const show = leaveYearMonth(ctx) <= '03' && ctx.since <= span.from && !(emp.hire_date && emp.hire_date > span.to);
   const left = useMemo(() => (show ? yearBalance(ctx, emp, year).remaining : 0), [ctx, emp, year, show]);
   const y = (ctx.leaveYears || []).find((r) => r.employee_id === emp.id && +r.year === year);
   if (!show || (!y && left <= 0)) return null;

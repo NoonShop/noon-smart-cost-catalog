@@ -72,6 +72,11 @@ export function periodByKey(key, startDay = 28) {
   if (startDay <= 1) return periodFor(`${y}-${pad(m)}-01`, 1);
   return periodFor(ymd(new Date(Date.UTC(y, m - 1, startDay - 1))), startDay);
 }
+// سنة الإجازات ماشية مع شهور المرتب: سنة 2027 = من أول فترة «يناير 2027» (28 ديسمبر) لآخر فترة «ديسمبر 2027» (27 ديسمبر)
+export const leaveYearOf = (date, startDay = 28) => Number(periodFor(date, startDay).key.slice(0, 4));
+export function leaveYearRange(year, startDay = 28) {
+  return { from: periodByKey(`${year}-01`, startDay).from, to: periodByKey(`${year}-12`, startDay).to };
+}
 export function shiftPeriodKey(key, delta) {
   const [y, m] = key.split('-').map(Number);
   const d = new Date(Date.UTC(y, m - 1 + delta, 1));
@@ -166,19 +171,21 @@ export function computeDays(input) {
   // بدل إجازة رسمية للموظف ده: اليوم الرسمي بقى يوم شغل، واليوم اللي أخده بقى إجازة
   for (const w of input.swaps || []) { const n = holidayOn.get(w.holiday_day) || 'إجازة رسمية'; holidayOn.delete(w.holiday_day); holidayOn.set(w.taken_on, `بدل ${n}`); }
 
-  const yearStart = `${from.slice(0, 4)}-01-01`;
+  // سنة الإجازات بتبدأ مع أول فترة مرتب في السنة (لو المرتب من 28: يوم 28 ديسمبر)
+  const yearStart = leaveYearRange(leaveYearOf(from, startDay), startDay).from;
   const realFrom = yearStart < from ? yearStart : from;
   const entitlement = Number(emp.annual_leave_days ?? rules.annual.default_days ?? 21);
-  let curYear = realFrom.slice(0, 4);
+  let curYear = String(leaveYearOf(realFrom, startDay));
+  const firstYear = curYear;
   // رصيد أول السنة = السنوي + المترحّل من اللي قبلها − اللي اتاخد قبل السيستم (في سنته بس)
-  const opening = (y) => entitlement + carriedInto(input, y) - openingUsed(emp, y, realFrom.slice(0, 4));
+  const opening = (y) => entitlement + carriedInto(input, y) - openingUsed(emp, y, firstYear);
   let balance = opening(curYear);
   const allowanceUsed = {}; const permUsed = {}; const lateCount = {};
 
   const out = [];
   for (const d of eachDay(realFrom, to)) {
-    if (d.slice(0, 4) !== curYear) { curYear = d.slice(0, 4); balance = opening(curYear); }
     const pk = periodFor(d, startDay).key;
+    if (pk.slice(0, 4) !== curYear) { curYear = pk.slice(0, 4); balance = opening(curYear); }
     const sch = schOn(d);
     const day = { date: d, period: pk, status: 'present', in: null, out: null, lateMin: 0, earlyMin: 0,
       deductDays: 0, penaltyDays: 0, balanceDays: 0, permissionDays: 0, permHours: 0, flags: [], note: '', exception: exOn.get(d) || null };
@@ -517,8 +524,9 @@ export function summarize(days, emp, settings, adjustments = [], extras = {}) {
 
 // الرصيد السنوي المتبقي لحد تاريخ معين
 export function annualBalance(input) {
-  const year = (input.to || cairoToday()).slice(0, 4);
-  const days = computeDays({ ...input, from: `${year}-01-01` });
+  const startDay = input.settings?.payroll_start_day ?? 28;
+  const year = String(leaveYearOf(input.to || cairoToday(), startDay));
+  const days = computeDays({ ...input, from: leaveYearRange(year, startDay).from });
   const rules = mergeRules(input.settings?.rules);
   const carried = carriedInto(input, year);
   const entitlement = Number(input.emp.annual_leave_days ?? rules.annual.default_days ?? 21) + carried;

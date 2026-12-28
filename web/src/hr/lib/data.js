@@ -1,5 +1,5 @@
 import { supabase, fetchAll, must } from './supabase.js';
-import { periodFor, cairoToday, computeDays, summarize, annualBalance, scheduleOn } from './engine.js';
+import { periodFor, cairoToday, computeDays, summarize, annualBalance, scheduleOn, leaveYearOf, leaveYearRange } from './engine.js';
 
 // بيجيب كل اللي الصفحات محتاجاه. الموظف العادي بيشوف بياناته بس (الصلاحيات في قاعدة البيانات).
 export async function loadContext(since) {
@@ -14,7 +14,11 @@ export async function loadContext(since) {
   ]);
   // من أول السنة؛ وفي أول 3 شهور بنحمّل السنة اللي فاتت كمان (رصيدها بيتقفل: ترحيل أو فلوس)
   const year = Number(periodFor(today, settings.payroll_start_day).from.slice(0, 4));
-  const start = since || `${today.slice(5, 7) <= '03' ? Math.min(year, Number(today.slice(0, 4)) - 1) : year}-01-01`;
+  const cal = `${today.slice(5, 7) <= '03' ? Math.min(year, Number(today.slice(0, 4)) - 1) : year}-01-01`;
+  // سنة الإجازات بتبدأ مع شهور المرتب (يوم 28 ديسمبر): نحمّل من أولها، وأول 3 شهور منها السنة اللي قبلها كمان
+  const ly = leaveYearOf(today, settings.payroll_start_day ?? 28);
+  const lyFrom = leaveYearRange(periodFor(today, settings.payroll_start_day ?? 28).key.slice(5, 7) <= '03' ? ly - 1 : ly, settings.payroll_start_day ?? 28).from;
+  const start = since || (lyFrom < cal ? lyFrom : cal);
   const [devices, deviceUsers] = await Promise.all([
     supabase.from('hr_devices').select('*').order('created_at').then((r) => r.data || []),
     supabase.from('hr_device_users').select('*').then((r) => r.data || []),
@@ -101,7 +105,15 @@ export const scheduleOf = (ctx, emp, day) => scheduleOn(engineInput(ctx, emp, da
 // رصيد سنة كاملة (للسنة اللي خلصت): محتاج ctx متحمّل من أول السنة دي
 // المواعيد الجديدة من يوم: 0119
 export const setSchedule = (ids, from, to, row) => supabase.rpc('hr_set_schedule', { p_employees: ids, p_from: from, p_to: to || null, p_row: row });
-export const yearBalance = (ctx, emp, year) => annualBalance({ ...engineInput(ctx, emp, `${year}-01-01`, `${year}-12-31`), to: `${year}-12-31` });
+// سنة الإجازات = شهور المرتب يناير…ديسمبر (لو المرتب من 28: من 28 ديسمبر اللي قبلها لـ 27 ديسمبر)
+const sd = (ctx) => ctx.settings?.payroll_start_day ?? 28;
+export const leaveYearNow = (ctx) => leaveYearOf(ctx.today, sd(ctx));
+export const leaveYearSpan = (ctx, year) => leaveYearRange(year, sd(ctx));
+export const leaveYearMonth = (ctx) => periodFor(ctx.today, sd(ctx)).key.slice(5, 7);   // شهر المرتب الحالي في السنة
+export const yearBalance = (ctx, emp, year) => {
+  const r = leaveYearSpan(ctx, year);
+  return annualBalance({ ...engineInput(ctx, emp, r.from, r.to), to: r.to });
+};
 
 // المرتب الأساسي اللي كان شغال في يوم معين (من سجل المرتب، وإلا الحالي)
 export function salaryAt(ctx, emp, date) {
@@ -121,5 +133,5 @@ export function employeePeriod(ctx, emp, period, settle) {
 }
 
 export function employeeBalance(ctx, emp) {
-  return annualBalance({ ...engineInput(ctx, emp, `${ctx.today.slice(0, 4)}-01-01`, ctx.today), to: ctx.today });
+  return annualBalance({ ...engineInput(ctx, emp, leaveYearSpan(ctx, leaveYearNow(ctx)).from, ctx.today), to: ctx.today });
 }

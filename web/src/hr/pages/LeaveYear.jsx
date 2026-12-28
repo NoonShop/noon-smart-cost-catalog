@@ -1,14 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase.js';
-import { loadContext, yearBalance } from '../lib/data.js';
+import { loadContext, yearBalance, leaveYearNow, leaveYearSpan, leaveYearMonth } from '../lib/data.js';
 import { leaveCash, mergeRules, periodFor, shiftPeriodKey } from '../lib/engine.js';
 import { money, num, periodLabel } from '../lib/format.js';
 import { toast, Loading } from '../components/ui.jsx';
 
-const inYear = (e, year) => !(e.hire_date && e.hire_date > `${year}-12-31`);
+const inYear = (e, year, ctx) => !(e.hire_date && e.hire_date > (ctx ? leaveYearSpan(ctx, year).to : `${year}-12-31`));
 // موظفين ليهم رصيد من السنة دي ولسه ماتقفلش
 export function openYears(ctx, year) {
-  return ctx.employees.filter((e) => e.active && inYear(e, year) && !(ctx.leaveYears || []).some((y) => y.employee_id === e.id && +y.year === year && y.status === 'approved') && yearBalance(ctx, e, year).remaining > 0);
+  return ctx.employees.filter((e) => e.active && inYear(e, year, ctx) && !(ctx.leaveYears || []).some((y) => y.employee_id === e.id && +y.year === year && y.status === 'approved') && yearBalance(ctx, e, year).remaining > 0);
 }
 
 function Row({ ctx, e, b, y, year, closed, period, periods, reload }) {
@@ -45,19 +45,20 @@ function Row({ ctx, e, b, y, year, closed, period, periods, reload }) {
 }
 
 export default function LeaveYear({ ctx: base, reload: reloadBase }) {
-  const thisYear = +base.today.slice(0, 4);
-  const [year, setYear] = useState(base.today.slice(5, 7) <= '06' ? thisYear - 1 : thisYear);
+  const thisYear = leaveYearNow(base);
+  const [year, setYear] = useState(leaveYearMonth(base) <= '06' ? thisYear - 1 : thisYear);
   const [wide, setWide] = useState(null); const [approved, setApproved] = useState(null);
-  const need = base.since > `${year}-01-01`;   // السنة القديمة مش محمّلة: نحمّلها لوحدها
+  const yFrom = leaveYearSpan(base, year).from;
+  const need = base.since > yFrom;   // السنة القديمة مش محمّلة: نحمّلها لوحدها
   const load = useCallback(async () => {
     if (!need) return;
-    try { setWide({ year, ctx: await loadContext(`${year}-01-01`) }); } catch (e) { toast(e.message); }
-  }, [need, year]);
+    try { setWide({ year, ctx: await loadContext(yFrom) }); } catch (e) { toast(e.message); }
+  }, [need, year, yFrom]);
   useEffect(() => { load(); }, [load, base]);
   useEffect(() => { supabase.from('hr_payroll_runs').select('period_key').eq('status', 'approved').then(({ data }) => setApproved((data || []).map((r) => r.period_key))); }, []);
   const ctx = need ? (wide?.year === year ? wide.ctx : null) : base;
   const closed = year < thisYear;
-  const list = useMemo(() => (ctx ? ctx.employees.filter((e) => e.active && inYear(e, year)).map((e) => ({ e, b: yearBalance(ctx, e, year), y: (ctx.leaveYears || []).find((r) => r.employee_id === e.id && +r.year === year) })) : []), [ctx, year]);
+  const list = useMemo(() => (ctx ? ctx.employees.filter((e) => e.active && inYear(e, year, ctx)).map((e) => ({ e, b: yearBalance(ctx, e, year), y: (ctx.leaveYears || []).find((r) => r.employee_id === e.id && +r.year === year) })) : []), [ctx, year]);
   const periods = useMemo(() => { const k = periodFor(base.today, base.settings.payroll_start_day).key; return [-1, 0, 1, 2].map((i) => shiftPeriodKey(k, i)).filter((x) => !(approved || []).includes(x)); }, [base, approved]);
   const cur = periodFor(base.today, base.settings.payroll_start_day).key;
   const period = periods.includes(cur) ? cur : periods[0];

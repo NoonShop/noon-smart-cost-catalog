@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeDays, summarize, periodFor, periodByKey, requestImpact, annualBalance } from '../src/hr/lib/engine.js';
+import { computeDays, summarize, periodFor, periodByKey, requestImpact, annualBalance, leaveYearOf, leaveYearRange } from '../src/hr/lib/engine.js';
 
 const settings = { payroll_start_day: 28, daily_divisor: 30, weekend_days: [5] };
 const shift = { start_time: '09:00', end_time: '17:00', grace_minutes: 15, work_days: [0, 1, 2, 3, 4, 6] };
@@ -93,9 +93,18 @@ test('impact preview', () => {
 });
 
 test('annual balance', () => {
-  const punches = full('2026-01-01', '2026-12-19', ['2026-03-03', '2026-06-06']);
+  // the leave year follows the payroll months: 2026 runs from 28 Dec 2025 to 27 Dec 2026
+  const punches = full('2025-12-28', '2026-12-19', ['2026-03-03', '2026-06-06']);
   const b = annualBalance({ ...base, today: '2026-12-19', to: '2026-12-19', punches, requests: [] });
   assert.equal(b.remaining, 19);
+});
+test('annual balance: from the 28th of December it is the new year, with the full balance', () => {
+  const punches = full('2025-12-28', '2026-12-28', ['2026-03-03', '2026-06-06']);
+  const b = annualBalance({ ...base, today: '2026-12-28', to: '2026-12-28', punches, requests: [] });
+  assert.equal(b.remaining, 21);
+  assert.deepEqual(leaveYearRange(2027, 28), { from: '2026-12-28', to: '2027-12-27' });
+  assert.equal(leaveYearOf('2026-12-27', 28), 2026); assert.equal(leaveYearOf('2026-12-28', 28), 2027);
+  assert.deepEqual(leaveYearRange(2027, 1), { from: '2027-01-01', to: '2027-12-31' });   // payroll by calendar month
 });
 
 test('adjustments add up', () => {
@@ -341,7 +350,7 @@ test('last year\'s balance: carried into the new year, or cash at 14 days = a mo
   const c = ab({ ...base, leaveYears: [{ year: 2026, status: 'approved', carry_days: 6 }] });
   assert.deepEqual([c.entitlement, c.carried, c.remaining], [27, 6, 27]);
   assert.equal(ab({ ...base, leaveYears: [{ year: 2026, status: 'chosen', carry_days: 6 }] }).remaining, 21);
-  assert.equal(ab({ ...base, from: '2026-01-01', to: '2026-12-31' }).remaining, 16);
+  assert.equal(ab({ ...base, from: '2025-12-28', to: '2026-12-27' }).remaining, 16);   // the 2026 leave year
   assert.equal(leaveCash(E, ST, 14), 6000); assert.equal(leaveCash(E, ST, 7), 1400);
   assert.equal(leaveCash(E, ST, 13), 2600); assert.equal(leaveCash(E, ST, 21), 7400); assert.equal(leaveCash(E, ST, 0), 0);
 });

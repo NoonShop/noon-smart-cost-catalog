@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase.js';
-import { employeePeriod, findEmployee, teamName } from '../lib/data.js';
+import { employeePeriod, findEmployee, teamName, leaveYearNow, leaveYearSpan, leaveYearMonth } from '../lib/data.js';
 import { openYears } from './LeaveYear.jsx';
 import { periodFor, periodByKey, shiftPeriodKey, addDays, daysBetween } from '../lib/engine.js';
 import { dayLabel, timeLabel, ago, money, periodLabel } from '../lib/format.js';
@@ -169,8 +169,8 @@ const days = Object.values(hist).filter((d) => d.ontime + d.late > 0).sort((a, b
     for (const i of endingContracts(ctx)) add(i.contract_end < ctx.today ? RED : AMBER, `عقد ${i.emp.full_name} ${i.contract_end < ctx.today ? 'خلص' : 'بيخلص'} ${dayLabel(i.contract_end, false)}`, `#/hr/employee/${i.employee_id}?t=info`);
     for (const e of probationDue(ctx)) add(AMBER, `${e.full_name}: فترة الاختبار ${e.probation_end < ctx.today ? 'خلصت' : 'بتخلص'} ${dayLabel(e.probation_end, false)}`, '#/hr/onboarding');
     for (const s of ctx.services || []) { const e = s.kind === 'resignation' && s.status === 'approved' && s.on_date < ctx.today && active.find((x) => x.id === s.employee_id); if (e) add(RED, `${e.full_name}: آخر يوم عدّى، اعمل تسوية نهاية الخدمة`, `#/hr/employee/${e.id}`); }
-    const oldYear = +ctx.today.slice(0, 4) - 1;
-    if (ctx.today.slice(5, 7) <= '03' && ctx.since <= `${oldYear}-01-01`) { const n = openYears(ctx, oldYear).length; if (n) add(GREEN, `${n} موظف رصيد إجازات ${oldYear} بتاعهم لسه ماتقفلش`, '#/hr/leave-year'); }
+    const oldYear = leaveYearNow(ctx) - 1;
+    if (leaveYearMonth(ctx) <= '03' && ctx.since <= leaveYearSpan(ctx, oldYear).from) { const n = openYears(ctx, oldYear).length; if (n) add(GREEN, `${n} موظف رصيد إجازات ${oldYear} بتاعهم لسه ماتقفلش`, '#/hr/leave-year'); }
     const seen = new Set(); for (const p of ctx.punches) if (!findEmployee(ctx, p.device_sn, p.device_user_id)) seen.add(`${p.device_sn}|${p.device_user_id}`);
     if (seen.size) add(BLUE, `${seen.size} رقم بصمة مش متربط بموظف`, '#/hr/devices');
     const fresh = active.filter((e) => e.needs_review).length; if (fresh) add(BLUE, `${fresh} حساب جديد محتاج تكمّل بياناته`, '#/hr/employees');
