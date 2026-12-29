@@ -9,8 +9,8 @@ const timeFmt = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: 'numeric', mi
 // Right: what a page puts there once you scroll (the product page: name, price, profit) — #tb-slot.
 // Then the Noon account picker (شوب، ستوركو، ميجا…) for whoever has more than one.
 // Middle: one search for products and pages (Ctrl+K) — hidden while the page's own search box is on screen.
-// Left: Noon's last sync (hidden once you scroll, to make room) and you (always: your info, settings, sign out).
-export default function TopBar({ route, pages, counts, profile, accounts = null }) {
+// Left: Noon's last sync (hidden once you scroll, to make room), the notifications bell, and you (always: your info, settings, sign out).
+export default function TopBar({ route, pages, counts, profile, accounts = null, bell = null }) {
   const at = counts?.noon_at ? new Date(counts.noon_at) : null
   const fresh = at && Date.now() - at.getTime() < 26 * 3600 * 1000
   const scrolled = useScrolled()
@@ -32,6 +32,7 @@ export default function TopBar({ route, pages, counts, profile, accounts = null 
           <i aria-hidden="true" />مزامنة نون {timeFmt.format(at)}
         </span>
       )}
+      {bell}
       <UserMenu profile={profile} />
     </header>
   )

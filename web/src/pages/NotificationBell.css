@@ -24,3 +24,12 @@
 .bell-item.closed { opacity: .55; }
 .bell-item.t-done { border-inline-start-color: var(--line-strong); }
 .bell-foot { display: flex; gap: .4rem; justify-content: space-between; padding-top: .2rem; border-top: 1px solid var(--line); }
+/* in the top bar, beside the user's circle (2026-12-29) */
+.bell.top { margin: 0; flex: none; }
+.bell.top .bell-btn { width: 36px; height: 36px; padding: 0; justify-content: center; border-radius: 50%;
+  border: 1px solid var(--line, #e3e3e3); background: #fff; color: #1f1f1f; }
+.bell.top .bell-btn::after { content: none; }
+.bell.top .bell-btn:hover { background: #f5f5f3; }
+.bell.top .bell-btn:focus-visible { outline: 2px solid #1f1f1f; outline-offset: 2px; }
+.bell.top .bell-n { inset-inline-end: -4px; top: -3px; transform: none; min-width: 18px; height: 18px; font-size: .7rem; border: 2px solid #fff; }
+.bell.top .bell-panel { inset-inline-start: auto; inset-inline-end: 0; }

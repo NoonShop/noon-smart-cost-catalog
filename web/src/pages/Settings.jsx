@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { buyers, addBuyer, updateBuyer, accessLog, companyPeople, linkBuyer } from '@api'
+import { buyers, addBuyer, updateBuyer, accessLog, companyPeople, linkBuyer, profiles, myAccounts, accountAccess, setAccountAccess } from '@api'
 import { ROLE, PERMISSIONS, dateTime } from '../lib/format.js'
 import { useLoad, Loading, ErrorBox, go } from '../ui.jsx'
 import PricingSettings from './PricingSettings.jsx'
@@ -7,6 +7,7 @@ import CheckRules from './CheckRules.jsx'
 import TeamSections from './TeamSections.jsx'
 import NotifySettings from './NotifySettings.jsx'
 import SystemHealth from './SystemHealth.jsx'
+import { accountColor } from './AccountSwitch.jsx'
 import './Settings.css'
 
 export default function Settings({ profile, tab }) {
@@ -144,6 +145,7 @@ function UsersMoved() {
       <h2>المستخدمين = الموظفين</h2>
       <p>كل مستخدم على الموقع هو موظف. الدعوة والصلاحيات وكلمة السر والإيقاف بقوا كلهم من صفحة الموظف في شؤون الموظفين.</p>
       <button className="btn btn-primary" onClick={() => go('hr/employees')}>افتح الموظفين</button>
+      <NoonAccountsTable />
       {log.data && log.data.length > 0 && (
         <details className="access-log">
           <summary>سجل تغييرات المستخدمين (آخر {log.data.length})</summary>
@@ -187,4 +189,57 @@ function describeChange(l) {
   if (n.role === 'editor' && added.length) parts.push(`إضافة: ${added.map(permLabel).join('، ')}`)
   if (n.role === 'editor' && removed.length) parts.push(`سحب: ${removed.map(permLabel).join('، ')}`)
   return parts.join(' — ') || 'تحديث'
+}
+
+// Which Noon accounts each user opens (شوب is open to everyone; the manager sees them all).
+// Same setting as on the employee's page — here all users at once.
+function NoonAccountsTable() {
+  const { data, error, loading, reload } = useLoad(async () => {
+    const [people, acc, access] = await Promise.all([profiles(), myAccounts(), accountAccess()])
+    return { people, accounts: acc.list.filter((a) => a.code !== 'shop'), access }
+  }, [])
+  const [busy, setBusy] = useState(null)
+  const [err, setErr] = useState(null)
+  if (loading && !data) return <Loading />
+  if (error) return <ErrorBox error={error} onRetry={reload} />
+  if (!data.accounts.length) return null
+  const users = data.people.filter((p) => p.active && p.role !== 'viewer')
+  const has = (id, code) => data.access.some((x) => x.profile_id === id && x.account_code === code)
+  async function toggle(u, code) {
+    const now = data.access.filter((x) => x.profile_id === u.id).map((x) => x.account_code)
+    const next = now.includes(code) ? now.filter((c) => c !== code) : [...now, code]
+    setBusy(u.id + code); setErr(null)
+    try { await setAccountAccess(u.id, next); await reload() } catch (x) { setErr(x) } finally { setBusy(null) }
+  }
+  return (
+    <div className="noon-acct-table">
+      <h3>حسابات نون لكل مستخدم</h3>
+      <p className="muted small">علّم الحسابات اللي كل واحد يفتحها. شوب مفتوح للكل، والمدير بيشوف كل الحسابات. التغيير بيتحفظ على طول، وبيبان للمستخدم لما يفتح الموقع تاني.</p>
+      <ErrorBox error={err} />
+      <table className="table table-compact">
+        <thead>
+          <tr>
+            <th>المستخدم</th>
+            <th><span className="nacct-dot" style={{ background: accountColor('shop') }} /> شوب</th>
+            {data.accounts.map((a) => <th key={a.code}><span className="nacct-dot" style={{ background: accountColor(a.code) }} /> {a.name_ar}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {users.map((u) => (
+            <tr key={u.id}>
+              <td>{u.full_name || u.email}{u.role === 'admin' && <small className="muted"> · مدير</small>}</td>
+              <td><input type="checkbox" checked disabled aria-label={`${u.full_name || u.email}: شوب`} /></td>
+              {data.accounts.map((a) => (
+                <td key={a.code}>
+                  <input type="checkbox" aria-label={`${u.full_name || u.email}: ${a.name_ar}`}
+                    checked={u.role === 'admin' || has(u.id, a.code)} disabled={u.role === 'admin' || busy !== null}
+                    onChange={() => toggle(u, a.code)} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
 }

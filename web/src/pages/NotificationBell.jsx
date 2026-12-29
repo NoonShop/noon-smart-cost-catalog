@@ -10,7 +10,7 @@ const POLL_MS = 60 * 1000
 // The bell: the notifications the database keeps for me (0051) — the same ones the e-mails come from.
 // A notification closes by itself when the thing is done; the closed ones stay faded for 3 days.
 // app: جوه تطبيق BeCare بتظهر إشعارات الموظف بس (شؤون الموظفين ومهامه)، والباقي على الموقع.
-export default function NotificationBell({ profile, app = false }) {
+export default function NotificationBell({ profile, app = false, top = false }) {
   const [list, setList] = useState(null)
   const [open, setOpen] = useState(false)
   const [perm, setPerm] = useState(() => (typeof Notification === 'undefined' ? 'none' : Notification.permission))
@@ -32,8 +32,9 @@ export default function NotificationBell({ profile, app = false }) {
     if (!open) return
     const onDoc = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false) }
     const onKey = (e) => e.key === 'Escape' && setOpen(false)
-    document.addEventListener('mousedown', onDoc); document.addEventListener('keydown', onKey)
-    return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey) }
+    const onNav = () => setOpen(false)   // another page: the list closes
+    document.addEventListener('mousedown', onDoc); document.addEventListener('keydown', onKey); window.addEventListener('hashchange', onNav)
+    return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey); window.removeEventListener('hashchange', onNav) }
   }, [open])
 
   const items = (list || []).filter((x) => !app || /^(hr|team)(\/|$|\?)/.test(x.link || ''))
@@ -66,7 +67,7 @@ export default function NotificationBell({ profile, app = false }) {
   const tone = (x) => (!x.open ? 'done' : x.urgent ? 'bad' : x.timing === 'instant' ? 'info' : 'warn')
 
   return (
-    <div className="bell" ref={box}>
+    <div className={top ? 'bell top' : 'bell'} ref={box}>
       <button type="button" className="bell-btn" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={`الإشعارات${unread.length ? `: ${unread.length} جديد` : ''}`} title="الإشعارات">
         <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
