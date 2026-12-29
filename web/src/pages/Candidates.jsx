@@ -9,12 +9,12 @@ export default function Candidates({ details }) {
     <table className="table table-compact">
       <thead>
         {isProducts
-          ? <tr><th>منتج Odoo</th><th>رقم</th></tr>
+          ? <tr><th>منتج Odoo</th>{c.some((x) => x.barcode) && <th>الباركود في Odoo</th>}<th>رقم</th></tr>
           : <tr><th>طلب الشراء</th><th>السطر</th><th>سعر الوحدة</th><th>الوحدة</th><th>العملة</th></tr>}
       </thead>
       <tbody>
         {c.map((x, i) => isProducts
-          ? <tr key={i}><td>{x.name}</td><td>#{x.id}</td></tr>
+          ? <tr key={i}><td>{x.name}</td>{c.some((y) => y.barcode) && <td className="mono" dir="ltr">{x.barcode || '—'}</td>}<td>#{x.id}</td></tr>
           : <tr key={i}><td className="mono" dir="ltr">{x.po}</td><td>#{x.line_id}</td><td>{plain(x.price)}</td><td>{x.uom || '—'}</td><td>{x.currency || '—'}</td></tr>)}
       </tbody>
     </table>

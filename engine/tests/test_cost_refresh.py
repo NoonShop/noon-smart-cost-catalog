@@ -69,6 +69,8 @@ PRODUCTS = [
     {"id": 10, "barcode": "1010", "display_name": "Hussein item"},
     {"id": 11, "barcode": "1111", "display_name": "Outsider bulk"},
     {"id": 12, "barcode": "1212", "display_name": "Old buy only"},
+    {"id": 13, "barcode": "06281300", "display_name": "Leading zero in Odoo"},   # the site has 6281300
+    {"id": 14, "barcode": "7700001", "display_name": "Twin 1"}, {"id": 15, "barcode": "7700002", "display_name": "Twin 2"},
 ]
 PARTNERS = [{"id": 501, "name": "مورد الشامبو"}, {"id": 502, "name": "Bulk Vendor LLC"}]
 ORDERS = [
@@ -101,6 +103,7 @@ LINES = [
     {"id": 190, "order_id": 19, "product_id": 10, "price_unit": 4.5, "product_uom": UNITS, "product_qty": 60},
     {"id": 210, "order_id": 21, "product_id": 11, "price_unit": 9.0, "product_uom": UNITS, "product_qty": 50},   # > 3 months
     {"id": 220, "order_id": 22, "product_id": 11, "price_unit": 7.0, "product_uom": UNITS, "product_qty": 20},   # 20: small, only recent
+    {"id": 230, "order_id": 19, "product_id": 13, "price_unit": 2.5, "product_uom": UNITS, "product_qty": 40},
     {"id": 101, "order_id": 10, "product_id": 12, "price_unit": 6.0, "product_uom": UNITS, "product_qty": 40},   # only an old order
 ]
 TODAY = __import__("datetime").date(2026, 12, 28)   # 3 months back: 2026-09-29
@@ -137,6 +140,8 @@ class FakeClient:
             if op == "!=" and v == val:
                 return False
             if op == ">" and not (v or 0) > val:
+                return False
+            if op == "ilike" and str(val).lower() not in str(v or "").lower():
                 return False
             if op == "in":
                 if isinstance(v, list):
@@ -192,7 +197,8 @@ def dsn():
         conn.execute("update public.noon_buyers set odoo_user_id = 27 where display_name_ar = 'اسلام ثروت'")
         rows = [{"sku": s, "barcode": b} for s, b in [
             ("A1", "111"), ("A2", "111"), ("B", "222"), ("C", "333"), ("D", "444"), ("E", "555"),
-            ("F", ""), ("G", "777"), ("H", "888"), ("I", "999"), ("J", "1010"), ("K", "1111"), ("L", "1212")]]
+            ("F", ""), ("G", "777"), ("H", "888"), ("I", "999"), ("J", "1010"), ("K", "1111"), ("L", "1212"),
+            ("M", "6281300"), ("N", "770000")]]
         conn.execute("select public.import_noon_catalog('excel', 't.xlsx', null, '{}', %s::jsonb)",
                      (json.dumps(rows),))
     yield url
@@ -253,8 +259,16 @@ def test_full_refresh(dsn):
     details = scalar(dsn, "select details from cost_run_results where sku = 'B'")
     assert details["method"] == "avg_3m" and details["lines"] == 2
 
-    assert counts["total"] == 13 and counts["cost_updated"] == 9 and counts["review"] == 4
-    assert scalar(dsn, "select count(*) from cost_history where change_type = 'odoo_refresh'") == 9
+    # Odoo's own search (2026-12-30): one product whose barcode contains ours → taken; two → nothing chosen
+    assert p["M"]["match_status"] == "matched" and float(p["M"]["unit_price"]) == 2.5, p["M"]
+    assert "06281300" in p["M"]["review_reason"] and "صنف واحد بس" in p["M"]["review_reason"]
+    assert p["N"]["match_status"] == "multiple_odoo_products" and "مش هيتعتمد" in p["N"]["review_reason"]
+    near = scalar(dsn, "select details from cost_run_results where sku = 'N'")
+    assert sorted(c["barcode"] for c in near["candidates"]) == ["7700001", "7700002"]
+    assert p["D"]["match_status"] == "barcode_not_in_odoo"     # nothing contains it at all
+
+    assert counts["total"] == 15 and counts["cost_updated"] == 10 and counts["review"] == 5
+    assert scalar(dsn, "select count(*) from cost_history where change_type = 'odoo_refresh'") == 10
     multi = scalar(dsn, "select details from cost_run_results where sku = 'E'")
     assert len(multi["candidates"]) == 2
     assert all(m in READ_ONLY_METHODS for _, m in client.calls)
@@ -262,8 +276,8 @@ def test_full_refresh(dsn):
     # second run, nothing new in Odoo → no new history rows, costs unchanged
     with Store(dsn) as store:
         counts2 = cr.run(client, store, "scheduled", today=TODAY)
-    assert counts2["cost_unchanged"] == 9 and counts2["cost_updated"] == 0
-    assert scalar(dsn, "select count(*) from cost_history where change_type = 'odoo_refresh'") == 9
+    assert counts2["cost_unchanged"] == 10 and counts2["cost_updated"] == 0
+    assert scalar(dsn, "select count(*) from cost_history where change_type = 'odoo_refresh'") == 10
 
     # a newer order arrives at another price → the average moves and is logged
     client.data["purchase.order"].append({"id": 20, "name": "P20", "buyer_ids": [27], "date_approve": "2026-11-20 08:00:00", "currency_id": SAR})
@@ -342,4 +356,4 @@ def test_single_product_sync_from_website_request(dsn):
         req = store.claim_sync_request()
         assert req["sku"] is None
         counts = cr.run(client, store, "manual", req["sku"], req["id"], today=TODAY)
-    assert counts["total"] == 13
+    assert counts["total"] == 15

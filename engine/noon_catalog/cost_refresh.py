@@ -3,6 +3,9 @@
 For every SKU in the catalog:
   1. no barcode                         → no_barcode (review)
   2. barcode → Odoo product.product     → 0: barcode_not_in_odoo, >1: multiple_odoo_products (review)
+     No product with exactly that barcode → searched like Odoo's own search: a barcode that CONTAINS ours (a zero
+     before it, a digit after it…; owner, 2026-12-30). Exactly one product found → it's ours; several → nothing
+     is chosen: review, with what was found (multiple_odoo_products).
   3. its confirmed purchase-order lines, whoever the buyer (owner decision 2026-12-28 — the buyer no longer counts):
      the unit cost is the AVERAGE PRICE WEIGHTED BY QUANTITY of the lines confirmed in the last 3 months
      (AVERAGE_DAYS). Lines of `outside_team_min_qty` (20) pieces or fewer are left out of the average — unless the
@@ -21,6 +24,7 @@ Usage:  python -m noon_catalog.cost_refresh [--trigger manual|scheduled]
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import datetime as dt
 import os
 import sys
@@ -255,6 +259,18 @@ def find_products_by_barcode(client: OdooClient, barcodes: list[str], mp: Mappin
     return found
 
 
+NEAR_LIMIT = 10
+
+
+def find_near_by_barcode(client: OdooClient, barcode: str, mp: Mapping) -> list[dict]:
+    """Odoo's own search for a barcode: every product whose barcode contains this one (archived ones too).
+    Read-only. At most NEAR_LIMIT — more than one is already «not one», nothing is chosen then."""
+    bf = mp.f("product_barcode")
+    rows = client.search_read("product.product", [[bf, "ilike", barcode], ["active", "in", [True, False]]],
+                              [bf, "display_name"], limit=NEAR_LIMIT)
+    return [{"id": r["id"], "name": r.get("display_name"), "barcode": r.get(bf)} for r in rows]
+
+
 def fetch_lines_and_orders(client: OdooClient, product_ids: list[int], team: Team, mp: Mapping,
                            min_qty: float = 20):
     """Every confirmed purchase-order line of these products, whoever the buyer (2026-12-28). Read-only."""
@@ -311,10 +327,27 @@ def run(client: OdooClient, store, trigger: str, only_sku: str | None = None,
 
         # Products that resolve to exactly one Odoo product
         resolved: dict[str, dict] = {}
+        near_cache: dict[str, list[dict]] = {}
         for p in with_bc:
             hits = odoo_by_bc.get(p["barcode"], [])
             if not hits:
-                store.apply(run_id, p["sku"], Outcome("barcode_not_in_odoo"))
+                # the way Odoo's search finds it: a barcode that contains ours
+                if p["barcode"] not in near_cache:
+                    try:
+                        near_cache[p["barcode"]] = find_near_by_barcode(client, p["barcode"], mp)
+                    except OdooError:
+                        near_cache[p["barcode"]] = []
+                near = near_cache[p["barcode"]]
+                if len(near) == 1:
+                    resolved[p["sku"]] = {**near[0], "near": True}
+                elif near:
+                    store.apply(run_id, p["sku"], Outcome(
+                        "multiple_odoo_products",
+                        f"مفيش صنف بالباركود ده بالظبط، والبحث في Odoo لقى {len(near)}{'+' if len(near) >= NEAR_LIMIT else ''} "
+                        f"صنف باركودهم فيه الرقم ده — مش هيتعتمد واحد منهم، اختار الصح وصحّح الباركود",
+                        details={"candidates": near, "near": True}))
+                else:
+                    store.apply(run_id, p["sku"], Outcome("barcode_not_in_odoo"))
             elif len(hits) > 1:
                 store.apply(run_id, p["sku"], Outcome("multiple_odoo_products", details={"candidates": hits}))
             else:
@@ -335,7 +368,12 @@ def run(client: OdooClient, store, trigger: str, only_sku: str | None = None,
         # Several SKUs may share one barcode: each SKU gets its own result row
         for sku, hit in resolved.items():
             out = results_by_odoo[hit["id"]]
-            store.apply(run_id, sku, out, odoo_product=hit)
+            if hit.get("near") and out.status == "matched":
+                # found by Odoo's search, the only result: say so with the cost
+                out = dataclasses.replace(out, reason=(
+                    f"الباركود مش متطابق بالظبط — Odoo فيه صنف واحد بس باركوده «{hit.get('barcode')}» فيه الرقم ده؛ "
+                    f"اتعتمد. " + (out.reason or "")).strip())
+            store.apply(run_id, sku, out, odoo_product={k: v for k, v in hit.items() if k != "near"})
 
         counts = store.finish_cost_run(run_id, "completed")
         counts["team_buyers"] = sorted(team.names.values())
