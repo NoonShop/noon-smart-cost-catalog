@@ -7,9 +7,10 @@ const timeFmt = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { hour: 'numeric', mi
 
 // The bar on top of every page.
 // Right: what a page puts there once you scroll (the product page: name, price, profit) — #tb-slot.
+// Then the Noon account picker (شوب، ستوركو، ميجا…) for whoever has more than one.
 // Middle: one search for products and pages (Ctrl+K) — hidden while the page's own search box is on screen.
 // Left: Noon's last sync (hidden once you scroll, to make room) and you (always: your info, settings, sign out).
-export default function TopBar({ route, pages, counts, profile }) {
+export default function TopBar({ route, pages, counts, profile, accounts = null }) {
   const at = counts?.noon_at ? new Date(counts.noon_at) : null
   const fresh = at && Date.now() - at.getTime() < 26 * 3600 * 1000
   const scrolled = useScrolled()
@@ -24,6 +25,7 @@ export default function TopBar({ route, pages, counts, profile }) {
   return (
     <header className={`topbar ${scrolled ? 'scrolled' : ''}`}>
       <div id="tb-slot" className="tb-slot" />
+      {accounts}
       {(!pageSearch || force) && <GlobalSearch pages={pages} autoFocus={force} onDone={() => setForce(false)} />}
       {at && !scrolled && (
         <span className={`tb-sync ${fresh ? 'ok' : 'warn'}`} title={fresh ? 'آخر مزامنة كاملة مع نون' : 'آخر مزامنة ناجحة مع نون من أكتر من يوم'}>

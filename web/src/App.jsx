@@ -218,7 +218,6 @@ export default function App() {
             <div className="brand-sub">كتالوج تكاليف Noon</div>
           </div>
         </div>
-        {nav.some((n) => n.path === 'catalog') && <AccountSwitch admin={profile.role === 'admin'} allOpen={section === 'all-accounts'} />}
         <Suspense fallback={null}><NotificationBell profile={profile} /></Suspense>
         <nav>
           {nav.map((n, i) => {
@@ -236,7 +235,8 @@ export default function App() {
         </nav>
       </aside>
       <div className="main-col">
-        <TopBar route={route} pages={nav} counts={counts} profile={profile} />
+        <TopBar route={route} pages={nav} counts={counts} profile={profile}
+          accounts={nav.some((n) => n.path === 'catalog') && <AccountSwitch admin={profile.role === 'admin'} allOpen={section === 'all-accounts'} />} />
         <main className="content"><Suspense fallback={<Loading />}>{page}</Suspense></main>
       </div>
       {nav.some((n) => n.path === 'catalog') && <PriceCalc />}
