@@ -49,3 +49,4 @@
 .noon-acct-table td:not(:first-child), .noon-acct-table th:not(:first-child) { text-align: center; width: 90px; }
 .noon-acct-table th .nacct-dot { display: inline-block; vertical-align: middle; }
 .noon-acct-table input[type=checkbox] { width: 18px; height: 18px; cursor: pointer; }
+.noon-acct-table .t-warn { color: #a06a00; }

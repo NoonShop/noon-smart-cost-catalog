@@ -31,7 +31,7 @@ export function PermissionPicker({ value, onChange, disabled }) {
   )
 }
 
-/** Which Noon accounts (besides شوب, open to all) this user works on. Admins see every account; nothing to pick. */
+/** Which Noon accounts this user opens (0137: شوب too). Admins see every account; nothing to pick. */
 export function NoonAccountsPicker({ userId, role, onError, onDone }) {
   const [all, setAll] = useState(null)
   const [mine, setMine] = useState([])
@@ -39,7 +39,7 @@ export function NoonAccountsPicker({ userId, role, onError, onDone }) {
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     Promise.all([myAccounts(), accountAccess()]).then(([r, acc]) => {
-      setAll(r.list.filter((a) => a.code !== 'shop'))
+      setAll(r.list)
       const v = acc.filter((x) => x.profile_id === userId).map((x) => x.account_code).sort()
       setMine(v); setSaved(v)
     }).catch(() => setAll([]))
@@ -49,14 +49,14 @@ export function NoonAccountsPicker({ userId, role, onError, onDone }) {
   const changed = JSON.stringify([...mine].sort()) !== JSON.stringify(saved)
   return (
     <fieldset className="noon-accts">
-      <legend className="small">حسابات نون اللي بيشتغل عليها</legend>
-      <label className="perm-item"><input type="checkbox" checked disabled /> شوب</label>
+      <legend className="small">حسابات نون اللي بيفتحها</legend>
       {all.map((a) => (
         <label key={a.code} className="perm-item">
           <input type="checkbox" checked={mine.includes(a.code)} disabled={busy}
             onChange={() => setMine(mine.includes(a.code) ? mine.filter((x) => x !== a.code) : [...mine, a.code])} /> {a.name_ar}
         </label>
       ))}
+      {!mine.length && <small className="muted">من غير حساب: مش هيشوف الكتالوج ولا مهام الفريق</small>}
       {changed && <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={async () => {
         setBusy(true)
         try { await setAccountAccess(userId, mine); setSaved([...mine].sort()); onDone?.('اتحفظت الحسابات') }

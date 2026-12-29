@@ -41,7 +41,12 @@ export function currentAccount() { return acct }
 // was taken away (or switched off) falls back to شوب.
 export async function myAccounts() {
   const list = check(await sb.rpc('my_accounts')) || []
-  if (acct.code !== 'shop' && !list.some((a) => a.code === acct.code && a.ready)) { setAccount(null); return { list, current: acct } }
+  // the open account was taken away (or switched off), or شوب isn't given (0137): the first account this person has
+  if (!list.some((a) => a.code === acct.code && a.ready)) {
+    const first = list.find((a) => a.ready)
+    if (first) { setAccount(first.schema_name === 'public' ? null : first); return { list, current: acct } }
+    return { list, current: acct, none: true }
+  }
   if (acct.code !== 'shop') {   // refresh the names (a migration may have added functions)
     const objs = check(await sb.rpc('account_objects'))
     remember(acct, objs)

@@ -30,7 +30,8 @@ export default function AccountSwitch({ admin = false, allOpen = false }) {
     document.addEventListener('keydown', esc)
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc) }
   }, [open])
-  if (!list || list.length < 2) return null
+  // shown with two accounts or more, and with one that isn't شوب (so nobody wonders which account this is)
+  if (!list || !list.length || (list.length < 2 && list[0].code === 'shop')) return null
   const pick = (a) => {
     setOpen(false)
     if (a.code !== cur.code) { setBusy(true); setAccount(a).catch(() => setBusy(false)) } else if (allOpen) window.location.hash = '#/'
@@ -82,4 +83,14 @@ export function AccountJump({ code, to }) {
     }).catch(() => window.location.replace(`#/${to}`))
   }, [code, to])
   return <div className="center-page"><p className="muted">بيفتح الحساب…</p></div>
+}
+
+// nobody gave this person a Noon account yet: a word instead of empty pages
+export function NoAccount() {
+  return (
+    <div className="center-page"><div className="card" style={{ maxWidth: 460, textAlign: 'center' }}>
+      <h2>مفيش حساب نون متاح ليك</h2>
+      <p className="muted">المدير لسه ماحددلكش أنهي حساب (شوب، ستوركو، ميجا) تشتغل عليه. كلّمه يعلّملك الحساب من الإعدادات ← المستخدمين.</p>
+    </div></div>
+  )
 }

@@ -206,7 +206,7 @@ function AccountAdmin({ emp, me, reload, onDeleted }) {
       </label>
       {role === 'editor' && <PermissionPicker value={perms} onChange={setPerms} disabled={self} />}
       {changed && <button type="button" className="btn primary" style={{ alignSelf: 'flex-start' }} disabled={busy || (role === 'editor' && !perms.length)} onClick={() => save()}>احفظ الصلاحية</button>}
-      {u.role !== 'viewer' && <NoonAccountsPicker userId={u.id} role={u.role} onDone={(m) => toast(m)} onError={(e) => toast(e.message)} />}
+      {<NoonAccountsPicker userId={u.id} role={u.role} onDone={(m) => toast(m)} onError={(e) => toast(e.message)} />}
       <details><summary className="small">الإيميل وكلمة السر ومسح الحساب</summary>
         <AccountEditor u={u} self={self} onDone={(m) => { toast(m); setN((x) => x + 1); reload(); }} onDeleted={(m) => { toast(m); reload(); onDeleted(); }} onError={(e) => toast(e.message)} />
       </details>

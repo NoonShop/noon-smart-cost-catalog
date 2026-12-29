@@ -23,6 +23,8 @@ insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-00000000e201', 'emp@test');
 update public.profiles set role = 'admin', active = true, full_name = 'مدير الاختبار' where email = 'admin@test';
 update public.profiles set role = 'viewer', active = true, full_name = 'أحمد' where email = 'emp@test';
+-- 0137: شوب is opened only by those given it (the users here are made after the migrations)
+insert into public.account_access (profile_id, account_code) select id, 'shop' from public.profiles where active and role <> 'admin' on conflict do nothing;
 
 
 create temp table d as

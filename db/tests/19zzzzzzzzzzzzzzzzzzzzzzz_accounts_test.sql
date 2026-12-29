@@ -74,7 +74,8 @@ begin
   assert (select count(*) from public.my_accounts()) = (select count(*) from public.accounts where active), 'admin sees all';
   perform public.set_account_access(emp, array['storeco']);
   perform set_config('request.jwt.claim.sub', emp::text, true);
-  assert (select array_agg(code order by code) from public.my_accounts()) = array['shop', 'storeco'], 'employee: given account';
+  -- 0137: شوب too only when given (everyone active at the change kept it)
+  assert (select array_agg(code order by code) from public.my_accounts()) = array['storeco'], 'employee: only the accounts given (شوب too)';
   perform set_config('request.headers', '{"accept-profile":"acct_storeco"}', true);
   perform public.account_request_check();
   perform set_config('request.headers', '{"accept-profile":"acct_mega"}', true);
@@ -107,9 +108,12 @@ begin
   select id into emp from public.profiles where role <> 'admin' and active order by created_at limit 1;
   select id into adm from public.profiles where role = 'admin' and active order by created_at limit 1;
   if emp is not null then
-    assert public.account_allowed(emp, 'shop') = 'public', 'shop for everyone';
     assert public.account_allowed(emp, 'storeco') is null, 'storeco not given';
-    assert public.account_allowed(emp, '') = 'public', 'empty = shop';
+    -- 0137: شوب only when given
+    delete from public.account_access where profile_id = emp;
+    assert public.account_allowed(emp, 'shop') is null and public.account_allowed(emp, '') is null, 'شوب not given';
+    insert into public.account_access values (emp, 'shop');
+    assert public.account_allowed(emp, 'shop') = 'public' and public.account_allowed(emp, '') = 'public', 'شوب given';
   end if;
   if adm is not null then assert public.account_allowed(adm, 'storeco') = 'acct_storeco', 'admin: all'; end if;
   assert public.account_allowed(coalesce(adm, emp), 'mega') is null, 'mega is off';
@@ -117,4 +121,33 @@ end $$;
 do $$ begin
   assert not exists (select 1 from acct_storeco.pricing_categories where contract is not null), 'storeco: no contract';
   assert exists (select 1 from public.pricing_categories where contract is not null), 'شوب keeps its contract';
+end $$;
+
+-- 0137: شوب's catalog objects refused to someone without شوب; shared ones (HR…) still open
+do $$
+declare emp uuid;
+begin
+  select id into emp from public.profiles where role <> 'admin' and active order by created_at limit 1;
+  if emp is null then return; end if;
+  delete from public.account_access where profile_id = emp;
+  perform set_config('request.jwt.claim.role', 'authenticated', true);
+  perform set_config('request.jwt.claim.sub', emp::text, true);
+  perform set_config('request.headers', '{}', true);
+  assert not exists (select 1 from public.my_accounts()), 'no account at all';
+  perform set_config('request.path', '/rpc/catalog_skus', true);
+  begin perform public.account_request_check(); assert false, 'catalog refused';
+  exception when insufficient_privilege then null; end;
+  perform set_config('request.path', '/products', true);
+  begin perform public.account_request_check(); assert false, 'products refused';
+  exception when insufficient_privilege then null; end;
+  perform set_config('request.path', '/rpc/my_accounts', true);
+  perform public.account_request_check();
+  perform set_config('request.path', '/hr_employees', true);
+  perform public.account_request_check();
+  insert into public.account_access values (emp, 'shop');
+  perform set_config('request.path', '/rpc/catalog_skus', true);
+  perform public.account_request_check();
+  perform set_config('request.path', '', true);
+  perform set_config('request.jwt.claim.role', '', true);
+  perform set_config('request.jwt.claim.sub', '', true);
 end $$;

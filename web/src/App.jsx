@@ -1,12 +1,12 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { auth, myProfile, arrivedByInvite, navCounts, getWorkHours, hrAccess } from '@api'
+import { auth, myProfile, arrivedByInvite, navCounts, getWorkHours, hrAccess, myAccounts } from '@api'
 import { setWorkCalendar } from './lib/team.js'
 import { scrollBack } from './lib/scrollBack.js'
 import { Loading, ErrorBox, can } from './ui.jsx'
 import AuthScreen, { SetPassword } from './pages/AuthScreen.jsx'
 import Dashboard from './pages/Dashboard.jsx'
 import TopBar from './pages/TopBar.jsx'
-import AccountSwitch, { AccountJump } from './pages/AccountSwitch.jsx'
+import AccountSwitch, { AccountJump, NoAccount } from './pages/AccountSwitch.jsx'
 import AllAccounts from './pages/AllAccounts.jsx'
 import PriceCalc from './pages/PriceCalc.jsx'
 import './shell.css'
@@ -121,6 +121,11 @@ export default function App() {
   const counts = useNavCounts(!!profile?.active)
   const [hr, setHr] = useState(undefined)   // {manage, payroll, employee_id} (undefined = لسه بيحمّل): هل يشوف شؤون الموظفين وصفحته
   useEffect(() => { if (profile?.active) hrAccess().then(setHr).catch(() => setHr(null)) }, [profile])
+  // the Noon accounts this person has (0137: شوب too only when given) — opens the first one if the open one isn't theirs
+  const [noAccount, setNoAccount] = useState(false)
+  useEffect(() => {
+    if (profile?.active && profile.role !== 'admin') myAccounts().then((r) => setNoAccount(!!r.none)).catch(() => {})
+  }, [profile])
 
   useEffect(() => {
     auth.session().then(setSession).catch(() => setSession(null))
@@ -179,12 +184,14 @@ export default function App() {
   if (profile.role === 'viewer' && hr === undefined) return <div className="center-page"><Loading /></div>
   if (profile.role === 'viewer' && hr?.employee_id && !hr?.manage) {
     const self = section === 'hr' && /^(me|my-attendance|my-pay|my-services|my-file|request|app)(\/|$)/.test(param || 'me')
-    const epage = section === 'team' ? <TeamTasks key={query} tab={param || 'mine'} query={query} profile={profile} />
+    const epage = section === 'team' ? noAccount ? <NoAccount /> : <TeamTasks key={query} tab={param || 'mine'} query={query} profile={profile} />
       : <HrApp param={self ? param || 'me' : 'me'} query={self ? query : ''} profile={profile} />
     return <Suspense fallback={<div className="center-page"><Loading /></div>}><EmployeeShell profile={profile} route={self || section === 'team' ? path : 'hr/me'}>{epage}</EmployeeShell></Suspense>
   }
   let page
-  switch (section) {
+  // no Noon account given yet: everything but شؤون الموظفين and the settings says so
+  if (noAccount && !['hr', 'settings', 'my-pc'].includes(section)) page = <NoAccount />
+  else switch (section) {
     case 'catalog': page = <Catalog key={query} initialFilter={query} />; break
     case 'product': page = <Product sku={param} profile={profile} />; break
     case 'all-accounts': page = profile.role === 'admin' ? <AllAccounts /> : <Dashboard profile={profile} />; break

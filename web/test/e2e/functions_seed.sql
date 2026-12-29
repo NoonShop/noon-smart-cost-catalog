@@ -7,6 +7,8 @@ insert into auth.users (id, email) values
 update public.profiles set role = 'admin', active = true, full_name = 'المدير' where email = 'admin@test';
 update public.profiles set role = 'editor', active = true, full_name = 'محرر', permissions = '{}' where email = 'editor@test';
 update public.profiles set role = 'editor', active = true, full_name = 'محرر بمزامنة', permissions = array['sync_product'] where email = 'syncer@test';
+-- 0137: شوب is opened only by those given it (the users here are made after the migrations)
+insert into public.account_access (profile_id, account_code) select id, 'shop' from public.profiles where active and role <> 'admin' on conflict do nothing;
 
 insert into public.products (sku, product_name, partner_sku, barcode, quantity) values
   ('E2E-1', 'منتج للاختبار', 'PS-E2E-1', '6281999000011', 5),
