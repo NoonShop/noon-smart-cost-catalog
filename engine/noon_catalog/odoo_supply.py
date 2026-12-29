@@ -114,13 +114,14 @@ def _per_barcode(client: OdooClient, rows: list[dict], qty) -> dict[str, float]:
 
 
 def read_showroom_sales(client: OdooClient, today: dt.date | None = None) -> tuple[list[dict], dict[str, Any]]:
-    """Pieces sold at the showroom's point of sale in the last SALES_DAYS days (refunds taken off), per barcode."""
+    """Pieces sold at the showroom's point of sale in the last SALES_DAYS days (refunds taken off), per barcode.
+    Only the point of sale: invoiced orders (the platforms, wholesale) are never the showroom's speed (2026-12-29)."""
     today = today or dt.date.today()
     showroom = location_id(client, SHOWROOM)
     since = (today - dt.timedelta(days=SALES_DAYS)).strftime("%Y-%m-%d 00:00:00")
     counts: dict[str, Any] = {}
 
-    # every delivery to a customer from the showroom (point of sale + invoices + wholesale), for the report
+    # every delivery to a customer from the showroom (point of sale + invoices + wholesale): shown in the report only
     customers = [int(r["id"]) for r in client.search_read("stock.location", [["usage", "=", "customer"]], ["id"], limit=200)]
     moves_per: dict[str, float] = {}
     if customers:
@@ -141,9 +142,10 @@ def read_showroom_sales(client: OdooClient, today: dt.date | None = None) -> tup
                       ["product_id", "qty"])
         per = _per_barcode(client, lines, lambda m: float(m.get("qty") or 0))
         counts.update(showroom_sales_source="pos", showroom_sales_lines=len(lines))
-    except OdooError as exc:   # no point of sale in this Odoo: all deliveries to customers
-        per = moves_per
-        counts.update(showroom_sales_source="moves", showroom_pos_error=str(exc).splitlines()[0][:200] if str(exc) else "")
+    except OdooError as exc:
+        # the showroom's speed is its point of sale ONLY (owner, 2026-12-29 — never the invoices to the platforms):
+        # no point of sale read → this run leaves the last figures as they are and says so
+        raise OdooError(f"نقطة البيع ماتقرتش، ومبيعات صالة العرض فضلت زي آخر مرة: {str(exc).splitlines()[0][:200] if str(exc) else ''}") from exc
     rows = [{"barcode": b, "qty": round(q, 3)} for b, q in per.items() if q > 0]
     counts["showroom_sales_barcodes"] = len(rows)
     counts["showroom_sales_pieces"] = round(sum(r["qty"] for r in rows))
@@ -175,7 +177,6 @@ def render_summary(c: dict[str, Any]) -> str:
                f" {c['showroom_sales_barcodes']} باركود، {c.get('showroom_sales_pieces', 0)} قطعة"
                + (f" — كل التسليمات للعملاء من صالة العرض: {c['showroom_delivered_pieces']} قطعة" if 'showroom_delivered_pieces' in c else '')
                + "\n" if 'showroom_sales_barcodes' in c else '')
-            + (f"- ⚠️ نقطة البيع ماتقرتش، فاتحسبت كل التسليمات للعملاء: {c['showroom_pos_error']}\n" if c.get('showroom_pos_error') else '')
             + (f"- ⚠️ مبيعات صالة العرض ماتقرتش: {c['showroom_sales_error']}\n" if c.get('showroom_sales_error') else ''))
 
 

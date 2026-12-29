@@ -85,6 +85,7 @@ def test_read_showroom_sales(monkeypatch):
 
 
 def test_showroom_sales_without_pos(monkeypatch):
+    """Point of sale only (owner, 2026-12-29): no point of sale read → no figures from the invoices, an error instead."""
     monkeypatch.setattr(osu, "SHOWROOM", "SR/صالة العرض")
     monkeypatch.setitem(DATA, "stock.location", DATA["stock.location"] + [
         {"id": 50, "name": "Customers", "complete_name": "Partners/Customers", "usage": "customer"}])
@@ -93,5 +94,6 @@ def test_showroom_sales_without_pos(monkeypatch):
          "date": "2026-12-01 10:00:00", "location_id": [20, "SR"], "location_dest_id": [50, "Customers"]}])
     monkeypatch.delitem(SCHEMA, "pos.order.line", raising=False)
     monkeypatch.delitem(DATA, "pos.order.line", raising=False)
-    rows, counts = osu.read_showroom_sales(client(), today=TODAY)
-    assert rows == [{"barcode": "6281", "qty": 4.0}] and counts["showroom_sales_source"] == "moves", (rows, counts)
+    import pytest
+    with pytest.raises(osu.OdooError, match="نقطة البيع ماتقرتش"):
+        osu.read_showroom_sales(client(), today=TODAY)
