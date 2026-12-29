@@ -3,6 +3,7 @@ import { supabase, audit } from '../lib/supabase.js';
 import { employeePeriod, findEmployee, deviceName } from '../lib/data.js';
 import { periodFor, periodByKey, addDays } from '../lib/engine.js';
 import PeriodPicker from '../components/PeriodPicker.jsx';
+import AttendanceSheet from '../components/AttendanceSheet.jsx';
 import { parseFile } from '../lib/sheet.js';
 import { dayLabel, timeLabel, ago, periodLabel, money, num } from '../lib/format.js';
 import { DayStatus, dayEffect, toast } from '../components/ui.jsx';
@@ -170,7 +171,7 @@ export default function Attendance({ me, ctx, reload, query }) {
   const [team, setTeam] = useState(''); const [st, setSt] = useState(query.get('s') || '');
   const cur = periodFor(ctx.today, ctx.settings.payroll_start_day).key;
   const [pkey, setPkey] = useState(cur);
-  const [open, setOpen] = useState(null);
+  const [open, setOpen] = useState(null); const [sheet, setSheet] = useState(false);
   const list = useMemo(() => ctx.employees.filter((e) => e.active && (!team || (team === 'none' ? !e.team_id : e.team_id === +team))), [ctx, team]);
   const rows = useMemo(() => {
     if (view !== 'day') return [];
@@ -197,6 +198,7 @@ export default function Attendance({ me, ctx, reload, query }) {
             <button className="btn sm" disabled={addDays(view === 'week' ? weekStart(date) : date, step) > ctx.today} onClick={() => setDate(addDays(date, step) > ctx.today ? ctx.today : addDays(date, step))} aria-label="اللي بعده">‹</button>
           </>}
           <button className="btn sm" onClick={reload}>تحديث</button>
+          <button className="btn sm primary" onClick={() => setSheet(true)}>نزّل شيت Excel</button>
         </div>
       </div>
       <div className="row">
@@ -232,6 +234,7 @@ export default function Attendance({ me, ctx, reload, query }) {
           <DeviceLink ctx={ctx} reload={reload} />
         </div>}
       </div>
+      {sheet && <AttendanceSheet ctx={ctx} team={team} onClose={() => setSheet(false)} />}
       {open && <DayModal d={open.d} emp={open.e} ctx={ctx} me={me} reload={reload} onClose={() => setOpen(null)} />}
     </div>
   );

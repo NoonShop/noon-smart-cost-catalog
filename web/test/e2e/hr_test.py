@@ -400,6 +400,30 @@ with sync_playwright() as pw:
     try: hr.wait_for_selector("text=طلب جه لوحده", timeout=45000); came = True
     except Exception: came = False
     check("home: refreshes by itself", came and int(hr.inner_text(".db-kpis [data-k=ask] b")) == int(before) + 1, before)
+    # attendance sheet for any dates
+    import openpyxl
+    def att_sheet(a, z, name=None):
+        open_hr(hr, "attendance"); hr.click("button:has-text('نزّل شيت Excel')"); hr.wait_for_selector(".modal")
+        hr.locator(".modal input[type=date]").nth(0).fill(a); hr.locator(".modal input[type=date]").nth(1).fill(z)
+        if name: hr.locator(".modal select").nth(1).select_option(label=name)
+        shot(hr, "att_sheet", False)
+        with hr.expect_download(timeout=30000) as dl: hr.click(".modal button:has-text('نزّل Excel')")
+        path = "/tmp/att_sheet.xlsx"; dl.value.save_as(path); wb_ = openpyxl.load_workbook(path)
+        return [[dict(zip([c.value for c in ws[1]], [c.value for c in r])) for r in ws.iter_rows(min_row=2)] for ws in (wb_["ملخص"], wb_["يوم بيوم"])]
+    sums, dd = att_sheet(prev_from, prev_to)
+    dates = {r["التاريخ"].date().isoformat() for r in dd}
+    check("attendance sheet: exactly the chosen dates", min(dates) == prev_from and max(dates) == prev_to, f"{min(dates)} {max(dates)}")
+    check("attendance sheet: the summary adds up the days", all(s_["أيام الغياب"] == sum(1 for r in dd if r["الموظف"] == s_["الموظف"] and r["الحالة"] == "غياب") and s_["دقايق التأخير"] == sum(r["تأخير (دقيقة)"] or 0 for r in dd if r["الموظف"] == s_["الموظف"]) for s_ in sums) and len(sums) > 1, str(sums)[:300])
+    open_hr(hr, "attendance?v=month"); hr.click("button[aria-label='الفترة اللي قبلها']"); hr.wait_for_timeout(400)
+    diff = [(s_["الموظف"], s_["أيام الحضور"], s_["أيام الغياب"], s_["مرات التأخير"]) for s_ in sums if hr.locator("table.t tbody tr", has=hr.locator(f"th:text-is('{s_['الموظف']}')")).count() and [row_cells(hr, s_["الموظف"])[k] for k in ("حضر", "غياب", "تأخير")] != [str(s_["أيام الحضور"]), str(s_["أيام الغياب"]), str(s_["مرات التأخير"])]]
+    check("attendance sheet: same numbers as the monthly page", not diff, str(diff)[:300])
+    withp = [r for r in dd if r["حضور"] and r["انصراف"] and "نص الليل" not in (r["ملاحظات"] or "")]; r = withp[0]
+    code = r["الكود"]; got = sql(f"select to_char(min(p.punched_at),'HH24:MI') || ' ' || to_char(max(p.punched_at),'HH24:MI') from public.hr_punches p join public.hr_employees e on coalesce(e.device_user_id, e.code) = p.device_user_id and (e.device_sn is null or e.device_sn = p.device_sn) where e.code = '{code}' and p.punched_at::date = '{r['التاريخ'].date()}'")
+    check("attendance sheet: times are the punches", f"{r['حضور'].strftime('%H:%M')} {r['انصراف'].strftime('%H:%M')}" == got, f"{r} {got}")
+    one_s, one_d = att_sheet(late_day, late_day, sums[0]["الموظف"]); check("attendance sheet: one employee, one day", len(one_s) == 1 and len(one_d) == 1, f"{len(one_s)} {len(one_d)}")
+    old = (datetime.date.fromisoformat(today) - datetime.timedelta(days=800)).isoformat(); sql(f"insert into public.hr_punches (device_sn, device_user_id, punched_at, source) select coalesce(device_sn,''), coalesce(device_user_id, code), ('{old} ' || t)::timestamp, 'device' from public.hr_employees, unnest(array['10:07','19:11']) t where full_name = '{sums[0]['الموظف']}' on conflict do nothing")
+    _, od = att_sheet(old, old, sums[0]["الموظف"]); check("attendance sheet: a year not loaded yet", len(od) == 1 and (od[0]["الحالة"] == "إجازة أسبوعية" or od[0]["حضور"].strftime("%H:%M") == "10:07"), str(od))
+    sql(f"delete from public.hr_punches where punched_at::date = '{old}'")
     # loading never hangs: a request with no answer is asked again, and a dead server gives an error with a button
     asked = []
     def first_hangs(route):
