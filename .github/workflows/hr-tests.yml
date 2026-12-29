@@ -39,7 +39,7 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q postgresql-client
           (cd web && npm ci)
-          pip install playwright cryptography
+          pip install playwright cryptography openpyxl
           python -m playwright install --with-deps chromium
       - name: Attendance and payroll rules
         working-directory: web
