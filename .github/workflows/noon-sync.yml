@@ -70,3 +70,8 @@ jobs:
           NOON_SYNC_TRIGGER: ${{ github.event_name == 'schedule' && 'scheduled' || 'manual' }}
           NOON_SYNC_ONLY: ${{ github.event_name == 'schedule' && github.event.schedule != '3 0 * * *' && 'sales,orders,catalog_start,listing,catalog,live_prices,pricing,movement' || inputs.only }}
         run: python -m noon_catalog.noon_sync
+      - name: A stopped run closes its record (else the account's next sync waits 3 hours)
+        if: cancelled()
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python -m noon_catalog.accounts close-stopped ${{ matrix.account }}

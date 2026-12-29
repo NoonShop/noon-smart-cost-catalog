@@ -4,6 +4,7 @@
     python -m noon_catalog.accounts run noon_catalog.cost_refresh --trigger scheduled
     python -m noon_catalog.accounts sql "select public.refresh_overview_cache()"
     python -m noon_catalog.accounts ready storeco      (in a workflow: NOON_CREDENTIALS_JSON set = the key)
+    python -m noon_catalog.accounts close-stopped storeco   (a stopped sync / old-data run closes its record)
 
 `run` starts the module once per account with NOON_ACCOUNT set (the connection then works on that account's copy);
 `sql` runs one statement on each account's copy. `ready` says (ok=true/false in GITHUB_OUTPUT) whether a Noon run
@@ -51,7 +52,23 @@ def ready(code: str) -> bool:
     return True
 
 
+def close_stopped(code: str) -> int:
+    """A Noon sync or old-data run that was stopped (cancelled, timed out) leaves its record «running», and the next
+    run of the account waits up to 3 hours for it. Called by the workflow when the job is stopped: the account's
+    runs can't overlap (one at a time per account), so a «running» one is this one."""
+    with _connect(config.database_url(), (code or "shop").strip().lower()) as conn:
+        n = conn.execute("""update public.noon_sync_runs set status = 'failed', finished_at = now(),
+                                   error = coalesce(error, 'اتوقفت قبل ما تخلص')
+                             where status = 'running' and trigger in ('scheduled', 'manual', 'backfill')""").rowcount
+        conn.commit()
+    print(f"حساب {code}: اتقفل {n} تشغيلة كانت متعلّمة «شغالة»")
+    return n
+
+
 def main(argv: list[str]) -> int:
+    if argv and argv[0] == "close-stopped":
+        close_stopped(argv[1] if len(argv) > 1 else "shop")
+        return 0
     if argv and argv[0] == "ready":
         ok = ready(argv[1] if len(argv) > 1 else "shop")
         out = os.environ.get("GITHUB_OUTPUT")

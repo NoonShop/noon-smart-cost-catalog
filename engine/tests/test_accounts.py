@@ -56,3 +56,15 @@ def test_ready_switches_on_an_account_by_its_key(dsn, monkeypatch):  # noqa: F81
     assert accounts.other_accounts(dsn) == ["storeco", "mega"]
     monkeypatch.setenv("NOON_ONLY_ACCOUNT", "mega")
     assert accounts.main(["list"]) == 0
+
+
+def test_close_stopped_frees_the_account(dsn, monkeypatch):  # noqa: F811
+    from noon_catalog import accounts
+    monkeypatch.setenv("DATABASE_URL", dsn)
+    with psycopg.connect(dsn) as c:
+        c.execute("insert into acct_storeco.noon_sync_runs (trigger, status) values ('backfill', 'running')")
+        c.execute("insert into public.noon_sync_runs (trigger, status) values ('scheduled', 'running')")
+        c.commit()
+    assert accounts.close_stopped("storeco") == 1
+    assert one(dsn, "select count(*) from acct_storeco.noon_sync_runs where status = 'running'") == 0
+    assert one(dsn, "select count(*) from public.noon_sync_runs where status = 'running'") == 1   # شوب's untouched

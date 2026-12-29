@@ -63,3 +63,8 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           NOON_BACKFILL_MINUTES: "35"   # each account; one server runs every job, so never long at a stretch
         run: python -m noon_catalog.noon_backfill
+      - name: A stopped run closes its record (else the account's next sync waits 3 hours)
+        if: cancelled()
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: python -m noon_catalog.accounts close-stopped ${{ matrix.account }}
