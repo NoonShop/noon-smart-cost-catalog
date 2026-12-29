@@ -6,7 +6,7 @@ name: Notifications
 # The repository is public: the script prints counts only.
 on:
   schedule:
-    - cron: "*/15 5-15 * * 0-4,6"   # Saturday–Thursday ~7:00–18:00 Cairo
+    - cron: "4,19,34,49 5-15 * * 0-4,6"   # Saturday–Thursday ~7:00–18:00 Cairo (off the hour: GitHub drops fewer)
     - cron: "7 0-4,16-23 * * *"     # outside work hours: money and sync alerts only
     - cron: "7 5-15 * * 5"          # Friday
   workflow_dispatch:

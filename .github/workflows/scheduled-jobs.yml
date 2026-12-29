@@ -1,8 +1,13 @@
 name: Scheduled jobs
 
 on:
+  # Odoo (costs, showroom stock and sales, open orders, transfers) runs right after every scheduled Noon sync ends —
+  # whenever GitHub actually starts it (its schedule is often 1–2 hours late), so Odoo always comes after Noon.
+  workflow_run:
+    workflows: ["Noon daily sync"]
+    types: [completed]
   schedule:
-    - cron: "17 3 * * *"   # Odoo: costs + showroom ⇄ Noon Shop transfers — every day 05:17 Cairo / 06:17 Riyadh, after the Noon sync (02:03 Cairo)
+    - cron: "47 4 * * *"   # Odoo again at 06:47 Cairo every day: a safety net (a minute or two) in case the night's Noon sync never ran
     - cron: "41 5 * * *"   # daily keep-alive for the free Supabase project
   push:
     paths: ["engine/**", "db/**", ".github/workflows/scheduled-jobs.yml"]
@@ -22,13 +27,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: scheduled-jobs-${{ github.event.schedule || inputs.job || github.ref }}
+  group: scheduled-jobs-${{ (github.event_name == 'workflow_run' || github.event.schedule == '47 4 * * *' || inputs.job == 'cost-refresh') && 'cost-refresh' || github.event.schedule || inputs.job || github.ref }}
   cancel-in-progress: false
 
 jobs:
   # Full engine tests (unit + real PostgreSQL built from db/migrations). The cost refresh never runs if they fail.
   tests:
-    if: github.event.schedule != '41 5 * * *' && (github.event_name != 'workflow_dispatch' || inputs.job == 'cost-refresh')
+    if: github.event.schedule != '41 5 * * *' && (github.event_name != 'workflow_dispatch' || inputs.job == 'cost-refresh') && (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'schedule')
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -53,7 +58,7 @@ jobs:
           NOON_TEST_PG: postgresql://postgres:postgres@localhost
 
   cost-refresh:
-    if: github.event.schedule == '17 3 * * *' || (github.event_name == 'workflow_dispatch' && inputs.job == 'cost-refresh')
+    if: github.event.schedule == '47 4 * * *' || (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'schedule') || (github.event_name == 'workflow_dispatch' && inputs.job == 'cost-refresh')
     needs: tests
     runs-on: [self-hosted, noon-server]   # on our server, next to the database
     timeout-minutes: 120
@@ -80,7 +85,7 @@ jobs:
           ODOO_LOGIN: ${{ secrets.ODOO_LOGIN }}
           ODOO_API_KEY: ${{ secrets.ODOO_API_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: python -m noon_catalog.cost_refresh --trigger ${{ github.event_name == 'schedule' && 'scheduled' || 'manual' }}
+        run: python -m noon_catalog.cost_refresh --trigger ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_run') && 'scheduled' || 'manual' }}
       - name: Read Odoo transfers showroom ⇄ Noon Shop (read-only) + growth/stagnation
         if: ${{ !cancelled() && (inputs.account == '' || inputs.account == 'shop') }}
         env:
@@ -124,7 +129,7 @@ jobs:
           ODOO_API_KEY: ${{ secrets.ODOO_API_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           NOON_ONLY_ACCOUNT: ${{ inputs.account }}
-        run: python -m noon_catalog.accounts run noon_catalog.cost_refresh --trigger ${{ github.event_name == 'schedule' && 'scheduled' || 'manual' }}
+        run: python -m noon_catalog.accounts run noon_catalog.cost_refresh --trigger ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_run') && 'scheduled' || 'manual' }}
       - name: Other Noon accounts — pictures from Odoo, movement, dashboard counts
         if: ${{ !cancelled() && inputs.account != 'shop' }}
         env:
