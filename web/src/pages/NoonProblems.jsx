@@ -73,7 +73,7 @@ export default function NoonProblems() {
           <thead><tr><th>المنتج</th><th>على نون</th><th>المخزون</th><th>المشاكل (اضغط للتفاصيل)</th></tr></thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id}>
+              <tr key={r.id} data-sku={r.sku}>
                 <td className="npp-prod"><button type="button" className="btn-link" onClick={() => go(`product/${encodeURIComponent(r.sku)}`)}>{r.product_name || r.sku}</button><small dir="ltr">{r.sku}</small></td>
                 <td>{r.live === true ? <span className="badge badge-ok">Live</span> : r.live === false ? <span className="badge badge-bad">مش Live</span> : <span className="muted">—</span>}</td>
                 <td className="num">{r.stock ?? '—'}</td>

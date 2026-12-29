@@ -363,7 +363,7 @@ export default function Catalog({ initialFilter = '' }) {
             </thead>
             <tbody>
               {list.data.rows.map((p) => (
-                <tr key={p.id} onClick={() => go(`product/${encodeURIComponent(p.sku)}`)} tabIndex={0}
+                <tr key={p.id} data-sku={p.sku} onClick={() => go(`product/${encodeURIComponent(p.sku)}`)} tabIndex={0}
                   onKeyDown={(e) => e.key === 'Enter' && go(`product/${encodeURIComponent(p.sku)}`)}>
                   <td className="cat-ck" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`حدد ${p.sku}`} checked={picked.has(p.id)} onChange={() => pick(p)} /></td>
                   {shown.map((c) => <c.Cell key={c.key} p={{ ...(isDefault(period) ? p : { ...p, range_units: range.data ? unitsOf(range.data, p.sku) : undefined }), img_url: img(p.sku) }} />)}
@@ -412,7 +412,7 @@ function ProductCard({ p, url }) {
   const m = p.price_margin_now === null || p.price_margin_now === undefined ? null : Number(p.price_margin_now) * 100
   const open = () => go(`product/${encodeURIComponent(p.sku)}`)
   return (
-    <div className="cat-card" role="link" tabIndex={0} onClick={open} onKeyDown={(e) => e.key === 'Enter' && open()}>
+    <div className="cat-card" data-sku={p.sku} role="link" tabIndex={0} onClick={open} onKeyDown={(e) => e.key === 'Enter' && open()}>
       <div className="cat-card-top">
         <Thumb url={url} size="md" />
         <div className="cat-card-name"><b>{p.product_name || p.sku}</b><span className="mono" dir="ltr">{p.sku}</span></div>

@@ -469,6 +469,15 @@ function applyProductFilters(q, { search, category, filter }) {
   return q
 }
 
+/** The product before / after this one in the catalog (by SKU) — «اللي قبله / اللي بعده» when it wasn't opened from a list. */
+export async function catalogNeighbors(sku) {
+  const [a, b] = await Promise.all([
+    db.from('products').select('sku').lt('sku', sku).order('sku', { ascending: false }).limit(1),
+    db.from('products').select('sku').gt('sku', sku).order('sku').limit(1),
+  ])
+  return { prev: check(a)?.[0]?.sku || null, next: check(b)?.[0]?.sku || null }
+}
+
 export async function listProducts({ search, category, filter, page = 0, pageSize = 50, sort = 'sku' }) {
   let q = db.from('products').select(PRODUCT_COLUMNS, { count: 'exact' })
   q = applyProductFilters(q, { search, category, filter })

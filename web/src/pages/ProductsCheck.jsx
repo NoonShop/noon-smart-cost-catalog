@@ -325,7 +325,7 @@ export default function ProductsCheck() {
                 </tr></thead>
                 <tbody>
                   {rows.slice(0, 500).map((it) => (
-                    <tr key={keyOf(it)} className={`l-${it.level}`}>
+                    <tr key={keyOf(it)} data-sku={it.sku} className={`l-${it.level}`}>
                       <td><input type="checkbox" aria-label={`اختار ${it.sku}`} checked={picked.has(keyOf(it))} onChange={() => toggle(keyOf(it))} /></td>
                       <td className="pc-prod">
                         <button type="button" className="btn-link" onClick={() => go(`product/${encodeURIComponent(it.sku)}`)}>{it.name || it.sku}</button>

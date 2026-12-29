@@ -24,6 +24,7 @@ export function useExport() {
 }
 
 export const rowLink = (sku) => ({
+  'data-sku': sku,
   onClick: () => go(`product/${encodeURIComponent(sku)}`), tabIndex: 0,
   onKeyDown: (e) => e.key === 'Enter' && go(`product/${encodeURIComponent(sku)}`),
 })

@@ -80,7 +80,7 @@ export default function PackQty({ profile }) {
                   const v = valueOf(r)
                   const cost = r.unit_price != null ? Number(r.unit_price) * v : null
                   return (
-                    <tr key={r.product_id}>
+                    <tr key={r.product_id} data-sku={r.sku}>
                       {canEdit && <td><input type="checkbox" aria-label={`اختار ${r.sku}`} checked={picked.has(r.product_id)}
                         onChange={() => setPicked((s) => { const x = new Set(s); x.has(r.product_id) ? x.delete(r.product_id) : x.add(r.product_id); return x })} /></td>}
                       <td className="pq-name">

@@ -1,4 +1,5 @@
 import { createPortal } from 'react-dom'
+import ProductNav, { useProductNav } from './ProductNav.jsx'
 import { isLosing } from '../lib/pricing.js'
 import { useEffect, useRef, useState } from 'react'
 import { money, plain, dateTime } from '../lib/format.js'
@@ -45,6 +46,7 @@ export default function ProductTop({ p, profile, summary: sum, onSynced, onNoonS
   const head = useRef(null)
   const [stuck, setStuck] = useState(false)
   const [slot, setSlot] = useState(null)
+  const nav = useProductNav(p.sku)
   useEffect(() => { setSlot(document.getElementById('tb-slot')) }, [])
   useEffect(() => {
     const el = head.current
@@ -67,6 +69,7 @@ export default function ProductTop({ p, profile, summary: sum, onSynced, onNoonS
     <>
       {stuck && slot && createPortal(   // in the top bar once the header scrolls away
         <div className="prod-sticky show">
+          <ProductNav nav={nav} compact />
           <span className="ps-name">{p.product_name || p.sku}</span>
           <span className="ps-item">السعر <b>{money(s?.final_price ?? p.noon_price)}</b>{s?.promo && <span className={`promo-tag ${s.promo_kind === 'yours' ? 'yours' : ''}`}>{s.promo_kind === 'yours' ? 'عرضك' : 'حملة أو خصم نون'}</span>}</span>
           {profit !== null && <span className={`ps-item ${isLosing(Number(s.margin) / 100) ? 'bad-text' : ''}`}>المكسب <b>{money(profit)}</b> ({s.margin}%)</span>}
@@ -76,7 +79,10 @@ export default function ProductTop({ p, profile, summary: sum, onSynced, onNoonS
 
       <header className="prod-head" ref={head}>
         <div className="ph-main">
-          <a href="#/catalog" className="back">→ الكتالوج</a>
+          <div className="ph-topline">
+            <a href={nav?.back && nav.back !== '#/catalog' ? nav.back : '#/catalog'} className="back">→ {nav?.label && nav.back !== '#/catalog' ? nav.label : 'الكتالوج'}</a>
+            <ProductNav nav={nav} />
+          </div>
           <h1>{p.product_name || p.sku}</h1>
           <div className="ph-codes">
             <Copy text={p.sku} />

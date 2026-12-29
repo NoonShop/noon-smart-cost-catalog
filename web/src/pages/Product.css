@@ -219,3 +219,14 @@
 .np-card h2 { margin-bottom: .6rem; }
 .chip-btn { border: 0; font: inherit; cursor: pointer; }
 .promo-tag:not(.yours) { background: var(--warn-bg); color: var(--warn); }
+/* «اللي قبله / اللي بعده» (2026-12-29) */
+.ph-topline { display: flex; align-items: center; justify-content: space-between; gap: .8rem; flex-wrap: wrap; }
+.pnav { display: inline-flex; align-items: center; border: 1px solid var(--line-strong, #d6d6d6); border-radius: 999px; overflow: hidden; background: #fff; flex: none; }
+.pnav button { border: 0; background: none; font: inherit; font-size: .85rem; padding: .3rem .75rem; cursor: pointer; display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap; }
+.pnav button span { font-size: 1.1rem; line-height: 1; }
+.pnav button:hover:not(:disabled) { background: #f3f3f1; }
+.pnav button:disabled { color: #b5b5b5; cursor: default; }
+.pnav button:focus-visible { outline: 2px solid #1f1f1f; outline-offset: -2px; }
+.pnav-where { padding: .3rem .7rem; font-size: .8rem; color: var(--muted, #777); border-inline: 1px solid var(--line, #e3e3e3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pnav.compact button { padding: .2rem .55rem; }
+.pnav.compact .pnav-where { padding: .2rem .5rem; }

@@ -1,6 +1,9 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { auth, myProfile, arrivedByInvite, navCounts, getWorkHours, hrAccess, myAccounts } from '@api'
 import { setWorkCalendar } from './lib/team.js'
+import { installListCapture } from './lib/productNav.js'
+
+installListCapture()
 import { scrollBack } from './lib/scrollBack.js'
 import { Loading, ErrorBox, can } from './ui.jsx'
 import AuthScreen, { SetPassword } from './pages/AuthScreen.jsx'

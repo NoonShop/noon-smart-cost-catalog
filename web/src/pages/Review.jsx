@@ -98,7 +98,7 @@ export default function Review({ profile }) {
                     const st = STATUS[r.match_status] || { label: r.match_status, tone: 'muted' }
                     const toggle = () => cands && setOpen(isOpen ? null : r.id)
                     return [
-                      <tr key={r.id} className={`${cands ? 'rv-row' : ''} ${isOpen ? 'open' : ''}`} onClick={toggle}>
+                      <tr key={r.id} data-sku={r.sku} className={`${cands ? 'rv-row' : ''} ${isOpen ? 'open' : ''}`} onClick={toggle}>
                         <td className="rv-arrow">{cands ? (isOpen ? '▾' : '▸') : ''}</td>
                         <td className="rv-name">
                           <b>{r.product_name || '—'}</b>

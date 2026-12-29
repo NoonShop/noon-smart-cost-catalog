@@ -1993,3 +1993,8 @@ export const accountsOverview = () => delay(mockAccounts.filter((a) => a.ready).
               issues: { losing: 41 - i * 30, not_live: 12, buy_box_lost: 30, cost_up: 4, no_cost: 3 * i, stagnant_value: 54940 / (i + 1) } },
 })))
 export async function setPricingContract(on) { return delay(on ? 7 : 7) }
+export async function catalogNeighbors(sku) {
+  const all = products.map((p) => p.sku).sort()
+  const i = all.indexOf(sku)
+  return delay({ prev: i > 0 ? all[i - 1] : null, next: i >= 0 && i < all.length - 1 ? all[i + 1] : null })
+}
