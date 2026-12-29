@@ -109,3 +109,11 @@ begin
   exception when sqlstate 'P0001' then null; end;
   assert (select count(*) from public.pricing_change_log where field = 'contract') = 2;
 end $$;
+
+-- 0138: Excel errors and placeholders are no barcode
+do $$ begin
+  assert app_private.clean_barcode('#N/A') is null and app_private.clean_barcode(' #VALUE! ') is null;
+  assert app_private.clean_barcode('N/A') is null and app_private.clean_barcode('-') is null and app_private.clean_barcode('0') is null;
+  assert app_private.clean_barcode('6281000000011') = '6281000000011' and app_private.clean_barcode('6281000000011.0') = '6281000000011';
+  assert app_private.clean_barcode('00123') = '00123', 'a real barcode starting with zeros stays';
+end $$;

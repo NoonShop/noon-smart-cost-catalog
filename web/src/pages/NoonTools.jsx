@@ -138,14 +138,14 @@ function AreaChart({ points, dim }) {
   let lo = Math.min(...ys); let hi = Math.max(...ys)
   const pad = (hi - lo) * 0.2 || hi * 0.05 || 1
   lo = Math.max(0, lo - pad); hi += pad
-  const x = (i) => W - (i * W) / (points.length - 1)          // right to left: oldest on the right
+  const x = (i) => (i * W) / (points.length - 1)              // oldest on the left, today on the right — like the dashboard
   const y = (v) => 8 + (1 - (v - lo) / (hi - lo)) * (H - 16)
   const line = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.y).toFixed(1)}`).join(' ')
   const area = `${line} L${x(points.length - 1).toFixed(1)},${H} L${x(0).toFixed(1)},${H} Z`
   const h = points[hover ?? points.length - 1]
   const onMove = (e) => {
     const r = e.currentTarget.getBoundingClientRect()
-    const i = Math.round(((r.right - e.clientX) / r.width) * (points.length - 1))
+    const i = Math.round(((e.clientX - r.left) / r.width) * (points.length - 1))
     setHover(Math.max(0, Math.min(points.length - 1, i)))
   }
   return (
@@ -156,7 +156,7 @@ function AreaChart({ points, dim }) {
         <path d={line} className="st-area-line" vectorEffect="non-scaling-stroke" />
         {hover !== null && <line x1={x(hover)} x2={x(hover)} y1="0" y2={H} className="st-area-cross" vectorEffect="non-scaling-stroke" />}
       </svg>
-      <div className="st-axis"><span>{day(points[0].x)}</span><span>{day(points[points.length - 1].x)}</span></div>
+      <div className="st-axis" dir="ltr"><span>{day(points[0].x)}</span><span>{day(points[points.length - 1].x)}</span></div>
     </div>
   )
 }
