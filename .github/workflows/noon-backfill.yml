@@ -7,7 +7,7 @@ name: Noon old data
 # once everything is read, a run ends in seconds without asking Noon for anything.
 on:
   schedule:
-    - cron: "3 4 * * *"     # every day 06:03 Cairo (04:03 UTC)
+    - cron: "3 22 * * *"    # every night 00:03 Cairo (22:03 UTC): the server is free then, done before the 02:03 sync
   workflow_dispatch:
     inputs:
       account:
@@ -30,7 +30,7 @@ jobs:
       group: noon-sync-${{ matrix.account }}   # never at the same time as the account's daily sync
       cancel-in-progress: false
     runs-on: [self-hosted, noon-server]   # on our server, next to the database
-    timeout-minutes: 175
+    timeout-minutes: 50
     defaults:
       run:
         working-directory: engine
@@ -61,5 +61,5 @@ jobs:
           NOON_CREDENTIALS_JSON: ${{ secrets[matrix.account == 'shop' && 'NOON_CREDENTIALS_JSON' || format('NOON_CREDENTIALS_JSON_{0}', matrix.account)] }}
           NOON_ACCOUNT: ${{ matrix.account }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          NOON_BACKFILL_MINUTES: "150"
+          NOON_BACKFILL_MINUTES: "35"   # each account; one server runs every job, so never long at a stretch
         run: python -m noon_catalog.noon_backfill
