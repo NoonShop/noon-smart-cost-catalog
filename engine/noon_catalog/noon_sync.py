@@ -29,6 +29,8 @@ TYPE_READS_PER_RUN = 1600  # Content API reads per run for the product type + pi
 LISTING_MAX_MINUTES = 75   # time limit of the "on Noon" check (all ~1,900 products take well under it)
 SAVE_EVERY = 200           # "on Noon" results are saved every 200 products
 CATALOG_MIN_WAIT_S = 900   # the catalog report is asked for first and picked up last: at least 15 more minutes
+NOT_LIVE_DAYS = 365        # a product that isn't live is brought in if it sold / had FBN stock within this many days
+NOT_LIVE_WAIT_S = 1500     # Noon's report of the not-live products (~42,000 rows for شوب) takes long to prepare
 RUN_BUDGET_MIN = 110       # the whole daily run (GitHub stops it at 120); the catalog report gets what is left
 
 
@@ -37,7 +39,7 @@ class ExportFailed(RuntimeError):
 
 
 def start_export(client: NoonClient, code: str, params: dict,
-                 sleep: Callable[[float], None] = time.sleep) -> str:
+                 sleep: Callable[[float], None] = time.sleep, tries: int = 6) -> str:
     """Ask Noon to prepare one report → its export code. Waits while Noon is busy / rate-limited."""
     attempts = 0
     while True:
@@ -46,7 +48,7 @@ def start_export(client: NoonClient, code: str, params: dict,
         except NoonError as exc:
             msg = str(exc)
             attempts += 1
-            if ("already running" in msg or "Ratelimit" in msg) and attempts < 6:
+            if ("already running" in msg or "Ratelimit" in msg) and attempts < tries:
                 sleep(60 if "Ratelimit" in msg else 30)
                 continue
             raise ExportFailed(msg[:300]) from None
@@ -103,6 +105,13 @@ def as_dicts(header: list[str], rows: list[list[str]], bad: list[int] | None = N
     if bad is not None:
         bad.append(n_bad)
     return [{h: (r[i] if i < len(r) else "") for i, h in enumerate(header)} for r in rows]
+
+
+def _num(x: Any) -> float:
+    try:
+        return float(str(x).replace(",", "").strip() or 0)
+    except ValueError:
+        return 0.0
 
 
 def pick(row: dict[str, str], *names: str) -> str:
@@ -674,6 +683,13 @@ class NoonStore:
             return set()
         return {str(r[0]).strip().upper() for r in rows if r[0]}
 
+    def recently_active(self, days: int) -> set[str]:
+        """SKUs sold on Noon or with FBN stock within `days` days."""
+        return {r[0].upper() for r in self.conn.execute(
+            "select sku from public.noon_daily_sales where day >= current_date - %s "
+            "union select sku from public.noon_daily_stock where day >= current_date - %s and qty > 0",
+            (days, days)).fetchall()}
+
     def known_skus(self) -> set[str]:
         return {r[0].upper() for r in self.conn.execute("select sku from public.products").fetchall()}
 
@@ -706,10 +722,32 @@ def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, tri
             counts[name] = {"error": f"{type(exc).__name__}: {str(exc)[:200]}"}
 
     catalog_job: dict[str, Any] = {}
+    not_live: dict[str, Any] = {}
+
+    def catalog_not_live():
+        """Noon's live catalog leaves out every product that isn't live (no stock, switched off, restricted…), so
+        those vanished from the site. The not-live report has tens of thousands of products the account ever had;
+        the ones kept: already on the site, FBN stock now, or sold / had FBN stock in the last year (owner, 30 Dec).
+        Read before the live report (Noon allows few catalog reports in a row); used by «catalog» below."""
+        code = start_export(client, "noon_catalog_catalogexport", {"country": COUNTRY, "noon_status": "not_live"}, sleep)
+        header, rows = wait_export(client, code, timeout_s=NOT_LIVE_WAIT_S, sleep=sleep)
+        bad: list[int] = []
+        records = as_dicts(header, rows, bad)
+        known = store.known_skus()
+        active = store.recently_active(NOT_LIVE_DAYS)
+        col, _ = choose_sku_column(records, known | active)
+        if col is None:
+            raise ExportFailed("مش لاقي عمود الـ SKU في تقرير المنتجات اللي مش Live")
+        kept = [r for r in records if (k := r.get(col, "").strip().upper())
+                and (k in known or k in active or _num(pick(r, "stock_fbn_net")) > 0)]
+        not_live.update(col=col, records=kept, bad=bad[0])
+        return {"rows": len(records), "kept": len(kept), "new": sum(1 for r in kept if r[col].strip().upper() not in known)}
 
     def catalog_start():  # Noon can take long to prepare the catalog: asked first, picked up at the end
+        # right after the not-live report Noon may refuse a third catalog report for ~10 minutes: wait up to 20
         catalog_job["code"] = start_export(client, "noon_catalog_catalogexport",
-                                           {"country": COUNTRY, "noon_status": "live"}, sleep)
+                                           {"country": COUNTRY, "noon_status": "live"}, sleep,
+                                           tries=20 if "catalog_not_live" in counts else 6)
         return {"export": catalog_job["code"]}
 
     def catalog():
@@ -723,6 +761,7 @@ def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, tri
         col, share = choose_sku_column(records, known)
         if not records:
             return {"rows": 0}
+        live_rows = len(records)
         # don't trust a column that doesn't match what we already have (unless the catalog here is still small)
         if col is None or (len(known) >= 100 and share < 0.3):
             raise ExportFailed(f"مش متأكد أنهي عمود في تقرير الكتالوج هو الـ SKU (أعلى تطابق {share:.0%}) — ماتحدّثش حاجة")
@@ -730,12 +769,25 @@ def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, tri
         complete = not bad[0]  # a row was left out → don't mark anything as "gone from Noon" today
         if bad[0]:
             warnings.append(f"catalog: {bad[0]} سطر في تقرير نون مكسور واتساب")
+        # the not-live products read this run (full daily run only): added after the live ones; a SKU in both is live
+        with_not_live = bool(not_live.get("records"))
+        if with_not_live:
+            seen = {str(o["sku"]).strip().upper() for o in offers}
+            nl_col = not_live["col"]
+            extra = [r for r in not_live["records"] if r.get(nl_col, "").strip().upper() not in seen]
+            offers += catalog_rows(extra, nl_col)
+            if not_live["bad"]:
+                complete = False
         # a short report (14 Dec: 75 rows instead of ~1,850) is Noon's problem, not 1,771 products leaving Noon
-        listed = store.call("select count(*) from public.noon_offers where listed") or 0
-        if listed >= 100 and len(offers) < 0.5 * listed:
+        listed = store.call("select count(*) from public.noon_offers where listed "
+                            "and lower(coalesce(noon_status, 'live')) = 'live'") or 0
+        if listed >= 100 and live_rows < 0.5 * listed:
             complete = False
-            warnings.append(f"catalog: تقرير نون فيه {len(offers)} منتج بس من {listed} — ماحدش اتعلّم إنه اتشال من نون")
-        res = store.call("select public.apply_noon_offers(%s, %s, %s::jsonb, %s)", run, yesterday, store.j(offers), complete)
+            warnings.append(f"catalog: تقرير نون فيه {live_rows} منتج Live بس من {listed} — ماحدش اتعلّم إنه اتشال من نون")
+        # without this run's not-live report, the not-live products already here stay as they are (not «gone»)
+        res = store.call("select public.apply_noon_offers(%s, %s, %s::jsonb, %s, %s)",
+                         run, yesterday, store.j(offers), complete, with_not_live)
+        res["live"], res["not_live"] = live_rows, len(offers) - live_rows
         # products: new SKUs added, name / Noon price / category updated only if different; never the barcode
         # Noon's final price (Pricing API, 0070) read in the last 36 h is newer than this report: not overwritten
         fresh = {r[0].upper() for r in store.conn.execute(
@@ -747,8 +799,8 @@ def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, tri
                          store.j({"sku": col, "product_name": "noon_title", "noon_price": "active_price", "category": "family_code"}),
                          store.j(products))
         res["sku_column"], res["sku_match"] = col, round(share, 3)
-        if not complete and listed >= 100 and len(offers) < 0.5 * listed:
-            res["short_report"] = {"rows": len(offers), "listed": listed}
+        if not complete and listed >= 100 and live_rows < 0.5 * listed:
+            res["short_report"] = {"rows": live_rows, "listed": listed}
         res["products"] = {k: imp.get(k) for k in ("new", "updated", "unchanged", "errors")}
         return res
 
@@ -811,7 +863,7 @@ def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, tri
     def movement():  # growth + stagnation of every product (owner rules, project doc 06)
         return {"products": store.call("select public.refresh_movement()")}
 
-    for name, fn in (("catalog_start", catalog_start), ("stock", stock), ("listing", listing), ("sales", sales),
+    for name, fn in (("catalog_not_live", catalog_not_live), ("catalog_start", catalog_start), ("stock", stock), ("listing", listing), ("sales", sales),
                      ("orders", orders), ("fees", fees), ("catalog", catalog), ("live_prices", live_prices), ("listing_new", listing_new),
                      ("pricing", pricing), ("movement", movement)):
         if only is not None and name not in only:
@@ -835,7 +887,7 @@ def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, tri
 
 
 def render_summary(result: dict[str, Any]) -> str:
-    names = {"catalog": "الكتالوج", "listing": "حالة كل منتج على نون وأسباب المشكلة", "sales": "المبيعات والزوار والـ Buy Box", "stock": "مخزون FBN",
+    names = {"catalog_not_live": "المنتجات اللي مش Live على نون", "catalog": "الكتالوج", "listing": "حالة كل منتج على نون وأسباب المشكلة", "sales": "المبيعات والزوار والـ Buy Box", "stock": "مخزون FBN",
              "orders": "الطلبات", "fees": "الرسوم وصافي كل قطعة", "live_prices": "السعر النهائي لكل منتج على نون", "pricing": "التسعير (سعر الهدف لكل منتج)",
              "movement": "النمو والركود لكل منتج"}
     out = [f"# مزامنة Noon اليومية — #{result['run_id']} ({'✅' if result['status'] == 'completed' else '❌'})", ""]

@@ -51,6 +51,14 @@ REPORTS = {
 }
 
 
+# the not-live report: OUT1 has FBN stock now → kept; OLD1 nothing → left out; A1 is live in the live report
+NOT_LIVE = [
+    csv("psku_code,partner_sku,sku_child,noon_title,noon_brand,family_code,price,sale_price,sale_start_date,sale_end_date,active_price,is_active,noon_status,stock_fbn_net,partner_barcodes",
+        "PC3,P-OUT,OUT1,Sensor,dexcom,health,239.5,,,,239.5,True,not_live,3,",
+        "PC4,P-OLD,OLD1,Old thing,x,home,5,,,,5,False,not_live,0,",
+        "PC1,P-A,A1,Shampoo,arac,beauty,25,21.4,,,21.4,True,not_live,0,")]
+
+
 class FakeClient:
     def __init__(self):
         self.round = 0
@@ -59,16 +67,20 @@ class FakeClient:
 
     def create_export(self, code, params):
         self.created.append((code, params))
+        if params.get("noon_status") == "not_live":
+            code += ":not_live"
+            if code not in REPORTS:
+                raise NoonError("نون رد بخطأ 400: no such report")
         item = REPORTS[code][min(self.round, len(REPORTS[code]) - 1)]
         if isinstance(item, Exception):
             raise NoonError(f"نون رد بخطأ 400: {item}")
-        return f"{code}:{len(self.created)}"
+        return f"{code}|{len(self.created)}"
 
     def export_status(self, export_code):
         return {"export_status": "COMPLETE", "download_url": export_code}
 
     def download(self, url):
-        code = url.split(":")[0]
+        code = url.split("|")[0]
         return REPORTS[code][min(self.round, len(REPORTS[code]) - 1)]
 
     # Offer API: P-A live; P-NEW not live (brand) with a content check; anything else unknown (404)
@@ -138,6 +150,7 @@ def test_daily_sync(dsn):
     assert c["catalog"]["sku_column"] == "sku_child" and c["catalog"]["new"] == 2 and c["catalog"]["products"]["new"] == 1
     assert "Ratelimit" in c["fees"]["error"], "a failing report is written down, the others go on"
     assert ("noon_catalog_catalogexport", {"country": "sa", "noon_status": "live"}) in client.created
+    assert "error" in c["catalog_not_live"] and c["catalog"]["not_live"] == 0, "no not-live report: the live one still goes in"
     # never the barcode from Noon; the team's barcode is kept; the new SKU is added without a barcode
     assert one(dsn, "select barcode from products where sku = 'A1'") == "6281000000011"
     assert one(dsn, "select barcode from products where sku = 'NEW1'") is None
@@ -385,3 +398,23 @@ def test_listing_writes_content_prints(dsn):
     assert one(dsn, "select count(*) from noon_content_prints where sku = 'NEW1'") == 1
     with psycopg.connect(dsn) as conn:
         assert ns.NoonStore(conn).print_wanted() == set()
+
+
+def test_not_live_products_come_in(dsn, monkeypatch):
+    """Products not live on Noon (stock ran out, switched off…) are read too; only the ones with activity (0140)."""
+    monkeypatch.setitem(REPORTS, "noon_catalog_catalogexport:not_live", NOT_LIVE)
+    client = FakeClient()
+    with psycopg.connect(dsn) as conn:
+        res = ns.sync(client, ns.NoonStore(conn), today=TODAY, sleep=lambda s: None,
+                      only={"catalog_not_live", "catalog_start", "catalog"})
+    c = res["counts"]
+    assert c["catalog_not_live"] == {"rows": 3, "kept": 2, "new": 1}, c
+    assert c["catalog"]["live"] == 2 and c["catalog"]["not_live"] == 1, c["catalog"]
+    assert one(dsn, "select noon_status from noon_offers where sku = 'OUT1'") == "not_live"
+    assert one(dsn, "select noon_status from noon_offers where sku = 'A1'") == "live", "a SKU in both reports is live"
+    assert one(dsn, "select count(*) from noon_offers where sku = 'OLD1'") == 0, "no stock, no sales: left out"
+    assert one(dsn, "select count(*) from products where sku = 'OUT1'") == 1
+    # a live-only run (12:03 / 21:03) doesn't take the not-live product off the site
+    with psycopg.connect(dsn) as conn:
+        ns.sync(FakeClient(), ns.NoonStore(conn), today=TODAY, sleep=lambda s: None, only={"catalog_start", "catalog"})
+    assert one(dsn, "select listed from noon_offers where sku = 'OUT1'") is True
