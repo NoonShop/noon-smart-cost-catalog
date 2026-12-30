@@ -1,0 +1,48 @@
+name: Noon catalog status probe
+
+# Read-only: which noon_status values the catalog report accepts and how many products each brings.
+# Prints counts only (the repo is public). By hand: Actions → Noon catalog status probe → Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      account:
+        description: "Noon account: shop / storeco / mega"
+        required: false
+        default: "shop"
+      values:
+        description: "noon_status values to try, comma-separated"
+        required: false
+        default: "live,all,inactive,not_live,active,ALL,any"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    concurrency:
+      group: noon-sync-${{ inputs.account }}
+      cancel-in-progress: false
+    runs-on: [self-hosted, noon-server]
+    timeout-minutes: 110
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/server-db-tunnel
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          user: ${{ secrets.SERVER_USER }}
+          ssh-key: ${{ secrets.SERVER_SSH_KEY }}
+          known-hosts: ${{ secrets.SERVER_KNOWN_HOSTS }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Try the catalog report with each status (read-only, counts only)
+        env:
+          NOON_CREDENTIALS_JSON: ${{ secrets[inputs.account == 'shop' && 'NOON_CREDENTIALS_JSON' || format('NOON_CREDENTIALS_JSON_{0}', inputs.account)] }}
+          NOON_ACCOUNT: ${{ inputs.account }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PROBE_VALUES: ${{ inputs.values }}
+        run: python -m noon_catalog.catalog_status_probe
