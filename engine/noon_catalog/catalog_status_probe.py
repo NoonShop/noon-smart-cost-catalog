@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import collections
 import os
+import re
 import sys
+import time
 
 from .noon_client import NoonClient, NoonCredentials, NoonError
 from .noon_sync import COUNTRY, ExportFailed, as_dicts, pick, run_export
@@ -26,11 +28,21 @@ def main() -> int:
     lines = ["| noon_status asked | rows | new to the site | noon_status in report | is_active in report |",
              "|---|---|---|---|---|"]
     for v in VALUES:
-        try:
-            header, rows = run_export(client, "noon_catalog_catalogexport", {"country": COUNTRY, "noon_status": v},
-                                      timeout_s=1500)
-        except (ExportFailed, NoonError) as exc:
-            lines.append(f"| {v} | ❌ {str(exc)[:160].replace('|', '/')} | | | |")
+        header = None
+        for _ in range(8):  # Noon allows few catalog reports in a row: wait as long as it says, then ask again
+            try:
+                header, rows = run_export(client, "noon_catalog_catalogexport", {"country": COUNTRY, "noon_status": v},
+                                          timeout_s=1500)
+                break
+            except (ExportFailed, NoonError) as exc:
+                msg = str(exc)
+                if "Ratelimit" not in msg:
+                    lines.append(f"| {v} | ❌ {msg[:300].replace('|', '/')} | | | |")
+                    break
+                print("rate limit: " + msg[msg.find("Ratelimit"):][:200], flush=True)
+                m = re.search(r"(\d+)\s*s", msg[msg.find("Ratelimit"):])
+                time.sleep(min(1800, int(m.group(1)) + 30) if m else 600)
+        if header is None:
             continue
         recs = as_dicts(header, rows)
         col = next((c for c in ("sku_child", "sku", "psku_code") if recs and c in recs[0]), None)
