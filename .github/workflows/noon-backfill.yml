@@ -52,7 +52,11 @@ jobs:
         env:
           NOON_CREDENTIALS_JSON: ${{ secrets[matrix.account == 'shop' && 'NOON_CREDENTIALS_JSON' || format('NOON_CREDENTIALS_JSON_{0}', matrix.account)] }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: python -m noon_catalog.accounts ready ${{ matrix.account }}
+        # one run per account at a time (concurrency): a record still «running» here is left by a run that died
+        # (the runner stopped, a timeout) — closed first, so this run doesn't wait 3 hours for it
+        run: |
+          python -m noon_catalog.accounts close-stopped ${{ matrix.account }}
+          python -m noon_catalog.accounts ready ${{ matrix.account }}
       - if: steps.ready.outputs.ok == 'true'
         run: python -m pytest -q tests/test_noon_discovery.py
       - name: Read Noon's old data (read-only)
