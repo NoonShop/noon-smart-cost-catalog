@@ -13,6 +13,10 @@ on:
         description: "noon_status values to try, comma-separated"
         required: false
         default: "live,all,inactive,not_live,active,ALL,any"
+      check_sku_sha256:
+        description: "sha256 of one SKU (upper case) to look for — a hash, so the SKU isn't in the log"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -45,4 +49,5 @@ jobs:
           NOON_ACCOUNT: ${{ inputs.account }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           PROBE_VALUES: ${{ inputs.values }}
+          CHECK_SKU_SHA256: ${{ inputs.check_sku_sha256 }}
         run: python -m noon_catalog.catalog_status_probe
