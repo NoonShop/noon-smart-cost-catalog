@@ -187,13 +187,15 @@ def test_daily_sync(dsn):
     client.round = 1
     with psycopg.connect(dsn) as conn:
         res2 = ns.sync(client, ns.NoonStore(conn), today=TODAY + dt.timedelta(days=1), sleep=lambda s: None)
-    assert res2["counts"]["catalog"]["changed"] == 1 and res2["counts"]["catalog"]["unlisted"] == 1
+    # no not-live report read (the fake has none) → NEW1 stopped being live, not gone (0141)
+    cat2 = res2["counts"]["catalog"]
+    assert cat2["changed"] == 2 and cat2["unlisted"] == 0 and cat2["stopped_live"] == 1, cat2
     assert client.calls.count(("content", "ZA")) == reads_day1, "the product type is not read again"
     with psycopg.connect(dsn) as conn:
         lines = conn.execute("select sku, field, old_value, new_value from noon_product_changes order by id").fetchall()
     assert ("A1", "sale_price", "21.40", "22.00") in lines
     assert ("A1", "sale_end", "2032-01-01", "2032-01-02") in lines
-    assert ("NEW1", "listed", "true", "false") in lines
+    assert ("NEW1", "noon_status", "live", "not_live") in lines
     assert ("A1", "buy_box", "winning", "lost") in lines
     assert ("A1", "stock", "5", "4") in lines
     assert one(dsn, "select count(*) from products") == 2, "existing products are not added again"
