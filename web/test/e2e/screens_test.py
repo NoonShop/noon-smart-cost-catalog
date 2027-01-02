@@ -9,7 +9,7 @@ ROUTES = ["", "catalog", "catalog?filter=review", "product/N81000X", "check", "r
           *[f"profit/{t}" for t in ["net", "offers", "campaign", "profit", "returns", "costs"]],
           *[f"team/{t}" for t in ["mine", "me", "tasks", "boss", "distribute", "monitor", "rules", "reports", "log"]],
           *[f"monitor/{t}" for t in ["live", "alerts", "shots", "attendance", "apps", "reports", "devices", "people"]],
-          "my-pc", "import", "exports", "account-kpis",
+          "my-pc", "import", "exports", "account-kpis", "noon-recon",
           *[f"settings/{t}" for t in ["pricing", "buyers", "team", "notify", "health", "users", "access"]],
           *[f"hr/{t}" for t in ["", "attendance", "requests", "employees", "payroll", "reports", "forms", "shifts", "rules",
                                 "devices", "audit", "me", "my-attendance", "my-pc", "request", "my-pay", "app"]]]

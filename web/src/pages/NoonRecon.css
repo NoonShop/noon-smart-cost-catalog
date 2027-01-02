@@ -1,0 +1,18 @@
+.recon-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 0 1.6rem; align-items: start; }
+.recon-cols > section { min-width: 0; }
+.recon-moves { width: 100%; margin-bottom: 1rem; background: #fff; border-radius: 14px; box-shadow: 0 0 0 1px var(--line); }
+.recon-moves th { white-space: normal; }
+.recon-statements td:last-child { white-space: normal; min-width: 11rem; text-align: start; }
+.recon-statements th, .recon-statements td { padding-inline: .6rem; }
+.recon .allac-wrap + .btn { margin-top: .7rem; }
+.recon td, .recon th { font-variant-numeric: tabular-nums; }
+.recon-sum th, .recon-sum td { font-weight: 700; }
+.recon-bad, .recon-bad td, .recon-bad th { color: #b42318; }
+.recon-open { color: #92400e; font-weight: 600; }
+.recon-pay td, .recon-pay th { background: #f0f7f2; }
+.recon-alert { margin: .7rem 0 0; padding: .55rem .8rem; border-radius: 8px; background: #fef3e2; color: #7a3d00; }
+.recon-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem; margin-bottom: .6rem; }
+.recon-tools .chips { margin-bottom: 0; }
+.recon-tools input { font: inherit; padding: .35rem .6rem; border: 1px solid var(--line); border-radius: 8px; min-width: 0; width: 15rem; max-width: 100%; }
+.recon-items th[scope="row"] { max-width: 20rem; white-space: normal; font-weight: 500; }
+.recon-statements thead .recon-state { text-align: start; }

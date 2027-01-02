@@ -2020,6 +2020,31 @@ export const accountsKpis = (month) => delay(mockAccounts.filter((a) => a.ready)
   const k = mockKpis(month, i + 1); delete k.days
   return { code: a.code, name_ar: a.name_ar, kpis: k }
 }))
+// «مطابقة نون» (0143)
+const un = (units, value) => ({ units, delivered: Math.round(units * 0.8), on_way: units - Math.round(units * 0.8), returning: 40, late: units > 1000 ? 6 : 0, value, no_estimate: 20 })
+export const noonRecon = (month) => delay({
+  start: '2027-01-01', month: month.slice(0, 7), from: '2027-01-01', end: '2027-01-31', to: '2027-01-14', shipped: 6400,
+  stock: { opening: 52293, inbound: 6120, outbound: -12800, customer_return: 510, vendor_return: -420, liquidation: -35, transfer: 60, lost: -310, found: 280, other: 0,
+           expected: 45698, actual: 45660, diff: -38, items: 2460, matched: 2190, short: 196, over: 158 },
+  uninvoiced: { opening: un(1830, 38900), closing: un(2140, 45120.5) },
+  money: { last_day: '2027-01-14', unpaid_opening: 135976.59, unpaid_closing: 118240.1, statements: 244310.4, paid: 262062.4, net_proceeds: 331200.5, referral_fee: -41200.2,
+           fulfillment_fee: -46800.9, shipping_credits: 0, other_order_fees: -310, order_subsidies: 9800, non_order_fees: -14100, non_order_subsidies: 5721, balance_transfers: 0, others: 0 },
+  statements: [
+    { day: '2026-12-30', kind: 'statement', amount: 124253.09, state: 'paid', paid_on: '2027-01-07' },
+    { day: '2026-12-31', kind: 'statement', amount: 11723.5, state: 'paid', paid_on: '2027-01-07' },
+    { day: '2027-01-06', kind: 'statement', amount: 126070.3, state: 'paid', paid_on: '2027-01-14' },
+    { day: '2027-01-07', kind: 'payment', amount: 135988.1, state: 'matched', covers_from: '2026-12-30', covers_to: '2026-12-31', diff: 11.51 },
+    { day: '2027-01-07', kind: 'balance', amount: -5165.64, state: 'paid', paid_on: '2027-01-14' },
+    { day: '2027-01-13', kind: 'statement', amount: 118240.1, state: 'open', paid_on: null },
+    { day: '2027-01-14', kind: 'payment', amount: 126074.3, state: 'matched', covers_from: '2027-01-06', covers_to: '2027-01-06', diff: 4 }],
+})
+export const noonReconItems = () => delay(Array.from({ length: 130 }, (_, i) => {
+  const diff = i < 60 ? (i % 3 ? -1 : 1) * (1 + Math.floor((60 - i) / 12)) : 0
+  const p = products[i % products.length]
+  return { barcode: `SHOPSTORE${String(i).padStart(5, '0')}`, sku: p.sku, title: p.product_name, in_catalog: i % 9 !== 0, cost: 10, opening: 40 + i, inbound: 10, outbound: -15,
+           customer_return: 1, vendor_return: 0, liquidation: 0, transfer: i % 5 ? 0 : -2, lost: 0, found: 0, other: 0,
+           expected: 36 + i - (i % 5 ? 0 : 2), actual: 36 + i - (i % 5 ? 0 : 2) + diff, diff, uninvoiced: i % 4 ? 0 : 3, uninvoiced_value: i % 4 ? null : 60 }
+}))
 export async function setPricingContract(on) { return delay(on ? 7 : 7) }
 export async function catalogNeighbors(sku) {
   const all = products.map((p) => p.sku).sort()
