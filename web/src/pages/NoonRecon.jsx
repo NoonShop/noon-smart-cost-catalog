@@ -262,9 +262,11 @@ function Money({ r }) {
   )
 }
 
+const Day = ({ d }) => <bdi dir="ltr" className="recon-day">{d}</bdi>
+
 function StatementState({ s }) {
-  if (s.kind !== 'payment') return s.state === 'open' ? <span className="recon-open">لسه ما اتحوّلش</span> : <>اتحوّل{s.paid_on ? ` يوم ${s.paid_on}` : ''}</>
+  if (s.kind !== 'payment') return s.state === 'open' ? <span className="recon-open">لسه ما اتحوّلش</span> : <>اتحوّل{s.paid_on && <> يوم <Day d={s.paid_on} /></>}</>
   if (s.state === 'unmatched') return <span className="recon-bad">مش مطابق لأي كشف — راجعه مع نون</span>
   if (s.state === 'before') return 'عن كشوفات أقدم'
-  return <>عن {s.covers_from === s.covers_to ? `كشف ${s.covers_from}` : `كشوفات ${s.covers_from} لـ ${s.covers_to}`}{Math.abs(s.diff) >= 0.01 && <> · فرق {signed(s.diff, sar)}</>}</>
+  return <>عن {s.covers_from === s.covers_to ? <>كشف <Day d={s.covers_from} /></> : <>كشوفات <Day d={s.covers_from} /> لـ <Day d={s.covers_to} /></>}{Math.abs(s.diff) >= 0.01 && <> · فرق {signed(s.diff, sar)}</>}</>
 }

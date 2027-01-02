@@ -16,3 +16,4 @@
 .recon-tools input { font: inherit; padding: .35rem .6rem; border: 1px solid var(--line); border-radius: 8px; min-width: 0; width: 15rem; max-width: 100%; }
 .recon-items th[scope="row"] { max-width: 20rem; white-space: normal; font-weight: 500; }
 .recon-statements thead .recon-state { text-align: start; }
+.recon-day { white-space: nowrap; }
