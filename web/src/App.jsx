@@ -11,6 +11,7 @@ import Dashboard from './pages/Dashboard.jsx'
 import TopBar from './pages/TopBar.jsx'
 import AccountSwitch, { AccountJump, NoAccount } from './pages/AccountSwitch.jsx'
 import AllAccounts from './pages/AllAccounts.jsx'
+import AccountKpis from './pages/AccountKpis.jsx'
 import PriceCalc from './pages/PriceCalc.jsx'
 import './shell.css'
 const Catalog = lazy(() => import('./pages/Catalog.jsx'))   // loaded the first time the page opens
@@ -38,6 +39,7 @@ const NAV = [
   { group: 'المنتجات', path: 'review', label: 'مراجعة التكلفة', icon: '⚑', count: 'review' },
   { group: 'نون', path: 'noon-tools', label: 'قرارات المخزون', icon: '◫' },
   { group: 'نون', path: 'profit', label: 'الربح والأسعار', icon: '٪', count: 'offers_losing', bad: true },
+  { group: 'نون', path: 'account-kpis', label: 'متابعة الحساب', icon: '▥', admin: true },
   { group: 'الفريق', path: 'team', label: 'مهام الفريق', icon: '☑', count: 'team' },
   { group: 'الفريق', path: 'monitor', label: 'متابعة الأجهزة', icon: '◉', count: 'monitor_alerts', bad: true, perms: ['monitor_view_all', 'monitor_view_group', 'monitor_manage'] },
   { group: 'شؤون الموظفين', path: 'hr', label: 'شؤون الموظفين', icon: '☷', hr: 'manage' },
@@ -198,6 +200,7 @@ export default function App() {
     case 'catalog': page = <Catalog key={query} initialFilter={query} />; break
     case 'product': page = <Product sku={param} profile={profile} />; break
     case 'all-accounts': page = profile.role === 'admin' ? <AllAccounts /> : <Dashboard profile={profile} />; break
+    case 'account-kpis': page = profile.role === 'admin' ? <AccountKpis /> : <Dashboard profile={profile} />; break
     case 'check': page = <ProductsCheck />; break
     case 'review': page = <Review profile={profile} />; break
     case 'noon-tools': page = <NoonTools tab={param || 'overview'} profile={profile} />; break
@@ -215,7 +218,7 @@ export default function App() {
   }
   const hrSelf = /^(me|my-|request$)/.test(param)
   const active = section === 'product' ? 'catalog' : section === 'hr' ? (hrSelf || !hr?.manage ? 'hr/me' : 'hr') : section
-  const nav = NAV.filter((n) => (!n.perm || can(profile, n.perm)) && (!n.perms || n.perms.some((x) => can(profile, x)))
+  const nav = NAV.filter((n) => (!n.admin || profile.role === 'admin') && (!n.perm || can(profile, n.perm)) && (!n.perms || n.perms.some((x) => can(profile, x)))
     && (!n.hr || (n.hr === 'manage' ? hr?.manage : hr?.employee_id)))
 
   return (

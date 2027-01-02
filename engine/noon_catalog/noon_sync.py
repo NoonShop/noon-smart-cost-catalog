@@ -198,6 +198,16 @@ def order_rows(records: list[dict]) -> list[dict]:
     return [{k: pick(r, k) for k in keys} for r in records]
 
 
+LEDGER_KINDS = ("inbound", "customer_return")   # what «متابعة الحساب» needs from Noon's FBN inventory ledger (0142)
+
+
+def ledger_rows(records: list[dict]) -> list[dict]:
+    """FBN inventory ledger (detailed view): one line per movement; inbound carries the ASN in reference_nr."""
+    return [{"day": pick(r, "transaction_date"), "reference_nr": pick(r, "reference_nr"), "warehouse": pick(r, "warehouse_code"),
+             "sku": pick(r, "sku"), "partner_sku": pick(r, "partner_sku"), "barcode": pick(r, "partner_barcode"),
+             "qty": pick(r, "quantity_delta")} for r in records if pick(r, "transaction_date")]
+
+
 def fee_rows(records: list[dict]) -> list[dict]:
     return [{
         "reference_nr": pick(r, "Reference Nr"), "item_nr": pick(r, "Item Nr"),
@@ -835,6 +845,15 @@ def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, tri
                                   {"from_date": week_from, "to_date": yesterday.isoformat()}, sleep=sleep)
         return store.call("select public.apply_noon_fees(%s, %s::jsonb)", run, store.j(fee_rows(as_dicts(header, rows))))
 
+    def ledger():  # stored pieces (inbound, by ASN) and customer returns for «متابعة الحساب» — the whole history, replaced
+        res = {}
+        for kind in LEDGER_KINDS:
+            header, rows = run_export(client, "fbn_inventoryv2_ledgerdetailedview",
+                                      {"country_code": COUNTRY.upper(), "transaction_type": kind}, sleep=sleep)
+            res[kind] = store.call("select public.apply_noon_ledger(%s, %s, %s::jsonb)", run, kind,
+                                   store.j(ledger_rows(as_dicts(header, rows))))
+        return res
+
     def listing():  # early: every product, every day (after the stock report, which it uses for "/" Partner SKUs)
         left = (end_at - clock()) / 60 - 30  # the reports and the catalog report still need their time after it
         return check_listings(client, store, run, today, sleep=sleep, clock=clock,
@@ -864,7 +883,7 @@ def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, tri
         return {"products": store.call("select public.refresh_movement()")}
 
     for name, fn in (("catalog_not_live", catalog_not_live), ("catalog_start", catalog_start), ("stock", stock), ("listing", listing), ("sales", sales),
-                     ("orders", orders), ("fees", fees), ("catalog", catalog), ("live_prices", live_prices), ("listing_new", listing_new),
+                     ("orders", orders), ("fees", fees), ("ledger", ledger), ("catalog", catalog), ("live_prices", live_prices), ("listing_new", listing_new),
                      ("pricing", pricing), ("movement", movement)):
         if only is not None and name not in only:
             continue

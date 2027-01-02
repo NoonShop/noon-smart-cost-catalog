@@ -1992,6 +1992,34 @@ export const accountsOverview = () => delay(mockAccounts.filter((a) => a.ready).
               stock: { value: 729832 / (i + 1), units: 51000 / (i + 1) }, restock: { out: 120 / (i + 1), soon: 56 },
               issues: { losing: 41 - i * 30, not_live: 12, buy_box_lost: 30, cost_up: 4, no_cost: 3 * i, stagnant_value: 54940 / (i + 1) } },
 })))
+// «متابعة الحساب» (0142)
+function mockKpis(month, f = 1) {
+  const from = new Date(`${month.slice(0, 7)}-01T00:00:00Z`)
+  const last = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, 0)).getUTCDate()
+  const upto = month.slice(0, 7) === new Date().toISOString().slice(0, 7) ? new Date().getUTCDate() - 1 : last
+  const days = Array.from({ length: last }, (_, i) => {
+    const day = `${month.slice(0, 7)}-${String(i + 1).padStart(2, '0')}`
+    if (i + 1 > upto) return { day, units: null, revenue: null, stored: null, storages: null, returns: null, new_sold: null, new_added: null }
+    return { day, units: Math.round((900 + (i % 7) * 40) / f), revenue: Math.round((33000 + (i % 5) * 1500) / f),
+             stored: i % 3 ? Math.round(600 / f) : null, storages: i % 3 ? 3 : null, returns: Math.round(12 / f), new_sold: i % 4, new_added: i % 2 ? 5 : null }
+  })
+  const sum = (k) => days.reduce((a, d) => a + (d[k] || 0), 0)
+  const revenue = sum('revenue'), stock = Math.round(729832 / f)
+  return {
+    month: month.slice(0, 7), from: days[0].day, to: days[last - 1].day,
+    data: { sales: days[Math.max(0, upto - 1)].day, ledger: days[Math.max(0, upto - 2)].day, stock: days[Math.max(0, upto - 1)].day },
+    days,
+    month_totals: { units: sum('units'), revenue, stored: sum('stored'), storages: sum('storages'), returns: sum('returns'),
+                    selling: Math.round(2140 / f), over_1000: Math.round(310 / f), new_sold: sum('new_sold'), new_added: sum('new_added'),
+                    purchases_value: Math.round(sum('stored') * 14.2), stock_value: stock, sales_30: Math.round(1008000 / f), stock_to_sales_pct: Math.round((1000 * stock) / Math.round(1008000 / f)) / 10 },
+    now: { not_sellable: Math.round(95 / f), not_sellable_with_stock: 12, low_rated: null, not_stored_value: Math.round(48200 / f) },
+  }
+}
+export const accountKpis = (month) => delay(mockKpis(month))
+export const accountsKpis = (month) => delay(mockAccounts.filter((a) => a.ready).map((a, i) => {
+  const k = mockKpis(month, i + 1); delete k.days
+  return { code: a.code, name_ar: a.name_ar, kpis: k }
+}))
 export async function setPricingContract(on) { return delay(on ? 7 : 7) }
 export async function catalogNeighbors(sku) {
   const all = products.map((p) => p.sku).sort()

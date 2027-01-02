@@ -217,6 +217,15 @@ with sync_playwright() as pw:
     assert p.locator("button:has-text('جاري المزامنة')").is_disabled()
     p.wait_for_selector("text=7 تكلفة جديدة", timeout=30000)
     assert p.locator("button:has-text('مزامنة الآن')").is_enabled()
+    # «متابعة الحساب» (0142): the month's 15 figures, day by day, and every account side by side
+    p.click("nav a:has-text('متابعة الحساب'), .sidebar a:has-text('متابعة الحساب')"); p.wait_for_selector(".akpi .stat")
+    assert p.locator(".akpi .stat").count() == 15, p.locator(".akpi .stat").count()
+    wait_text(p, ".akpi", "مش متاح"); wait_text(p, ".akpi", "يوم بيوم"); p.wait_for_selector(".akpi-days tbody tr")
+    p.screenshot(path=f"{OUT}/55_account_kpis.png", full_page=True)
+    p.fill(".akpi-month input", "2026-11"); p.wait_for_function("document.querySelectorAll('.akpi-days tbody tr').length === 30")
+    p.click(".akpi-controls button:has-text('كل الحسابات')"); p.wait_for_selector(".allac tbody tr")
+    wait_text(p, ".allac", "الإجمالي"); wait_text(p, ".allac", "المخزون ÷ المبيعات")
+    p.screenshot(path=f"{OUT}/56_accounts_kpis.png", full_page=True)
     p.goto(URL + "#/")
     # catalog + search + filter + paging
     p.click("text=الكتالوج"); p.wait_for_selector("table.table-click tbody tr")
