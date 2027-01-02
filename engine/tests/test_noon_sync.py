@@ -48,6 +48,14 @@ REPORTS = {
         csv("order_nr,item_nr,sku,warehouse_code,order_placed_at,delivered_at,item_status,is_fulfilled_by_noon",
             "O1,I1,A1,W1,2026-11-29 10:00:00,,shipped,true")],
     "noon_financeweb_transactionviewreportonitemlevel": [RuntimeError("Ratelimit exceeded")] * 3,
+    # the FBN ledger, one report per movement type (0142)
+    "fbn_inventoryv2_ledgerdetailedview:inbound": [
+        csv("transaction_date,transaction_type,reference_nr,reference_type,country_code,warehouse_code,fulfillment_type,nfsku,sku,partner_sku,partner_barcode,inventory_condition,quantity_delta,qc_fail_item_identifier",
+            "2026-11-29,inbound,ASN1,asn_nr,SA,W1,supermall,X1,A1,P-A,6281000000011,SALEABLE,5,",
+            "2026-11-29,inbound,ASN2,asn_nr,SA,W1,supermall,X1,A1,P-A,6281000000011,SALEABLE,3,")],
+    "fbn_inventoryv2_ledgerdetailedview:customer_return": [
+        csv("transaction_date,transaction_type,reference_nr,reference_type,country_code,warehouse_code,fulfillment_type,nfsku,sku,partner_sku,partner_barcode,inventory_condition,quantity_delta,qc_fail_item_identifier",
+            "2026-11-30,customer_return,I1,sale_item_nr,SA,W1,supermall,X1,A1,P-A,6281000000011,SALEABLE,1,")],
 }
 
 
@@ -67,6 +75,8 @@ class FakeClient:
 
     def create_export(self, code, params):
         self.created.append((code, params))
+        if params.get("transaction_type"):
+            code += ":" + params["transaction_type"]
         if params.get("noon_status") == "not_live":
             code += ":not_live"
             if code not in REPORTS:
@@ -158,6 +168,11 @@ def test_daily_sync(dsn):
     assert one(dsn, "select qty from noon_daily_stock where sku = 'A1' and day = '2026-11-30'") == 5
     assert one(dsn, "select count(*) from noon_daily_sales") == 2
     assert one(dsn, "select count(*) from noon_product_changes") == 0, "first day: nothing changed yet"
+    # the FBN ledger: stored pieces by ASN and returns (0142)
+    assert ("fbn_inventoryv2_ledgerdetailedview", {"country_code": "SA", "transaction_type": "inbound"}) in client.created
+    assert c["ledger"]["inbound"]["rows"] == 2 and c["ledger"]["customer_return"]["rows"] == 1, c["ledger"]
+    assert one(dsn, "select sum(qty) from noon_ledger where kind = 'inbound' and day = '2026-11-29'") == 8
+    assert one(dsn, "select count(distinct reference_nr) from noon_ledger where kind = 'inbound'") == 2
     # every product checked on Noon (not only the live ones), with Noon's reasons
     assert c["listing"]["live"] == 1 and c["listing"]["not_live"] == 1, c["listing"]
     with psycopg.connect(dsn) as conn:

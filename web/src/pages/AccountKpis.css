@@ -1,0 +1,10 @@
+.akpi-controls { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; }
+.akpi-controls .chips { margin-bottom: 0; }
+.akpi-month { display: flex; align-items: center; gap: .45rem; font-size: .85rem; color: var(--muted); }
+.akpi-month input { font: inherit; color: var(--ink); padding: .3rem .5rem; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.akpi-group { margin-bottom: 1.4rem; }
+.akpi-group h2 { font-size: 1rem; margin: 0 0 .6rem; }
+.akpi .stat { cursor: default; }
+.akpi .stat-value small { font-size: .75rem; font-weight: 400; color: var(--muted); }
+.akpi-hint { font-size: .74rem; color: var(--muted); line-height: 1.45; margin-top: .25rem; }
+.akpi-days td, .akpi-days th { font-variant-numeric: tabular-nums; }

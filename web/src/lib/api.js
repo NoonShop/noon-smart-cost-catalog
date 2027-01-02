@@ -75,6 +75,13 @@ export async function setAccount(a, to = '') {
 export async function accountsOverview() {
   return check(await sb.rpc('accounts_overview'))
 }
+// «متابعة الحساب» (0142): the open account's month, and every account side by side (admins)
+export async function accountKpis(month) {
+  return check(await sb.rpc('noon_account_kpis', { p_month: month }))
+}
+export async function accountsKpis(month) {
+  return check(await sb.rpc('accounts_kpis', { p_month: month }))
+}
 export async function setAccountAccess(profileId, codes) {
   return check(await sb.rpc('set_account_access', { p_profile: profileId, p_codes: codes }))
 }

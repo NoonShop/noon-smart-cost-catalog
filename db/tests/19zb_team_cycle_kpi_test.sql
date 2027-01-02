@@ -191,6 +191,8 @@ begin
   assert app_private.team_audit_pick() = 0, 'once a week';
   perform set_config('test.sample', (select a.id from public.team_audit_samples a join public.team_work_items i on i.id = a.item_id
                                       where i.sku = 'CK3')::text, false);
+  -- back to this month for the KPI below (last week can be last month in the first days of a month)
+  update public.team_work_items set confirmed_at = now() where outcome = 'improved' and sku = 'CK5';
 end $$;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e1', false);
 select set_config('request.jwt.claim.role', 'authenticated', false);
