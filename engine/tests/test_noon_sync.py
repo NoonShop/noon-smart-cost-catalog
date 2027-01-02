@@ -435,3 +435,45 @@ def test_not_live_products_come_in(dsn, monkeypatch):
     with psycopg.connect(dsn) as conn:
         ns.sync(FakeClient(), ns.NoonStore(conn), today=TODAY, sleep=lambda s: None, only={"catalog_start", "catalog"})
     assert one(dsn, "select listed from noon_offers where sku = 'OUT1'") is True
+
+
+def test_reconciliation_reads(dsn, monkeypatch):
+    """«مطابقة نون» (0143): movements by day, sold pieces that left, the opening stock and every finance line."""
+    cols = ("opening_quantity,inbound_quantity,vendor_return_quantity,disposal_quantity,customer_outbound_quantity,customer_return_quantity,"
+            "transfer_in_quantity,transfer_out_quantity,transit_quantity,lost_quantity,found_quantity,damaged_quantity,other_quantity,closing_quantity")
+    monkeypatch.setitem(REPORTS, "fbn_inventoryv2_ledgersummaryview", [csv(
+        "date,location,nfsku,sku,partner_sku,partner_barcode,inventory_condition," + cols,
+        "2026-12-31,SA,X,A1,P-A,bc1,SALEABLE,9,1,0,0,0,0,0,0,0,0,0,0,0,10",          # before the start: left out
+        "2027-01-01,SA,X,A1,P-A,bc1,SALEABLE,10,0,0,0,-2,0,3,-4,1,0,0,0,0,8",
+        "2027-01-01,SA,X,A1,P-A,bc1,UNSALEABLE,5,0,-1,0,0,0,0,0,0,0,0,0,0,2",        # 2 pieces liquidated: in no column
+        "2027-01-02,SA,X,A1,P-A,bc1,SALEABLE,8,0,0,0,-1,0,0,0,0,0,0,0,0,7")])        # today: not over yet
+    head = ("transaction_date,transaction_type,reference_nr,reference_type,country_code,warehouse_code,fulfillment_type,nfsku,sku,"
+            "partner_sku,partner_barcode,inventory_condition,quantity_delta,qc_fail_item_identifier")
+    monkeypatch.setitem(REPORTS, "fbn_inventoryv2_ledgerdetailedview:customer_outbound", [csv(
+        head, *[f"{d},customer_outbound,{i},sale_item_nr,SA,W1,supermall,X,A1,P-A,bc1,SALEABLE,-1,"
+                for d, i in (("2026-10-01", "OLD-1-P1"), ("2026-12-31", "N-1-P1"), ("2027-01-01", "N-2-P1"), ("2027-01-02", "N-3-P1"))])])
+    monkeypatch.setitem(REPORTS, "fbn_inventory_fbninventorydetailreport", [csv(
+        "close_date,barcode,pbarcode_canonical,sku,warehouse_code,title,inventory_type,qty", "d,bc1,bc1,A1,W1,T,saleable,9",
+        "d,bc1,bc1,A1,W2,T,Damaged,1", "d,PH1,,,W1,,ASN Inbound QC Fail,1")])
+    monkeypatch.setitem(REPORTS, "noon_financeweb_transactionviewreportonitemlevel", [csv(
+        "Contract,Contract Title,Reference Nr,Order Nr,Item Nr,Order Date,Transaction Date,Title,SKUs,Partner SKUs,Transaction Type,Currency,Net Proceeds,"
+        "Referral Fee including VAT,Fullfilment & Logistics Fees including VAT,Shipping Credits including VAT,Other Order Fees including VAT,"
+        "Order Subsidies including VAT,Non-Order Fees including VAT,Non-Order Subsidies including VAT,Others including VAT,Total",
+        "M,N,2026-12-31 Bank Transfer,NA,,,2026-12-31,Payment Disbursal,,,payment,SAR,0,0,0,0,0,0,0,0,-464.35,-464.35",
+        "M,N,PS-1,NA,,,2026-12-30,Advertising Fee,,,statement_fee,SAR,0,0,0,0,0,0,-17.43,0,0,-17.43",
+        "M,N,PS-1,N,N-1,2026-12-29,2026-12-30,T,A1,P-A,order,SAR,50,-5,-10,0,0,0,0,0,0,35",
+        "M,N,PS-1,N,N-9,2026-12-29,2026-12-30,T,A1,P-A,order,SAR,50,-5,-10,0,0,0,0,0,0,35")])
+    client = FakeClient()
+    with psycopg.connect(dsn) as conn:
+        c = ns.sync(client, ns.NoonStore(conn), today=dt.date(2027, 1, 2), sleep=lambda s: None, only={"fees", "recon"})["counts"]
+        assert "error" not in c["recon"] and "error" not in c["fees"], c
+        moves = conn.execute("select day::text, barcode, outbound, vendor_return, liquidation, transfer from noon_stock_moves").fetchall()
+        assert moves == [("2027-01-01", "BC1", -2, -1, -2, -1)], moves
+        assert {r[0] for r in conn.execute("select item_nr from noon_outbound_items")} == {"N-1", "N-2"}
+        assert conn.execute("select day::text, barcode, qty from noon_recon_stock order by day").fetchall() == [
+            ("2026-12-31", "BC1", 10), ("2027-01-01", "BC1", 10)]
+        st = {r[0]: r[1] for r in conn.execute("select transaction_type, total from noon_statement_lines")}
+        assert st == {"payment": Decimal("-464.35"), "statement_fee": Decimal("-17.43"), "order": Decimal("70.00")}, st
+    # a stock day is read from the report labelled one day earlier
+    labels = [p["close_date"] for code, p in client.created if code == "fbn_inventory_fbninventorydetailreport"]
+    assert labels == ["2026-12-30", "2026-12-31"], labels

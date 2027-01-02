@@ -11,8 +11,10 @@ Run: python -m noon_catalog.noon_sync   (GitHub Actions, daily)
 """
 from __future__ import annotations
 
+import csv
 import datetime as dt
 import hashlib
+import io
 import json
 import os
 import re
@@ -54,9 +56,27 @@ def start_export(client: NoonClient, code: str, params: dict,
             raise ExportFailed(msg[:300]) from None
 
 
+def read_since(data: bytes, column: str, since: str) -> tuple[list[str], list[list[str]]]:
+    """(header, rows) of a big CSV report, keeping only the rows whose day in `column` is `since` or later: the
+    ledger reports hold the whole history (the sold pieces alone ~400,000 rows) and take no dates."""
+    if data[:2] == b"PK":
+        _, header, rows = read_table(data)
+        source = iter(rows)
+    else:
+        source = csv.reader(io.TextIOWrapper(io.BytesIO(data), encoding="utf-8-sig", errors="replace", newline=""))
+        header = next(source, [])
+    if not header:
+        return [], []
+    if column not in header:
+        raise ExportFailed(f"التقرير مافيهوش عمود {column}")
+    i = header.index(column)
+    return header, [r for r in source if len(r) > i and r[i][:10] >= since]
+
+
 def wait_export(client: NoonClient, export_code: str, timeout_s: int = 1200, poll_s: int = 10,
-                sleep: Callable[[float], None] = time.sleep) -> tuple[list[str], list[list[str]]]:
-    """Wait for a report Noon is preparing, then download it → (header, rows)."""
+                sleep: Callable[[float], None] = time.sleep,
+                since: tuple[str, str] | None = None) -> tuple[list[str], list[list[str]]]:
+    """Wait for a report Noon is preparing, then download it → (header, rows); since = (column, day): see read_since."""
     status = "?"
     for _ in range(max(1, int(timeout_s // poll_s))):
         sleep(poll_s)
@@ -66,7 +86,10 @@ def wait_export(client: NoonClient, export_code: str, timeout_s: int = 1200, pol
             continue
         status = str(st.get("export_status", "")).upper() or status
         if status in DONE or st.get("download_url"):
-            _, header, rows = read_table(client.download(st["download_url"]))
+            data = client.download(st["download_url"])
+            if since:
+                return read_since(data, *since)
+            _, header, rows = read_table(data)
             return header, rows
         if status in FAILED:
             raise ExportFailed(f"حالة التقرير في نون: {status} ({export_code})")
@@ -74,9 +97,10 @@ def wait_export(client: NoonClient, export_code: str, timeout_s: int = 1200, pol
 
 
 def run_export(client: NoonClient, code: str, params: dict, timeout_s: int = 1200, poll_s: int = 10,
-               sleep: Callable[[float], None] = time.sleep) -> tuple[list[str], list[list[str]]]:
+               sleep: Callable[[float], None] = time.sleep,
+               since: tuple[str, str] | None = None) -> tuple[list[str], list[list[str]]]:
     """Create one export, wait for it, download it → (header, rows)."""
-    return wait_export(client, start_export(client, code, params, sleep), timeout_s, poll_s, sleep)
+    return wait_export(client, start_export(client, code, params, sleep), timeout_s, poll_s, sleep, since)
 
 
 TEXT_COLUMNS = ("noon_title", "Product_Title", "Title", "title")
@@ -206,6 +230,81 @@ def ledger_rows(records: list[dict]) -> list[dict]:
     return [{"day": pick(r, "transaction_date"), "reference_nr": pick(r, "reference_nr"), "warehouse": pick(r, "warehouse_code"),
              "sku": pick(r, "sku"), "partner_sku": pick(r, "partner_sku"), "barcode": pick(r, "partner_barcode"),
              "qty": pick(r, "quantity_delta")} for r in records if pick(r, "transaction_date")]
+
+
+# ---- «مطابقة نون» (0143)
+def _bc(barcode: str, sku: str) -> str:
+    """The key products are matched by: Noon's barcode (a product's SKU can change), else its SKU."""
+    return barcode.strip().upper() or f"SKU:{sku.strip().upper()}"
+
+
+def stock_move_rows(records: list[dict], before: str) -> list[dict]:
+    """FBN ledger, daily summary → one line per day and product, for the days before `before` (today isn't over yet).
+    The report has no column for liquidation: it is what is left between the opening and the closing stock."""
+    out: dict[tuple[str, str], dict] = {}
+    for r in records:
+        day, sku = r["date"][:10], r.get("sku", "").strip()
+        if day >= before or not (sku or r.get("partner_barcode", "").strip()):
+            continue
+        q = {k[:-9]: int(_num(v)) for k, v in r.items() if k.endswith("_quantity")}
+        known = sum(v for k, v in q.items() if k not in ("opening", "closing"))
+        move = {"inbound": q.get("inbound", 0), "outbound": q.get("customer_outbound", 0),
+                "customer_return": q.get("customer_return", 0), "vendor_return": q.get("vendor_return", 0),
+                "liquidation": q.get("disposal", 0) + q["closing"] - q["opening"] - known,
+                "transfer": q.get("transfer_in", 0) + q.get("transfer_out", 0),
+                "lost": q.get("lost", 0), "found": q.get("found", 0),
+                "other": q.get("damaged", 0) + q.get("other", 0)}
+        if not any(move.values()):
+            continue
+        bc = _bc(r.get("partner_barcode", ""), sku)
+        e = out.setdefault((day, bc), {"day": day, "barcode": bc, "sku": sku, **dict.fromkeys(move, 0)})
+        e["sku"] = sku or e["sku"]
+        for k, v in move.items():
+            e[k] += v
+    return list(out.values())
+
+
+def recon_stock_rows(records: list[dict]) -> list[dict]:
+    """FBN detail report → pieces per product (every condition; lines without a SKU are pallets, not stock)."""
+    out: dict[str, dict] = {}
+    for r in records:
+        sku = pick(r, "sku").strip()
+        if not sku:
+            continue
+        bc = _bc(pick(r, "pbarcode_canonical", "barcode"), sku)
+        e = out.setdefault(bc, {"barcode": bc, "sku": sku, "title": pick(r, "title"), "qty": 0})
+        e["qty"] += int(_num(pick(r, "qty")))
+    return list(out.values())
+
+
+def outbound_rows(records: list[dict], before: str) -> list[dict]:
+    """Sold pieces that left the warehouse; the ledger writes the finance report's Item Nr with -P1 after it."""
+    return [{"item_nr": re.sub(r"-P\d+$", "", r["reference_nr"].strip()), "day": r["transaction_date"][:10],
+             "sku": r["sku"].strip(), "barcode": _bc(r["partner_barcode"], r["sku"])}
+            for r in records if r["transaction_date"][:10] < before]
+
+
+STATEMENT_COLUMNS = {
+    "net_proceeds": ("Net Proceeds",), "referral_fee": ("Referral Fee including VAT",),
+    "fulfillment_fee": ("Fullfilment & Logistics Fees including VAT", "Fulfillment & Logistics Fees including VAT"),
+    "shipping_credits": ("Shipping Credits including VAT",), "other_order_fees": ("Other Order Fees including VAT",),
+    "order_subsidies": ("Order Subsidies including VAT",), "non_order_fees": ("Non-Order Fees including VAT",),
+    "non_order_subsidies": ("Non-Order Subsidies including VAT",), "others": ("Others including VAT",), "total": ("Total",)}
+
+
+def statement_rows(records: list[dict]) -> list[dict]:
+    """Every line of the finance report, also those without an item (bank transfers, ads), summed by statement and type."""
+    out: dict[tuple[str, str], dict] = {}
+    for r in records:
+        ref, kind, day = pick(r, "Reference Nr").strip(), pick(r, "Transaction Type"), pick(r, "Transaction Date")[:10]
+        if not ref or not kind or not day:
+            continue
+        e = out.setdefault((ref, kind), {"reference_nr": ref, "transaction_type": kind, "day": day, "lines": 0,
+                                         **dict.fromkeys(STATEMENT_COLUMNS, 0.0)})
+        e["lines"] += 1
+        for k, names in STATEMENT_COLUMNS.items():
+            e[k] += _num(pick(r, *names))
+    return [{k: round(v, 2) if isinstance(v, float) else v for k, v in e.items()} for e in out.values()]
 
 
 def fee_rows(records: list[dict]) -> list[dict]:
@@ -836,14 +935,43 @@ def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, tri
         return res
 
     def orders():
+        # the night's run reads 30 days: a late delivery / failed delivery changes an older order («مطابقة نون»)
+        frm = week_from if only is not None else (today - dt.timedelta(days=30)).isoformat()
         header, rows = run_export(client, "noon_noonoms_ordersexport",
-                                  {"from_date": week_from, "to_date": yesterday.isoformat()}, sleep=sleep)
+                                  {"from_date": frm, "to_date": yesterday.isoformat()}, sleep=sleep)
         return store.call("select public.apply_noon_orders(%s, %s::jsonb)", run, store.j(order_rows(as_dicts(header, rows))))
 
     def fees():
+        needs = store.call("select public.noon_recon_needs(%s)", yesterday)
         header, rows = run_export(client, "noon_financeweb_transactionviewreportonitemlevel",
-                                  {"from_date": week_from, "to_date": yesterday.isoformat()}, sleep=sleep)
-        return store.call("select public.apply_noon_fees(%s, %s::jsonb)", run, store.j(fee_rows(as_dicts(header, rows))))
+                                  {"from_date": min(week_from, needs["statements_from"]), "to_date": yesterday.isoformat()}, sleep=sleep)
+        records = as_dicts(header, rows)
+        res = store.call("select public.apply_noon_fees(%s, %s::jsonb)", run, store.j(fee_rows(records)))
+        res["statements"] = store.call("select public.apply_noon_statement_lines(%s, %s::jsonb)", run,
+                                       store.j(statement_rows(records)))["rows"]
+        return res
+
+    def recon():  # «مطابقة نون» (0143): every stock movement by day, the sold pieces that left, Noon's stock at the day's end
+        needs = store.call("select public.noon_recon_needs(%s)", yesterday)
+        res: dict[str, Any] = {}
+        since = needs["moves_from"]
+        header, rows = run_export(client, "fbn_inventoryv2_ledgersummaryview",
+                                  {"country_code": COUNTRY.upper(), "aggregate_by_time": "daily"}, sleep=sleep, since=("date", since))
+        res["moves"] = store.call("select public.apply_noon_stock_moves(%s, %s, %s::jsonb)", run, since,
+                                  store.j(stock_move_rows(as_dicts(header, rows), today.isoformat())))["rows"]
+        header, rows = run_export(client, "fbn_inventoryv2_ledgerdetailedview",
+                                  {"country_code": COUNTRY.upper(), "transaction_type": "customer_outbound"}, sleep=sleep,
+                                  since=("transaction_date", needs["items_from"]))
+        res["items"] = store.call("select public.apply_noon_outbound_items(%s, %s::jsonb)", run,
+                                  store.j(outbound_rows(as_dicts(header, rows), today.isoformat())))["rows"]
+        # Noon's stock report labelled X is the stock after X+1's movements
+        for day in needs["stock_days"]:
+            label = dt.date.fromisoformat(day) - dt.timedelta(days=1)
+            header, rows = run_export(client, "fbn_inventory_fbninventorydetailreport",
+                                      {"country": COUNTRY, "close_date": label.isoformat()}, sleep=sleep)
+            res[f"stock {day}"] = store.call("select public.apply_noon_recon_stock(%s, %s, %s::jsonb)", run, day,
+                                             store.j(recon_stock_rows(as_dicts(header, rows))))["rows"]
+        return res
 
     def ledger():  # stored pieces (inbound, by ASN) and customer returns for «متابعة الحساب» — the whole history, replaced
         res = {}
@@ -883,7 +1011,7 @@ def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, tri
         return {"products": store.call("select public.refresh_movement()")}
 
     for name, fn in (("catalog_not_live", catalog_not_live), ("catalog_start", catalog_start), ("stock", stock), ("listing", listing), ("sales", sales),
-                     ("orders", orders), ("fees", fees), ("ledger", ledger), ("catalog", catalog), ("live_prices", live_prices), ("listing_new", listing_new),
+                     ("orders", orders), ("fees", fees), ("ledger", ledger), ("recon", recon), ("catalog", catalog), ("live_prices", live_prices), ("listing_new", listing_new),
                      ("pricing", pricing), ("movement", movement)):
         if only is not None and name not in only:
             continue
@@ -907,7 +1035,7 @@ def sync(client: NoonClient, store: NoonStore, today: dt.date | None = None, tri
 
 def render_summary(result: dict[str, Any]) -> str:
     names = {"catalog_not_live": "المنتجات اللي مش Live على نون", "catalog": "الكتالوج", "listing": "حالة كل منتج على نون وأسباب المشكلة", "sales": "المبيعات والزوار والـ Buy Box", "stock": "مخزون FBN",
-             "orders": "الطلبات", "fees": "الرسوم وصافي كل قطعة", "live_prices": "السعر النهائي لكل منتج على نون", "pricing": "التسعير (سعر الهدف لكل منتج)",
+             "orders": "الطلبات", "fees": "الرسوم وصافي كل قطعة", "recon": "مطابقة نون (حركات المخزون والرصيد)", "live_prices": "السعر النهائي لكل منتج على نون", "pricing": "التسعير (سعر الهدف لكل منتج)",
              "movement": "النمو والركود لكل منتج"}
     out = [f"# مزامنة Noon اليومية — #{result['run_id']} ({'✅' if result['status'] == 'completed' else '❌'})", ""]
     for k, label in names.items():

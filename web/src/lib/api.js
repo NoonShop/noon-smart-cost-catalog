@@ -82,6 +82,13 @@ export async function accountKpis(month) {
 export async function accountsKpis(month) {
   return check(await sb.rpc('accounts_kpis', { p_month: month }))
 }
+// «مطابقة نون» (0143): stock and money at Noon, matched, for a month (admins)
+export async function noonRecon(month) {
+  return check(await sb.rpc('noon_recon', { p_month: month }))
+}
+export async function noonReconItems(month) {
+  return check(await sb.rpc('noon_recon_items', { p_month: month }))
+}
 export async function setAccountAccess(profileId, codes) {
   return check(await sb.rpc('set_account_access', { p_profile: profileId, p_codes: codes }))
 }

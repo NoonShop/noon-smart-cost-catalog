@@ -226,6 +226,16 @@ with sync_playwright() as pw:
     p.click(".akpi-controls button:has-text('كل الحسابات')"); p.wait_for_selector(".allac tbody tr")
     wait_text(p, ".allac", "الإجمالي"); wait_text(p, ".allac", "المخزون ÷ المبيعات")
     p.screenshot(path=f"{OUT}/56_accounts_kpis.png", full_page=True)
+    # «مطابقة نون» (0143): stock and money at Noon, matched
+    p.click("nav a:has-text('مطابقة نون'), .sidebar a:has-text('مطابقة نون')"); p.wait_for_selector(".recon-items tbody tr")
+    assert p.locator(".recon .stat").count() == 4 and p.locator(".recon-items tbody tr").count() == 50
+    wait_text(p, ".recon", "المفروض يكون عندهم"); wait_text(p, ".recon", "من أكتر من 14 يوم")
+    p.screenshot(path=f"{OUT}/57_noon_recon.png", full_page=True)
+    p.click(".recon button:has-text('عرض المزيد')"); p.wait_for_function("document.querySelectorAll('.recon-items tbody tr').length === 60")
+    p.fill(".recon-tools input", "SHOPSTORE00003"); p.wait_for_function("document.querySelectorAll('.recon-items tbody tr').length === 1")
+    p.click(".akpi-controls button:has-text('الفلوس')"); p.wait_for_selector(".recon-statements tbody tr")
+    wait_text(p, ".recon", "كشوفات 2026-12-30 لـ 2026-12-31"); wait_text(p, ".recon", "لسه ما اتحوّلش")
+    p.screenshot(path=f"{OUT}/58_noon_recon_money.png", full_page=True)
     p.goto(URL + "#/")
     # catalog + search + filter + paging
     p.click("text=الكتالوج"); p.wait_for_selector("table.table-click tbody tr")
