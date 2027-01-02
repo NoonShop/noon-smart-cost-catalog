@@ -307,7 +307,8 @@ with sync_playwright() as pw:
     sql(f"insert into public.hr_requests (employee_id, type, start_date, end_date, status) select id, 'annual', '{work}', '{work}', case code when '102' then 'approved' else 'pending' end from public.hr_employees where code in ('102', '103')")
     open_hr(hr, "requests"); check("team overlap: warned", "من نفس فريق" in hr.inner_text("body"), hr.inner_text("body")[:500])
     open_hr(hr, "calendar"); hr.click("button[aria-label='الأسبوع اللي بعده']"); hr.wait_for_timeout(300)
-    if work.isoformat() > (t0 + datetime.timedelta(days=(5 - t0.weekday()) % 7 + 6)).isoformat(): hr.click("button[aria-label='الأسبوع اللي بعده']"); hr.wait_for_timeout(300)
+    # the week is Saturday → Friday: past the end of next week (this Friday + 7) → one more
+    if work > t0 + datetime.timedelta(days=(4 - t0.weekday()) % 7 + 7): hr.click("button[aria-label='الأسبوع اللي بعده']"); hr.wait_for_timeout(300)
     body = hr.inner_text("body"); check("calendar: the leave and the waiting one", "إجازة اعتيادية" in body or "إجازة سنوية" in body and "مستني الموافقة" in body, body[-600:]); shot(hr, "calendar")
     sql("delete from public.hr_requests where status = 'pending'")
     open_hr(hr, "devices"); shot(hr, "nav", False)
@@ -463,11 +464,18 @@ with sync_playwright() as pw:
     sql("delete from public.hr_requests where status = 'pending'")
 
     # January: the employee's card
-    emp.clock.set_fixed_time(datetime.datetime(year + 1, 1, 5, 9, 0)); open_hr(emp, "me")
+    # the card asks about the leave year that ended (payroll from the 28th: 28 Dec → 27 Dec). Its days must be in the seed:
+    # in the first 3 payroll months that is last year, as today; later it is this year, asked next January (the days after
+    # today have no punches then and count as absence, so early in a year that January would find nothing left)
+    pay_month = t0.month % 12 + 1 if t0.day >= 28 else t0.month
+    leave_year = t0.year + 1 if (t0.month == 12 and t0.day >= 28) else t0.year
+    jan_at, card_year = ((datetime.datetime(t0.year, t0.month, t0.day, 9, 0), leave_year - 1) if pay_month <= 3
+                         else (datetime.datetime(year + 1, 1, 5, 9, 0), year))
+    emp.clock.set_fixed_time(jan_at); open_hr(emp, "me")
     try: emp.wait_for_selector("text=رحّلهم", timeout=15000)
     except Exception: pass
-    check("January: he is asked «carry or cash»", "رحّلهم" in emp.inner_text("body") and f"من {year}" in emp.inner_text("body"), emp.inner_text("body")[:500]); shot(emp, "january")
-    hr.clock.set_fixed_time(datetime.datetime(year + 1, 1, 5, 9, 0)); open_hr(hr, "")
+    check("January: he is asked «carry or cash»", "رحّلهم" in emp.inner_text("body") and f"من {card_year}" in emp.inner_text("body"), emp.inner_text("body")[:500]); shot(emp, "january")
+    hr.clock.set_fixed_time(jan_at); open_hr(hr, "")
     try: hr.wait_for_selector("text=لسه ماتقفلش", timeout=15000); told = True   # the home page counts everyone's year first
     except Exception: told = False
     check("January: HR is reminded", told); open_hr(hr, "leave-year"); page_ok(hr, "leave-year in January"); shot(hr, "leave_year_jan", False)
